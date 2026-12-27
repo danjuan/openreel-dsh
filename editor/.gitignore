@@ -1,0 +1,2 @@
+# Ignore local dependency directories and shared-worktree symlinks.
+node_modules
