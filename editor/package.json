@@ -2,7 +2,7 @@
   "name": "openreel",
   "version": "0.1.2",
   "private": true,
-  "description": "Local OpenReel video editing for 麦浪 studio",
+  "description": "Embedded OpenReel video editor for DeepSeek Harness",
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @openreel/web dev",

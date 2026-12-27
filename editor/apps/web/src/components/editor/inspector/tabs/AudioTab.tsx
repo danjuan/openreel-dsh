@@ -1,9 +1,7 @@
 import React from "react";
 import { isPiEmbedded } from "../../../../pi/environment";
-import { PiClipAnalysis } from "../../../../pi/PiClipAnalysis";
 import { useProjectStore } from "../../../../stores/project-store";
 import {
-  AutoCutSilenceSection,
   AudioTextSyncPanel,
   NoiseReductionSection,
   AudioEffectsSection,
@@ -78,17 +76,6 @@ export const AudioTab: React.FC<AudioTabProps> = ({
               formatValue={(value) => `${value.toFixed(1)}s`}
             />
           </div>
-        </InspectorSection>
-      )}
-      {showAudioEffects && (
-        <InspectorSection
-          title="Auto Cut Silence"
-          sectionId="auto-cut-silence"
-          defaultOpen={false}
-        >
-          {isPiEmbedded
-            ? <PiClipAnalysis key={clipId} clipId={clipId} />
-            : <AutoCutSilenceSection clipId={clipId} />}
         </InspectorSection>
       )}
       {!isPiEmbedded && clipType === "audio" && (

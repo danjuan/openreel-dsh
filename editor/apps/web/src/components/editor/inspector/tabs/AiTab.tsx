@@ -1,6 +1,5 @@
 import React from "react";
 import { isPiEmbedded } from "../../../../pi/environment";
-import { PiCaptionAnalysis } from "../../../../pi/PiCaptionAnalysis";
 import { usePiEditorCopy } from "../../../../pi/editor-copy";
 import { Zap, Loader2, Upload } from "@/icons/lucide-compat";
 import { ToolcraftButton as Button } from "@openreel/ui";
@@ -56,12 +55,11 @@ export const AiTab: React.FC<AiTabProps> = ({
       {showCaptions && (
         <>
           <InspectorSection
-            title={t("Cloud Auto-Captions")}
+            title={t("Captions")}
             sectionId="auto-captions"
             defaultOpen={false}
           >
             <div className="space-y-3">
-              {canAnalyzeDialogue && <PiCaptionAnalysis key={clipId} clipId={clipId} />}
               <FileInput
                 ref={srtInputRef}
                 label="Import SRT or VTT file"

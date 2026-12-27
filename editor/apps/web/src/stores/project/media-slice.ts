@@ -3,7 +3,6 @@ import type { StoreApi } from "zustand";
 import type { Action, MediaItem } from "@openreel/core";
 import type { ProjectState } from "../project-store";
 import { getMediaBridge, initializeMediaBridge } from "../../bridges/media-bridge";
-import { saveMediaBlob, deleteMediaBlob } from "../../services/media-storage";
 import { importPiDraftMedia, isPiEmbedded } from "../../pi/environment";
 
 type Get = StoreApi<ProjectState>["getState"];
@@ -43,7 +42,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
         }
 
         const processedMedia = importResult.media;
-        if (isPiEmbedded && !processedMedia.metadata.hasVideo) {
+        if (file.type.startsWith("video/") && !processedMedia.metadata.hasVideo) {
           return {
             success: false,
             error: { code: "UNSUPPORTED_FORMAT", message: "Choose an MP4 that contains video" },
@@ -145,6 +144,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           },
         };
 
+        if (get().project !== project) throw new Error("Project changed during import. Try again.");
         const updatedProject = {
           ...project,
           mediaLibrary: {
@@ -155,17 +155,6 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
         };
 
         set({ project: updatedProject });
-
-        try {
-          await saveMediaBlob(
-            updatedProject.id,
-            newMediaItem.id,
-            file,
-            newMediaItem.metadata,
-          );
-        } catch (err) {
-          console.error("[ProjectStore] Failed to persist media blob:", err);
-        }
 
         if (mediaType === "video" && !thumbnailUrl) {
           setTimeout(async () => {
@@ -231,9 +220,6 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
       const result = await actionExecutor.execute(action, project);
       if (result.success) {
         set({ project: { ...project } });
-        deleteMediaBlob(mediaId).catch((err: unknown) =>
-          console.warn("[ProjectStore] Failed to delete media blob:", err),
-        );
       }
       return result;
     },
@@ -363,6 +349,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           },
         };
 
+        if (get().project !== project) throw new Error("Project changed during replacement. Try again.");
         const updatedItems = project.mediaLibrary.items.map((item) =>
           item.id === mediaId ? updatedItem : item,
         );

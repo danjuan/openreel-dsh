@@ -1,6 +1,6 @@
 import "../../test/install-local-storage-mock";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Project } from "@openreel/core";
 import { createEmptyProject } from "../../stores/project/project-helpers";
 import { useProjectStore } from "../../stores/project-store";
@@ -136,6 +136,21 @@ describe("InspectorPanel (no tabs, collapsible sections by clip type)", () => {
     expect(screen.getByText("Volume")).toBeTruthy();
     expect(screen.getByText("Fade in")).toBeTruthy();
     expect(screen.getByText("Fade out")).toBeTruthy();
+  });
+
+  it.each(["audio", "video"] as const)("retains local subtitle import without host-only analysis for %s", async (trackType) => {
+    seedClip({ mediaId: "spoken", trackType });
+    const { container } = render(<InspectorPanel />);
+    const controls = within(screen.getByRole("group", { name: "片段常用操作" }));
+    expect(controls.queryByRole("button", { name: "检测静音" })).toBeNull();
+    expect(container.querySelector('[data-section-id="auto-cut-silence"]')).toBeNull();
+    const captions = container.querySelector<HTMLElement>('[data-section-id="auto-captions"]');
+    if (!captions) throw new Error("Missing captions section");
+    captions.scrollIntoView = () => {};
+    fireEvent.click(controls.getByRole("button", { name: "字幕" }));
+    expect(await within(captions).findByRole("button", { name: "Import SRT / VTT as Text" })).toBeEnabled();
+    expect(screen.queryByText("云端自动字幕")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "字幕服务地址" })).toBeNull();
   });
 
   it("an image clip renders the Transform section", () => {

@@ -806,7 +806,6 @@ export const InspectorPanel: React.FC = () => {
     clipType === "video" ? ["speed", "Speed"] : null,
     showColorGrading ? ["color-grading", "Color"] : null,
     showAudioEffects ? ["auto-captions", "Captions"] : null,
-    showAudioEffects ? ["auto-cut-silence", "Detect silence"] : null,
   ];
 
   return (

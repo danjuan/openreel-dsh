@@ -1,0 +1,10 @@
+node_modules/
+dist/
+output/
+.editor-build/
+**/src/wasm/*/build/
+*.tsbuildinfo
+*.log
+.DS_Store
+.env*
+.playwright-cli/

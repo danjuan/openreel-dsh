@@ -53,6 +53,7 @@ export default defineConfig({
   worker: { format: "es" },
   build: {
     target: "esnext",
+    assetsInlineLimit: 1024 * 1024,
     modulePreload: false,
     rollupOptions: {
       output: {

@@ -1,0 +1,243 @@
+import { calculateProjectDuration } from "../../editor/packages/core/src/timeline/project-duration.ts";
+import { getTrackItems } from "../../editor/packages/core/src/timeline/timeline-items.ts";
+import { fail, MAX_RESULT_BYTES, validateRequest } from "./request.js";
+
+const EPSILON = 1e-6;
+const ordered = (a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id);
+const newId = () => crypto.randomUUID();
+
+// Only return editorial data. In particular, never let blobs, handles, local
+// paths, project metadata or a full serialized project reach the model.
+function describe(project, revision) {
+  if (!project) return { revision, name: null, duration: 0, media: [], tracks: [] };
+  return {
+    revision,
+    name: project.name,
+    duration: calculateProjectDuration(project),
+    media: project.mediaLibrary.items.map(({ id, name, type, metadata }) => ({
+      id, name, type, duration: metadata.duration,
+    })),
+    tracks: project.timeline.tracks.map(({ id, name, type, locked, clips }) => ({
+      id, name, type, locked,
+      clips: clips.map(({ id, mediaId, startTime, duration, inPoint, outPoint }) => ({
+        id, mediaId, startTime, duration, inPoint, outPoint,
+      })).sort(ordered),
+    })),
+  };
+}
+
+function resultFor(project, revision, action) {
+  const result = describe(project, revision);
+  if (action !== "read") result.action = action;
+  // Preflight the exact response before exposing an edit candidate. A commit
+  // must never be reported as a failure just because its summary is too large.
+  if (new TextEncoder().encode(JSON.stringify(result)).byteLength > MAX_RESULT_BYTES) {
+    fail("RESULT_TOO_LARGE", "This timeline is too large for chat editing. Use the editor instead.");
+  }
+  return result;
+}
+
+function editableTrack(track) {
+  if (!track) fail("TRACK_NOT_FOUND", "Read the draft and choose a current track.");
+  if (track.locked) fail("TRACK_LOCKED", "Choose an unlocked track.");
+  if (track.groupId || track.role === "captions") {
+    fail("UNSUPPORTED", "Use the editor for grouped or caption tracks.");
+  }
+  return track;
+}
+
+function mediaFor(project, id) {
+  const media = project.mediaLibrary.items.find(item => item.id === id);
+  if (!media || media.isPlaceholder || !["video", "audio", "image"].includes(media.type)) {
+    fail("MEDIA_NOT_FOUND", "Select imported video, audio or image media from the draft.");
+  }
+  return media;
+}
+
+function checkLinks(project, clip) {
+  const linked = project.timeline.tracks.some(track =>
+    track.transitions?.some(t => t.clipAId === clip.id || t.clipBId === clip.id) ||
+    track.clips.some(c => c.metadata?.separatedFromClipId === clip.id));
+  const metadata = clip.metadata;
+  if (linked || metadata?.separatedFromClipId || metadata?.audioDetached ||
+      metadata?.templateManaged || metadata?.templateSource || metadata?.appliedTemplates?.length ||
+      project.textClips?.some(text => text.metadata?.captionSourceClipId === clip.id) ||
+      project.masks?.some(mask => mask.clipId === clip.id) ||
+      project.timeline.beatAnalysis?.sourceClipId === clip.id) {
+    fail("UNSUPPORTED", "Use the editor for clips with dependent transitions or linked items.");
+  }
+}
+
+function checkLinearTiming(clip) {
+  if ((clip.speed ?? 1) !== 1 || clip.reversed || clip.speedKeyframes?.length ||
+      clip.freezeFrames?.length || clip.keyframes?.length || clip.automation?.volume?.length ||
+      clip.automation?.pan?.length || clip.stabilization?.enabled ||
+      clip.fade?.fadeIn || clip.fade?.fadeOut ||
+      Math.abs(clip.duration - (clip.outPoint - clip.inPoint)) > EPSILON) {
+    fail("UNSUPPORTED", "Use the editor to retime a clip with custom timing, fades or animation.");
+  }
+}
+
+function checkPlacement(project, clip) {
+  const end = clip.startTime + clip.duration;
+  if (!Number.isFinite(end) || clip.startTime < 0 || end > 86400) {
+    fail("INVALID_EDIT", "Use a timeline range within one day.");
+  }
+  const overlap = getTrackItems(project, clip.trackId).some(item =>
+    item.id !== clip.id && item.startTime < end - EPSILON &&
+    item.startTime + item.duration > clip.startTime + EPSILON);
+  if (overlap) fail("OVERLAP", "Choose a free range or a different track.");
+}
+
+function sourceRange(media, request, clip) {
+  const still = media.type === "image";
+  const maximum = still ? 300 : media.metadata.duration;
+  const inPoint = request.inPoint ?? clip?.inPoint ?? 0;
+  const end = request.duration === undefined
+    ? request.outPoint ?? clip?.outPoint ?? (still ? 5 : maximum)
+    : inPoint + request.duration;
+  const outPoint = Math.min(end, maximum);
+  if (!Number.isFinite(outPoint) || outPoint - inPoint <= EPSILON || end > maximum + EPSILON) {
+    fail("INVALID_EDIT", "Choose a non-empty source range within the media duration.");
+  }
+  return { inPoint, outPoint, duration: outPoint - inPoint };
+}
+
+function insert(project, request, id) {
+  const media = mediaFor(project, request.mediaId);
+  const { tracks } = project.timeline;
+  let track;
+  if (request.trackId !== undefined) {
+    track = editableTrack(tracks.find(t => t.id === request.trackId));
+  } else {
+    track = tracks.find(t => t.type === media.type && !t.locked && !t.groupId && t.role !== "captions");
+    if (!track) {
+      const count = tracks.filter(t => t.type === media.type).length + 1;
+      track = {
+        id: id(), type: media.type, name: `${media.type} ${count}`,
+        locked: false, hidden: false, muted: false, solo: false, clips: [], transitions: [],
+      };
+      if (media.type === "image") tracks.unshift(track);
+      else tracks.push(track);
+    }
+  }
+  const startTime = request.startTime ?? getTrackItems(project, track.id)
+    .reduce((last, item) => Math.max(last, item.startTime + item.duration), 0);
+  const clip = {
+    id: id(), mediaId: media.id, trackId: track.id, startTime,
+    ...sourceRange(media, request),
+    effects: [], audioEffects: [], keyframes: [], volume: 1,
+    transform: {
+      position: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, rotation: 0,
+      anchor: { x: 0.5, y: 0.5 }, opacity: 1, fitMode: "contain",
+    },
+  };
+  checkPlacement(project, clip);
+  track.clips.push(clip);
+}
+
+function remove(project, track, clip, action) {
+  const shifted = [];
+  if (action === "ripple_delete") {
+    // Match OpenReel's track-local ripple behavior. Never silently shift or
+    // detach other item kinds or their references.
+    const items = getTrackItems(project, track.id);
+    if (items.some(item => item.kind !== "media" && item.startTime + item.duration > clip.startTime)) {
+      fail("UNSUPPORTED", "Use the editor for a ripple delete on a mixed track.");
+    }
+    // Moving every following clip by the same amount preserves the gaps.
+    // Reject a pre-existing overlap with the deleted interval.
+    if (items.some(item => item.startTime < clip.startTime + clip.duration - EPSILON &&
+        item.startTime + item.duration > clip.startTime + EPSILON)) {
+      fail("OVERLAP", "Resolve overlapping clips before a ripple delete.");
+    }
+    track.clips = track.clips.map(other => {
+      if (other.startTime <= clip.startTime) return other;
+      checkLinks(project, other);
+      const startTime = Math.max(0, other.startTime - clip.duration);
+      shifted.push({
+        id: other.id, name: mediaFor(project, other.mediaId).name,
+        from: other.startTime, to: startTime,
+      });
+      return { ...other, startTime };
+    });
+    shifted.sort((a, b) => a.from - b.from);
+  }
+  return {
+    action, clipId: clip.id, name: mediaFor(project, clip.mediaId).name,
+    trackId: track.id, trackName: track.name, startTime: clip.startTime, duration: clip.duration,
+    affectedClipIds: shifted.map(item => item.id), shifted,
+  };
+}
+
+function edit(project, request, id) {
+  if (request.action === "insert") return insert(project, request, id);
+  const { tracks } = project.timeline;
+  const track = tracks.find(t => t.clips.some(c => c.id === request.clipId));
+  if (!track) fail("CLIP_NOT_FOUND", "Read the draft and choose a current clip.");
+  editableTrack(track);
+  const clip = track.clips.find(c => c.id === request.clipId);
+  const media = mediaFor(project, clip.mediaId);
+  checkLinks(project, clip);
+  track.clips.splice(track.clips.indexOf(clip), 1);
+  switch (request.action) {
+    case "delete":
+    case "ripple_delete":
+      return remove(project, track, clip, request.action);
+    case "move": {
+      const target = editableTrack(tracks.find(t => t.id === (request.trackId ?? track.id)));
+      const moved = { ...clip, trackId: target.id, startTime: request.startTime };
+      checkPlacement(project, moved);
+      target.clips.push(moved);
+      break;
+    }
+    case "trim": {
+      checkLinearTiming(clip);
+      const trimmed = { ...clip, ...sourceRange(media, request, clip) };
+      checkPlacement(project, trimmed);
+      track.clips.push(trimmed);
+      break;
+    }
+    case "split": {
+      checkLinearTiming(clip);
+      const offset = request.time - clip.startTime;
+      if (offset <= EPSILON || clip.duration - offset <= EPSILON) {
+        fail("INVALID_EDIT", "Split time must be inside the clip on the timeline.");
+      }
+      const boundary = clip.inPoint + offset;
+      track.clips.push(
+        { ...clip, duration: offset, outPoint: boundary },
+        { ...structuredClone(clip), id: id(), startTime: request.time,
+          duration: clip.duration - offset, inPoint: boundary },
+      );
+      break;
+    }
+    default:
+      fail("INVALID_ARGUMENT", "Unsupported OpenReel action.");
+  }
+}
+
+/**
+ * Plan one versioned change. Requests cannot approve it. If review is present,
+ * the caller must confirm this exact plan in the active editor and recheck
+ * revision and cancellation before committing the candidate project.
+ */
+export function planEdit(project, revision, request, { id = newId, now = Date.now } = {}) {
+  validateRequest(request);
+  if (request.action === "read") return { result: resultFor(project, revision, request.action) };
+  if (request.expectedRevision !== revision) {
+    fail("REVISION_CONFLICT", "The draft changed. Read the latest revision before editing.");
+  }
+  if (!project) fail("NO_PROJECT", "Create a project and import local media first.");
+
+  // Copy the mutable timeline containers, retaining local media handles and
+  // preserving every untouched clip. The original stays valid until commit.
+  const tracks = project.timeline.tracks.map(track => ({ ...track, clips: [...track.clips] }));
+  const next = { ...project, timeline: { ...project.timeline, tracks } };
+  const review = edit(next, request, id);
+  for (const track of tracks) track.clips.sort(ordered);
+  next.timeline.duration = calculateProjectDuration(next);
+  next.modifiedAt = now();
+  const result = resultFor(next, revision + 1, request.action);
+  return review ? { project: next, result, review } : { project: next, result };
+}
