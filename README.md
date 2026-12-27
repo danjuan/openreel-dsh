@@ -9,8 +9,9 @@ Mailang projects.
 
 1. Use Harness 0.4.0-rc.1 with a Chromium-based client that supports WebCodecs.
    Under **Plugins → Add plugin → Install a third-party plugin**, enter the
-   absolute path to the built **dist** directory. Enable OpenReel and restart
-   Harness if prompted. The source repository root is a development workspace.
+   absolute path to the packaged `.tgz` inside the desktop profile's
+   `plugin-archives` directory (see below). Enable OpenReel and restart if
+   prompted. Selecting a development directory creates a link to that directory.
 2. In the composer type `@openreel` or `@` and choose **Editing expert**
    (**剪辑专家**). The video tab opens immediately and the message stays in
    the composer. You can also open **Video editing** from the sidebar.
@@ -42,6 +43,43 @@ IDs and timings. These can reach the model configured in Harness. Media bytes
 and local file paths are excluded from tool responses. The tool cannot browse
 the filesystem, replace an entire project or supply its own approval.
 
+## Update an existing standalone installation on macOS
+
+Double-click **更新剪辑插件.command** in the repository root. The launcher
+fast-forwards a clean local `main` from the private `danjuan/openreel-dsh`
+repository. Git access, Node.js and the build dependencies below are required.
+It stops on local edits, a divergent branch or a failed fetch. It neither resets
+the checkout nor pushes commits.
+
+The script checks types, runs the plugin tests, builds into a temporary
+directory and verifies the archive before changing the installation. If the
+files already match, it exits without interrupting Harness. When an update is
+needed and Harness is running, save drafts and finish active tasks, then press
+Return in Terminal to allow a normal quit and restart. Enter `q` to cancel.
+If Harness was closed, it stays closed.
+
+| Command | Effect |
+| --- | --- |
+| `npm run update:harness` | Same update as the Finder launcher |
+| `npm run update:harness -- --local` | Build this checkout without fetching, including intentional local edits |
+| `npm run update:harness -- --check` | Compare a local build to the installation without writing the profile |
+| `npm run update:harness -- --rollback` | Reinstall the previous verified archive without fetching or building |
+
+The updater supports the standalone macOS Desktop profile created with a local
+archive. It uses the app's own CLI, offline with install scripts disabled.
+Each distinct package is kept in `~/.dsh/profiles/desktop/plugin-archives/`.
+Keep these archives for future reinstallation and rollback. The updater
+checks installed files, the lockfile, the bundle list and activation settings.
+If installation or verification fails, it restores the previous package and
+package metadata. An interrupted update or conflicting write can leave a
+recovery directory named `.openreel-update` in the profile. Preserve that
+directory and investigate the error before retrying.
+
+Saved drafts, their media, and Harness sessions are outside the installation.
+Open the same conversation in the original workspace to resume. The updater
+leaves IndexedDB untouched. A plugin rollback restores code only. It cannot
+recover unsaved changes, undo an edit, or recover cleared application data.
+
 ## Build from source
 
 Use Node.js 24 (minimum 22.18) and pnpm 11.7.0. From the repository root run
@@ -56,8 +94,10 @@ mkdir -p output
 ```
 
 The build bundles the editor, fonts, styles, WASM, host tool and client into
-`dist/`. To use the archive elsewhere, extract it and select the resulting
-`package/` directory in the Harness plugin installer.
+`dist/`. For the first standalone installation only, copy the resulting package
+from `output/` into `~/.dsh/profiles/desktop/plugin-archives/` (create it if
+needed). Use the absolute path to that archive in the installer. Never overwrite
+the archive of a running version. Use the updater for subsequent builds.
 
 ## Integration checks
 
@@ -69,6 +109,8 @@ The browser test also requires Playwright resolvable from Node (or via
 ```sh
 node --test test/host-runtime.mjs
 node test/harness-browser.mjs
+node test/upgrade-desktop.mjs dist
+node test/upgrade-browser.mjs /path/to/previous/unpacked/package dist
 ```
 
 The transport test uses real Harness tool dispatch and an in-memory client.
@@ -76,5 +118,12 @@ The browser test creates an isolated Harness home, installs the plugin, imports
 synthetic clips, checks the unsent mention and tab reuse, verifies the exported
 picture and audio, and restores a draft after a browser restart. Inspect the
 results in `output/playwright/`. The tests require no live provider account.
+
+The Desktop test uses the installed macOS CLI against a disposable home.
+The upgrade browser test saves a real timeline in the older editor, removes
+the source file and restarts Chrome with the new editor. It checks isolation,
+media recovery, continued editing and audio/video export. Keep existing
+`openreel.dsh` records readable across releases and run this check before
+shipping changes to storage or the editor.
 
 See [UPSTREAM.md](UPSTREAM.md) for the editor revision and license notices.

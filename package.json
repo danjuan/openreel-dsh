@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "update:harness": "node scripts/update-harness.mjs",
     "typecheck": "cd editor/apps/web && node node_modules/typescript/bin/tsc --noEmit",
     "test": "node --test test/*.test.mjs"
   },

@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 process.chdir(root)
 const web = join(root, 'editor/apps/web')
 const assets = join(web, 'dist')
-const out = join(root, 'dist')
+const out = process.env.OPENREEL_BUILD_DIR || join(root, 'dist')
 const { build } = createRequire(realpathSync(join(web, 'node_modules/vite/package.json')))('esbuild')
 function run(cwd, program, args) {
   const result = spawnSync(process.execPath, [program, ...args], { cwd, stdio: 'inherit' })
@@ -43,9 +43,9 @@ const html = index.replace(script[0], '')
   .replace('</body>', () => '<script>' + js.replace(/<\/script/gi, '<\\/script') + '</script></body>')
 await mkdir(out, { recursive: true })
 await Promise.all([
-  build({ entryPoints: ['src/host/index.js'], bundle: true, platform: 'node', target: 'node22', format: 'esm', outfile: 'dist/host.js' }),
+  build({ entryPoints: ['src/host/index.js'], bundle: true, platform: 'node', target: 'node22', format: 'esm', outfile: join(out, 'host.js') }),
   build({ entryPoints: ['src/client/index.js'], bundle: true, platform: 'browser', target: 'chrome125', format: 'iife',
-    charset: 'utf8', outfile: 'dist/client.js', plugins: [{
+    charset: 'utf8', outfile: join(out, 'client.js'), plugins: [{
       name: 'editor-document',
       setup(api) {
         api.onResolve({ filter: /^\.\/editor\.html$/ }, () => ({ path: 'editor', namespace: 'inline' }))
