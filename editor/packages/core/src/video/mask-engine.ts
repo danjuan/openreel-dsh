@@ -162,46 +162,6 @@ export function shapeToPath(shape: MaskShape): BezierPath {
   }
 }
 
-export function createDefaultMask(
-  type: MaskShapeType,
-  id: string = generateId(),
-): MaskDefinition {
-  const basePoints: Record<MaskShapeType, MaskPoint[]> = {
-    rectangle: [
-      { x: 0.25, y: 0.25 },
-      { x: 0.75, y: 0.25 },
-      { x: 0.75, y: 0.75 },
-      { x: 0.25, y: 0.75 },
-    ],
-    ellipse: [
-      { x: 0.5, y: 0.5 }, // center
-      { x: 0.25, y: 0.25 }, // radius as width/height from center
-    ],
-    polygon: [
-      { x: 0.5, y: 0.2 },
-      { x: 0.8, y: 0.5 },
-      { x: 0.5, y: 0.8 },
-      { x: 0.2, y: 0.5 },
-    ],
-    bezier: [
-      { x: 0.25, y: 0.25 },
-      { x: 0.75, y: 0.25 },
-      { x: 0.75, y: 0.75 },
-      { x: 0.25, y: 0.75 },
-    ],
-  };
-
-  return {
-    id,
-    type,
-    points: basePoints[type],
-    feather: 0,
-    inverted: false,
-    expansion: 0,
-    opacity: 1,
-  };
-}
-
 export function createDefaultPath(): BezierPath {
   return {
     points: [
@@ -310,78 +270,6 @@ export function applyEasing(
     default:
       return t;
   }
-}
-
-export function pointsToDrawnPath(
-  points: MaskPoint[],
-  smoothing: number = 0.3,
-  closed: boolean = true,
-): BezierPath {
-  if (points.length < 2) {
-    return { points: [], closed };
-  }
-
-  // Simplify points if there are too many (reduce noise from drawing)
-  const simplifiedPoints = simplifyPoints(points, 0.005);
-  const bezierPoints: BezierPoint[] = simplifiedPoints.map((point, i) => {
-    const prev =
-      simplifiedPoints[
-        (i - 1 + simplifiedPoints.length) % simplifiedPoints.length
-      ];
-    const next = simplifiedPoints[(i + 1) % simplifiedPoints.length];
-    const dx = next.x - prev.x;
-    const dy = next.y - prev.y;
-    const len = Math.sqrt(dx * dx + dy * dy);
-
-    if (len === 0) {
-      return { x: point.x, y: point.y };
-    }
-
-    // Normalize and scale by smoothing factor
-    const scale = smoothing * len * 0.5;
-    const tx = (dx / len) * scale;
-    const ty = (dy / len) * scale;
-
-    return {
-      x: point.x,
-      y: point.y,
-      handleIn: { x: point.x - tx, y: point.y - ty },
-      handleOut: { x: point.x + tx, y: point.y + ty },
-    };
-  });
-
-  return {
-    points: bezierPoints,
-    closed,
-  };
-}
-
-function simplifyPoints(points: MaskPoint[], tolerance: number): MaskPoint[] {
-  if (points.length <= 2) {
-    return points;
-  }
-
-  const result: MaskPoint[] = [points[0]];
-  let lastPoint = points[0];
-
-  for (let i = 1; i < points.length; i++) {
-    const point = points[i];
-    const dx = point.x - lastPoint.x;
-    const dy = point.y - lastPoint.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-
-    if (dist >= tolerance) {
-      result.push(point);
-      lastPoint = point;
-    }
-  }
-
-  // Always include the last point
-  if (result[result.length - 1] !== points[points.length - 1]) {
-    result.push(points[points.length - 1]);
-  }
-
-  return result;
 }
 
 export class MaskEngine {

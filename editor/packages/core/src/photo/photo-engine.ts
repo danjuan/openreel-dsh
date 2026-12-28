@@ -458,8 +458,3 @@ export function getPhotoEngine(): PhotoEngine {
   }
   return photoEngineInstance;
 }
-
-export function initializePhotoEngine(config: PhotoEngineConfig): PhotoEngine {
-  photoEngineInstance = new PhotoEngine(config);
-  return photoEngineInstance;
-}

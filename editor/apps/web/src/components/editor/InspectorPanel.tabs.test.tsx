@@ -13,6 +13,7 @@ const trackId = "track-vid";
 function seedClip(opts: {
   mediaId: string;
   trackType: "video" | "audio" | "image";
+  silent?: boolean;
 }): Project {
   const project = createEmptyProject("Inspector Sections Test");
   const mediaType = opts.trackType;
@@ -32,8 +33,8 @@ function seedClip(opts: {
             height: mediaType === "audio" ? 0 : 1080,
             frameRate: mediaType === "audio" ? 0 : 30,
             codec: mediaType === "audio" ? "aac" : "h264",
-            sampleRate: mediaType === "image" ? 0 : 48_000,
-            channels: mediaType === "image" ? 0 : 2,
+            sampleRate: mediaType === "image" || opts.silent ? 0 : 48_000,
+            channels: mediaType === "image" || opts.silent ? 0 : 2,
             fileSize: 1,
           },
           thumbnailUrl: null,
@@ -151,6 +152,30 @@ describe("InspectorPanel (no tabs, collapsible sections by clip type)", () => {
     expect(await within(captions).findByRole("button", { name: "Import SRT / VTT as Text" })).toBeEnabled();
     expect(screen.queryByText("云端自动字幕")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "字幕服务地址" })).toBeNull();
+  });
+
+  it.each([
+    ["video", false, true, true],
+    ["video", true, true, false],
+    ["image", true, true, false],
+    ["audio", false, false, true],
+  ] as const)("groups quick actions by capability for %s (silent=%s)", async (trackType, silent, color, audio) => {
+    seedClip({ mediaId: "sample", trackType, silent });
+    const { container } = render(<InspectorPanel />);
+    for (const [id, name, visible] of [
+      ["background-noise-removal", "Quick Dialogue Cleanup", audio],
+      ["color-grading", "Auto-Color", color],
+      ["auto-captions", "Import SRT / VTT as Text", trackType !== "image"],
+    ] as const) {
+      const section = container.querySelector<HTMLElement>(`[data-section-id="${id}"]`);
+      if (!visible) {
+        expect(section).toBeNull();
+        continue;
+      }
+      if (!section) throw new Error(`Missing section ${id}`);
+      fireEvent.click(within(section).getByRole("button", { expanded: false }));
+      expect(await within(section).findByRole("button", { name })).toBeEnabled();
+    }
   });
 
   it("an image clip renders the Transform section", () => {

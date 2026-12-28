@@ -326,5 +326,3 @@ export const ColorGradingSection: React.FC<ColorGradingSectionProps> = ({
     </div>
   );
 };
-
-export default ColorGradingSection;

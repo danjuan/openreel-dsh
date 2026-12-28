@@ -325,4 +325,3 @@ export class AnimationEngine {
     this.bezierCache.clear();
   }
 }
-export const animationEngine = new AnimationEngine();

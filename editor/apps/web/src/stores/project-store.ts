@@ -68,11 +68,6 @@ import type {
 } from "../bridges/effects-bridge";
 import { getEffectsBridge } from "../bridges/effects-bridge";
 import { getTransitionBridge } from "../bridges/transition-bridge";
-import {
-  autoSaveManager,
-  initializeAutoSave,
-  type AutoSaveMetadata,
-} from "../services/auto-save";
 import { useEngineStore } from "./engine-store";
 import {
   createEmptyProject,
@@ -84,15 +79,10 @@ import {
   type TimelineClipboardItem,
 } from "./project/index";
 import {
-  loadProjectMedia,
   loadFileHandle,
   loadDirectoryHandle,
 } from "../services/media-storage";
-import {
-  createMissingMediaItem,
-  restoreMediaItem,
-} from "../utils/media-recovery";
-import { isPiEmbedded, savePiDraft } from "../pi/environment";
+import { savePiDraft } from "../pi/environment";
 /**
  * ProjectState - Complete state interface for project management
  *
@@ -584,10 +574,6 @@ export interface ProjectState {
   // Computed values
   getTimelineDuration: () => number;
 
-  // Auto-save
-  initializeAutoSave: () => Promise<void>;
-  checkForRecovery: () => Promise<AutoSaveMetadata[]>;
-  recoverFromAutoSave: (saveId: string) => Promise<boolean>;
   forceSave: () => Promise<void>;
   getFullProject: () => Project;
 }
@@ -599,11 +585,6 @@ function motionCompositionsEqual(
   const strip = ({ modifiedAt: _modifiedAt, ...rest }: MotionComposition) => rest;
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
 }
-
-// Guards against re-running auto-save setup (which subscribes to the store and
-// starts the interval) more than once across editor mount/unmount cycles, which
-// would otherwise leak a store subscription and fire markDirty repeatedly.
-let autoSaveInitialized = false;
 
 /**
  * Create the project store
@@ -2809,127 +2790,7 @@ export const useProjectStore = create<ProjectState>()(
         return calculateTimelineDuration(project);
       },
 
-      // Auto-save methods
-      initializeAutoSave: async () => {
-        if (autoSaveInitialized) return;
-        autoSaveInitialized = true;
-        await initializeAutoSave();
-        autoSaveManager.start(() => {
-          const { project } = get();
-          const titleEngine = useEngineStore.getState().getTitleEngine();
-          const graphicsEngine = useEngineStore.getState().getGraphicsEngine();
-
-          return {
-            ...project,
-            textClips: titleEngine?.getAllTextClips() || [],
-            shapeClips: graphicsEngine?.getAllShapeClips() || [],
-            svgClips: graphicsEngine?.getAllSVGClips() || [],
-            stickerClips: graphicsEngine?.getAllStickerClips() || [],
-          };
-        });
-
-        // Subscribe to project state changes to mark as dirty for auto-save
-        // Uses Zustand's subscribeWithSelector middleware to detect changes to project object only
-        // Trigger auto-save when any project field changes (timeline, media, settings, etc.)
-        useProjectStore.subscribe(
-          (state) => state.project,
-          () => {
-            autoSaveManager.markDirty(get().getFullProject());
-          },
-        );
-      },
-
-      checkForRecovery: async () => {
-        const { project } = get();
-        return autoSaveManager.checkForRecovery(project.id);
-      },
-
-      recoverFromAutoSave: async (saveId: string) => {
-        const recoveredProject = await autoSaveManager.recover(saveId);
-        if (recoveredProject) {
-          const storedMedia = await loadProjectMedia(recoveredProject.id);
-          const blobMap = new Map(storedMedia.map((m) => [m.id, m.blob]));
-
-          const restoredItems = await Promise.all(
-            recoveredProject.mediaLibrary.items.map(async (item) => {
-              try {
-                return await restoreMediaItem(item, blobMap.get(item.id));
-              } catch (error) {
-                console.warn(
-                  `[ProjectStore] Failed to restore media ${item.name}; marking it missing:`,
-                  error,
-                );
-                return createMissingMediaItem(item);
-              }
-            }),
-          );
-
-          const projectWithMedia: Project = {
-            ...recoveredProject,
-            generatedShaders: normalizeGeneratedShaders(
-              recoveredProject.generatedShaders,
-            ),
-            mediaLibrary: {
-              ...recoveredProject.mediaLibrary,
-              items: restoredItems,
-            },
-          };
-
-          const titleEngine = useEngineStore.getState().getTitleEngine();
-          const graphicsEngine = useEngineStore.getState().getGraphicsEngine();
-
-          if (titleEngine && recoveredProject.textClips) {
-            titleEngine.loadTextClips(recoveredProject.textClips);
-          }
-          if (graphicsEngine) {
-            if (recoveredProject.shapeClips) {
-              graphicsEngine.loadShapeClips(recoveredProject.shapeClips);
-            }
-            if (recoveredProject.svgClips) {
-              graphicsEngine.loadSVGClips(recoveredProject.svgClips);
-            }
-            if (recoveredProject.stickerClips) {
-              graphicsEngine.loadStickerClips(recoveredProject.stickerClips);
-            }
-          }
-
-          const newHistory = new ActionHistory();
-          const newExecutor = new ActionExecutor(newHistory);
-
-          registerProjectGeneratedShaders(projectWithMedia);
-
-          set({
-            project: projectWithMedia,
-            hasOpenProject: true,
-            actionHistory: newHistory,
-            actionExecutor: newExecutor,
-            clipUndoStack: [],
-            clipRedoStack: [],
-            templateUndoStack: [],
-            templateRedoStack: [],
-            error: null,
-          });
-
-          return true;
-        }
-        return false;
-      },
-
-      forceSave: async () => {
-        if (isPiEmbedded) return savePiDraft();
-        const { project } = get();
-        const titleEngine = useEngineStore.getState().getTitleEngine();
-        const graphicsEngine = useEngineStore.getState().getGraphicsEngine();
-
-        const fullProject: Project = {
-          ...project,
-          textClips: titleEngine?.getAllTextClips() || [],
-          shapeClips: graphicsEngine?.getAllShapeClips() || [],
-          svgClips: graphicsEngine?.getAllSVGClips() || [],
-          stickerClips: graphicsEngine?.getAllStickerClips() || [],
-        };
-        await autoSaveManager.forceSave(fullProject);
-      },
+      forceSave: () => savePiDraft(),
 
       getFullProject: (): Project => {
         const { project } = get();

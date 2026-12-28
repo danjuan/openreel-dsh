@@ -2,7 +2,6 @@
 export {
   MediaBunnyEngine,
   getMediaEngine,
-  initializeMediaEngine,
   SUPPORTED_VIDEO_FORMATS,
   SUPPORTED_AUDIO_FORMATS,
   SUPPORTED_IMAGE_FORMATS,
@@ -24,7 +23,6 @@ export type { MediaImportOptions } from "./media-import-service";
 export {
   WaveformGenerator,
   getWaveformGenerator,
-  createWaveformGenerator,
   WAVEFORM_RESOLUTIONS,
 } from "./waveform-generator";
 export type {
@@ -32,17 +30,6 @@ export type {
   MultiResolutionWaveform,
 } from "./waveform-generator";
 
-// Waveform Renderer
-export {
-  WaveformRenderer,
-  createWaveformImage,
-  createClipWaveformThumbnail,
-} from "./waveform-renderer";
-export type {
-  WaveformStyle,
-  WaveformRenderOptions,
-  AmplitudeInfo,
-} from "./waveform-renderer";
 export type {
   ProcessedMedia,
   MediaTrackInfo,
@@ -54,17 +41,11 @@ export type {
   FrameCacheEntry,
   WaveformCacheEntry,
   MediaImportResult,
-  VideoCodec,
-  AudioCodec,
-  CodecSupport,
 } from "./types";
 
-export { QUALITY_PRESETS, AUDIO_QUALITY_PRESETS } from "./types";
-
 export {
-  decodeGif,
   createGifFrameCache,
   getGifFrameAtTime,
   isAnimatedGif,
 } from "./gif-decoder";
-export type { GifFrame, DecodedGif, GifFrameCache } from "./gif-decoder";
+export type { GifFrameCache } from "./gif-decoder";

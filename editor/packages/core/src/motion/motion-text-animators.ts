@@ -235,18 +235,6 @@ export function updateMotionTextAnimator<T extends MotionTextLayer>(
   } as T;
 }
 
-export function removeMotionTextAnimator<T extends MotionTextLayer>(
-  layer: T,
-  animatorId: string,
-): T {
-  return {
-    ...layer,
-    textAnimators: (layer.textAnimators ?? []).filter(
-      (animator) => animator.id !== animatorId,
-    ),
-  } as T;
-}
-
 export function toggleMotionTextAnimator<T extends MotionTextLayer>(
   layer: T,
   animatorId: string,

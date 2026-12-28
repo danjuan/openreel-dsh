@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import fontWeights from "@/bundled-fonts.json";
+import { piEditorLabel } from "@/pi/editor-copy";
 
 const CUSTOM_FONT_EVENT = "openreel:custom-fonts-updated";
 
@@ -14,69 +16,26 @@ interface StoredFontRecord {
 
 const customFonts: string[] = [];
 
-export const FONT_CATEGORIES = {
-  Popular: [
-    "Inter",
-    "Poppins",
-    "Montserrat",
-    "Roboto",
-    "Open Sans",
-    "Lato",
-    "Outfit",
-    "DM Sans",
-  ],
-  "Display & Headlines": [
-    "Bebas Neue",
-    "Anton",
-    "Oswald",
-    "Teko",
-    "Staatliches",
-    "Alfa Slab One",
-    "Archivo Black",
-    "Black Ops One",
-    "Titan One",
-    "Righteous",
-    "Concert One",
-    "Fredoka One",
-    "Bungee",
-  ],
-  "Elegant & Serif": [
-    "Playfair Display",
-    "Cinzel",
-    "Lora",
-    "Merriweather",
-    "DM Serif Display",
-    "Abril Fatface",
-    "Roboto Slab",
-    "Zilla Slab",
-  ],
-  "Modern & Clean": [
-    "Lexend",
-    "Quicksand",
-    "Nunito",
-    "Rubik",
-    "Work Sans",
-    "Raleway",
-    "Ubuntu",
-    "Space Grotesk",
-    "Comfortaa",
-  ],
-  "Handwritten & Script": [
-    "Pacifico",
-    "Lobster",
-    "Dancing Script",
-    "Great Vibes",
-    "Caveat",
-    "Sacramento",
-    "Satisfy",
-    "Yellowtail",
-    "Rock Salt",
-    "Permanent Marker",
-  ],
-  "Fun & Creative": ["Bangers", "Creepster", "Press Start 2P"],
-  Monospace: ["Roboto Mono", "Space Mono"],
-  System: ["Arial", "Helvetica", "Times New Roman", "Georgia", "Verdana"],
-} as const;
+const bundledFonts = Object.keys(fontWeights);
+const systemFonts = ["Arial", "Helvetica", "Times New Roman", "Georgia", "Verdana"];
+
+export function getFontOptions(selected: string | undefined, uploaded: readonly string[]) {
+  const local = systemFonts.filter((name) => !uploaded.includes(name));
+  // A saved draft may name another locally installed family. Keep its exact value.
+  if (selected && !bundledFonts.includes(selected) && !uploaded.includes(selected) && !local.includes(selected)) {
+    local.push(selected);
+  }
+  const group = (title: string, fonts: readonly string[]) => ({
+    type: "section" as const,
+    title: piEditorLabel(title),
+    options: fonts.map((name) => ({ label: name, value: name })),
+  });
+  return [
+    group("Bundled fonts", bundledFonts.filter((name) => !uploaded.includes(name))),
+    group("Local fonts", local),
+    group("Uploaded fonts", uploaded),
+  ].filter((section) => section.options.length);
+}
 
 const FONT_EXTENSIONS = /\.(ttf|otf|woff2?)$/i;
 export const FONT_FILE_ACCEPT = ".ttf,.otf,.woff,.woff2";
@@ -92,7 +51,7 @@ function toUniqueFontFamily(baseFamily: string) {
   let candidate = family;
   let suffix = 2;
 
-  while (customFonts.includes(candidate)) {
+  while (customFonts.includes(candidate) || bundledFonts.includes(candidate) || systemFonts.includes(candidate)) {
     candidate = `${family} ${suffix}`;
     suffix += 1;
   }
@@ -198,9 +157,15 @@ export function useCustomFonts() {
   const [fonts, setFonts] = useState<string[]>(() => getCustomFonts());
 
   useEffect(() => {
-    const sync = () => setFonts(getCustomFonts());
+    const sync = () => setFonts((current) =>
+      current.length === customFonts.length && current.every((name, i) => name === customFonts[i])
+        ? current
+        : getCustomFonts(),
+    );
     window.addEventListener(CUSTOM_FONT_EVENT, sync);
-    void initCustomFonts().then(sync);
+    // Catch changes since render. Initializing the font database emits its own update.
+    sync();
+    void initCustomFonts();
     return () => window.removeEventListener(CUSTOM_FONT_EVENT, sync);
   }, []);
 

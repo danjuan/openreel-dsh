@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Project } from "@openreel/core";
@@ -88,6 +89,9 @@ const createProjectWithOrderedEffects = (): Project => {
     },
   } as Project;
 };
+
+// These assertions exercise labels from the English editor.
+setPiEditorLocale("en");
 
 describe("VideoEffectsSection shader effect", () => {
   beforeEach(() => {

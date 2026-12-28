@@ -2,18 +2,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useProjectStore } from "../stores/project-store";
 import type { Project, Clip, Track } from "@openreel/core";
 
-vi.mock("../services/auto-save", () => ({
-  autoSaveManager: {
-    startAutoSave: vi.fn(),
-    stopAutoSave: vi.fn(),
-    triggerSave: vi.fn(),
-    getRecentSaves: vi.fn().mockResolvedValue([]),
-    loadSave: vi.fn(),
-    deleteSave: vi.fn(),
-  },
-  initializeAutoSave: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock("../bridges/media-bridge", () => ({
   getMediaBridge: vi.fn(() => ({
     isInitialized: vi.fn().mockReturnValue(true),

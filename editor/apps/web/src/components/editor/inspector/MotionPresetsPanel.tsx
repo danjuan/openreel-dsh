@@ -774,5 +774,3 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
     </div>
   );
 };
-
-export default MotionPresetsPanel;

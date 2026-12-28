@@ -607,7 +607,6 @@ export class VideoEngine {
     const activeStickerClips = this.getActiveStickerClips(timeline, time);
     const activeSubtitles = this.getActiveSubtitles(timeline, time);
 
-
     const allRenderableTracks = getVisibleTrackRenderOrder(timeline.tracks);
 
     if (
@@ -3629,16 +3628,4 @@ export function getVideoEngine(): VideoEngine {
     videoEngineInstance = new VideoEngine();
   }
   return videoEngineInstance;
-}
-
-/**
- * Gets the VideoEngine singleton and initializes it.
- * Use this for a single-call initialization pattern.
- *
- * @returns Promise resolving to initialized VideoEngine
- */
-export async function initializeVideoEngine(): Promise<VideoEngine> {
-  const engine = getVideoEngine();
-  await engine.initialize();
-  return engine;
 }

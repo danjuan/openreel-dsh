@@ -355,5 +355,3 @@ export const GreenScreenSection: React.FC<GreenScreenSectionProps> = ({
     </div>
   );
 };
-
-export default GreenScreenSection;

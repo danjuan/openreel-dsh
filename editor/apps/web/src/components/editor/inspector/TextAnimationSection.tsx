@@ -820,5 +820,3 @@ const GlitchParams: React.FC<{
     </Card>
   );
 };
-
-export default TextAnimationSection;

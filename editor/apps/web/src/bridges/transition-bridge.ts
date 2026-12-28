@@ -18,15 +18,6 @@ export interface TransitionOperationResult {
 }
 
 /**
- * Transition configuration for UI
- */
-export interface TransitionConfig {
-  type: TransitionType;
-  duration: number;
-  params: Record<string, unknown>;
-}
-
-/**
  * Available transition types with display info
  */
 export interface TransitionTypeInfo {

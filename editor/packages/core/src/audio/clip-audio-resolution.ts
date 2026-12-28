@@ -13,20 +13,6 @@ const isAlignedLinkedClip = (clip: Clip, candidate: Clip): boolean =>
   Math.abs(candidate.startTime - clip.startTime) < LINK_TOLERANCE_SECONDS &&
   Math.abs(candidate.inPoint - clip.inPoint) < LINK_TOLERANCE_SECONDS;
 
-export const findClipTrack = (
-  timeline: TimelineWithTracks,
-  clipId: string,
-): { clip: Clip; track: Track } | null => {
-  for (const track of timeline.tracks) {
-    const clip = track.clips.find((candidate) => candidate.id === clipId);
-    if (clip) {
-      return { clip, track };
-    }
-  }
-
-  return null;
-};
-
 export const getLinkedAudioClips = (
   clip: Clip,
   timeline: TimelineWithTracks,

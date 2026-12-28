@@ -3,7 +3,6 @@ export * from "./canvas-fit";
 export * from "./video-effects-engine";
 export * from "./color-grading-engine";
 export * from "./color-grading-defaults";
-export * from "./frame-cache";
 export * from "./transition-engine";
 export * from "./animation-engine";
 export * from "./transform-animator";
@@ -16,7 +15,6 @@ export * from "./stabilization";
 export * from "./keyframe-engine";
 export * from "./chroma-key-engine";
 export * from "./motion-tracking-engine";
-export * from "./playback-engine";
 export * from "./types";
 
 // WebGPU rendering
@@ -25,9 +23,6 @@ export * from "./webgpu-renderer-impl";
 export * from "./canvas2d-fallback-renderer";
 export * from "./texture-cache";
 export * from "./webgpu-effects-processor";
-export * from "./unified-effects-processor";
-
-// Parallel decoding
 
 // Frame buffering
 export * from "./frame-ring-buffer";
@@ -38,8 +33,6 @@ export * from "./gpu-compositor";
 // WGSL Shaders
 export * from "./shaders";
 export * from "./filter-presets";
-
-// Multi-camera editing
 
 // Adjustment layers
 export * from "./adjustment-layer-engine";

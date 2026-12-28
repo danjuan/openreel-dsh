@@ -257,8 +257,3 @@ export function useClipContextMenuItems({
 
   return items;
 }
-
-export const ClipContextMenu: React.FC<ClipContextMenuProps> = (props) => {
-  useClipContextMenuItems(props);
-  return null;
-};

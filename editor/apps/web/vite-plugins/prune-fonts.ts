@@ -1,18 +1,9 @@
 import type { Plugin } from "vite";
 import { readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import fontWeights from "../src/bundled-fonts.json";
 
-const CURATED = new Set([
-  "Geist",
-  "Inter",
-  "Poppins",
-  "Montserrat",
-  "Roboto",
-  "Open Sans",
-  "Lato",
-  "Outfit",
-  "DM Sans",
-]);
+const CURATED = new Set(Object.keys(fontWeights));
 
 export function isCuratedFamily(family: string): boolean {
   return CURATED.has(family);

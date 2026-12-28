@@ -111,37 +111,6 @@ export const DEFAULT_EQ_BANDS: EQBandConfig[] = [
 ];
 
 /**
- * Default compressor settings
- */
-export const DEFAULT_COMPRESSOR: CompressorConfig = {
-  threshold: -20,
-  ratio: 4,
-  attack: 0.01,
-  release: 0.1,
-  knee: 6,
-};
-
-/**
- * Default reverb settings
- */
-export const DEFAULT_REVERB: ReverbConfig = {
-  roomSize: 0.5,
-  damping: 0.5,
-  wetLevel: 0.3,
-  dryLevel: 1,
-  preDelay: 0,
-};
-
-/**
- * Default delay settings
- */
-export const DEFAULT_DELAY: DelayConfig = {
-  time: 0.25,
-  feedback: 0.3,
-  wetLevel: 0.25,
-};
-
-/**
  * Default noise reduction settings
  */
 export const DEFAULT_NOISE_REDUCTION: NoiseReductionConfig = {
@@ -929,14 +898,4 @@ export async function initializeAudioBridgeEffects(): Promise<AudioBridgeEffects
   const bridge = getAudioBridgeEffects();
   await bridge.initialize();
   return bridge;
-}
-
-/**
- * Dispose of the shared AudioBridgeEffects
- */
-export function disposeAudioBridgeEffects(): void {
-  if (audioBridgeEffectsInstance) {
-    audioBridgeEffectsInstance.dispose();
-    audioBridgeEffectsInstance = null;
-  }
 }

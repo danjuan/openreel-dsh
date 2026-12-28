@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import "../../../../test/install-local-storage-mock";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,9 @@ const overlayTransform: Transform = {
 };
 
 afterEach(cleanup);
+
+// These assertions exercise labels from the English editor.
+setPiEditorLocale("en");
 
 describe("TransformTab canvas coordinates", () => {
   it("displays normalized overlay positions as canvas pixels", () => {

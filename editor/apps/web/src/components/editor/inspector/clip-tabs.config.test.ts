@@ -4,18 +4,18 @@ import { getTabIdsForClipType, getTabsForClipType, TAB_DEFS } from "./clip-tabs.
 describe("clip-tabs.config", () => {
   it("video has all 7 media tabs in workflow order", () => {
     expect(getTabIdsForClipType("video")).toEqual([
-      "transform", "color", "effects", "audio", "speed", "animate", "ai",
+      "transform", "color", "effects", "audio", "speed", "animate", "captions",
     ]);
   });
 
   it("image has speed but no audio", () => {
     expect(getTabIdsForClipType("image")).toEqual([
-      "transform", "color", "effects", "speed", "animate", "ai",
+      "transform", "color", "effects", "speed", "animate",
     ]);
   });
 
-  it("audio shows audio and ai", () => {
-    expect(getTabIdsForClipType("audio")).toEqual(["audio", "ai"]);
+  it("audio shows audio and captions", () => {
+    expect(getTabIdsForClipType("audio")).toEqual(["audio", "captions"]);
   });
 
   it("text/shape/svg share transform/style/effects/animate", () => {
@@ -24,7 +24,7 @@ describe("clip-tabs.config", () => {
     }
   });
 
-  it("sticker has transform/effects/animate (no style/ai)", () => {
+  it("sticker has transform/effects/animate (no style/captions)", () => {
     expect(getTabIdsForClipType("sticker")).toEqual(["transform", "effects", "animate"]);
   });
 

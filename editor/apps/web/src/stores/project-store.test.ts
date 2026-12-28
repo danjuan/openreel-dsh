@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { setPiEditorLocale } from "../pi/editor-copy-runtime";
 import { useProjectStore } from "./project-store";
 import { useEngineStore } from "./engine-store";
 import type {
@@ -116,18 +117,6 @@ const {
     mockTransitionBridgeState: { trackTransitions },
   };
 });
-
-vi.mock("../services/auto-save", () => ({
-  autoSaveManager: {
-    startAutoSave: vi.fn(),
-    stopAutoSave: vi.fn(),
-    triggerSave: vi.fn(),
-    getRecentSaves: vi.fn().mockResolvedValue([]),
-    loadSave: vi.fn(),
-    deleteSave: vi.fn(),
-  },
-  initializeAutoSave: vi.fn().mockResolvedValue(undefined),
-}));
 
 vi.mock("../bridges/media-bridge", () => ({
   getMediaBridge: vi.fn(() => ({
@@ -1221,6 +1210,12 @@ describe("ProjectStore", () => {
   });
 
   describe("editing templates", () => {
+    it("retains all 43 clip recipes with distinct identifiers", () => {
+      const recipes = useProjectStore.getState().getEditingTemplates();
+      expect(recipes).toHaveLength(43);
+      expect(new Set(recipes.map(recipe => recipe.id)).size).toBe(43);
+    });
+
     const createProjectWithEditableClip = (): Project => {
       const mediaItem: MediaItem = {
         id: "video-media-1",
@@ -2207,6 +2202,8 @@ describe("ProjectStore - Text Clips", () => {
 });
 
 describe("ProjectStore - Subtitles (consolidated into text clips)", () => {
+  afterEach(() => setPiEditorLocale("zh-CN"));
+
   beforeEach(() => {
     useProjectStore.getState().createNewProject();
     const titleEngine = useEngineStore.getState().getTitleEngine();
@@ -2240,7 +2237,13 @@ describe("ProjectStore - Subtitles (consolidated into text clips)", () => {
     expect(Array.isArray(presets)).toBe(true);
   });
 
-  it("imports SRT subtitles into a Captions text track", async () => {
+  it.each([
+    ["zh-CN", "字幕"],
+    ["en", "Captions"],
+  ])("imports SRT into the localized captions track in %s", async (locale, label) => {
+    setPiEditorLocale(locale);
+    await useProjectStore.getState().addTrack("video");
+    const source = useProjectStore.getState().project.timeline.tracks[0];
     const srt = `1
 00:00:00,000 --> 00:00:02,000
 Hello world
@@ -2256,9 +2259,11 @@ Second caption`;
 
     const state = useProjectStore.getState();
     const captionsTrack = state.project.timeline.tracks.find(
-      (track) => track.role === "captions" && track.name === "Captions",
+      (track) => track.role === "captions",
     );
-    expect(captionsTrack).toBeDefined();
+    expect(captionsTrack?.name).toBe(label);
+    expect(state.project.timeline.tracks[0]).toBe(captionsTrack);
+    expect(state.project.timeline.tracks[1]?.id).toBe(source.id);
 
     const captionClips = state
       .getAllTextClips()
@@ -2272,6 +2277,18 @@ Second caption`;
     expect(captionClips[1]?.text).toBe("Second caption");
     expect(captionClips[1]?.startTime).toBe(2.5);
     expect(captionClips[1]?.duration).toBe(1.5);
+  });
+
+  it("reuses a manually positioned captions track without reordering the draft", async () => {
+    await useProjectStore.getState().addTrack("video");
+    await useProjectStore.getState().addTrack("video", 1, { mode: "standard", role: "captions" });
+    const original = useProjectStore.getState().project.timeline.tracks.map(t => t.id);
+    await useProjectStore.getState().importSRT("WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n剪辑 OpenReel\n");
+    const state = useProjectStore.getState();
+    expect(state.project.timeline.tracks.map(t => t.id)).toEqual(original);
+    expect(state.getAllTextClips()).toEqual([
+      expect.objectContaining({ text: "剪辑 OpenReel", trackId: original[1] }),
+    ]);
   });
 
   it("returns warnings when an SRT has invalid segments but still imports valid captions", async () => {
@@ -2290,8 +2307,9 @@ Ignored block`;
 
     const state = useProjectStore.getState();
     const captionsTrack = state.project.timeline.tracks.find(
-      (track) => track.role === "captions" && track.name === "Captions",
+      (track) => track.role === "captions",
     );
+    expect(captionsTrack).toBeDefined();
     const captionClips = state
       .getAllTextClips()
       .filter((clip) => clip.trackId === captionsTrack?.id);

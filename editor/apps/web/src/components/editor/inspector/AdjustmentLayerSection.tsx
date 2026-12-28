@@ -724,5 +724,3 @@ export const AdjustmentLayerSection: React.FC<AdjustmentLayerSectionProps> = ({
     </div>
   );
 };
-
-export default AdjustmentLayerSection;

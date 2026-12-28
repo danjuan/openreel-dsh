@@ -472,8 +472,3 @@ export function getMotionTrackingEngine(): MotionTrackingEngine {
   }
   return motionTrackingEngineInstance;
 }
-
-export function initializeMotionTrackingEngine(): MotionTrackingEngine {
-  motionTrackingEngineInstance = new MotionTrackingEngine();
-  return motionTrackingEngineInstance;
-}

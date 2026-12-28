@@ -5,15 +5,6 @@ import { RotateCcw } from "@/icons/lucide-compat";
 import { PropertySlider } from "./shell/PropertySlider";
 import type { ColorWheelValues } from "@openreel/core";
 
-export const DEFAULT_COLOR_WHEEL_VALUES: ColorWheelValues = {
-  shadows: { r: 0, g: 0, b: 0 },
-  midtones: { r: 0, g: 0, b: 0 },
-  highlights: { r: 0, g: 0, b: 0 },
-  shadowsLift: 0,
-  midtonesGamma: 1,
-  highlightsGain: 1,
-};
-
 interface ColorWheelsControlProps {
   values: ColorWheelValues;
   onChange: (values: ColorWheelValues) => void;
@@ -326,5 +317,3 @@ export const ColorWheelsControl: React.FC<ColorWheelsControlProps> = ({
     </div>
   );
 };
-
-export default ColorWheelsControl;

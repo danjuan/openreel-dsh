@@ -1,9 +1,7 @@
 # OpenReel for DeepSeek Harness
 
 OpenReel puts a video editor in the right sidebar of DeepSeek Harness (DSH).
-The editor runs inside Harness and works independently of Mailang Studio.
-This release starts a new project per conversation. It does not import existing
-Mailang projects.
+Each conversation has its own local draft. No separate editor account is required.
 
 ## Install and edit
 
@@ -16,8 +14,10 @@ Mailang projects.
    (**剪辑专家**). The video tab opens immediately and the message stays in
    the composer. You can also open **Video editing** from the sidebar.
 3. Import local video, audio or images. Double-click a media item to add it
-   to the timeline. Arrange and trim clips, preview, then choose **Save draft**.
-   Use **Export** for an MP4. Export availability depends on the client codecs.
+   to the timeline. Arrange and trim clips, apply clip presets, preview, then
+   choose **Save draft**. Open the draft name menu to rename or reload it.
+   Use **Export** for an MP4 or its menu for audio and custom settings.
+   Export availability depends on the client codecs.
 4. For chat edits, use **Standard mode** with a tool-capable model, leave the
    video tab visible and send a request such as “Append the second video and
    trim it to five seconds.” Save manual changes before making a request.
@@ -29,6 +29,8 @@ Switching sidebar tabs or collapsing the sidebar retains unsaved work.
 timeline and its media live in IndexedDB for this client profile, origin,
 workspace and conversation. Clearing site data removes the saved draft.
 Keep original media and export important results.
+Drafts made with earlier project templates keep their timeline contents.
+The editor no longer offers templates that replace the entire timeline.
 
 ## Chat editing
 
@@ -117,12 +119,16 @@ The transport test uses real Harness tool dispatch and an in-memory client.
 The browser test creates an isolated Harness home, installs the plugin, imports
 synthetic clips, checks the unsent mention and tab reuse, verifies the exported
 picture and audio, and restores a draft after a browser restart. Inspect the
-results in `output/playwright/`. The tests require no live provider account.
+results in `output/playwright/`. Set `OPENREEL_PACKAGE` to an unpacked build
+and `OPENREEL_TEST_ARTIFACTS` to a separate directory to compare releases.
+The tests require no live provider account.
 
 The Desktop test uses the installed macOS CLI against a disposable home.
 The upgrade browser test saves a real timeline in the older editor, removes
 the source file and restarts Chrome with the new editor. It checks isolation,
-media recovery, continued editing and audio/video export. Keep existing
+media recovery, continued editing and audio/video export. When the older
+editor includes project templates it also compares a saved template's
+text, effects and decoded video with the upgraded version. Keep existing
 `openreel.dsh` records readable across releases and run this check before
 shipping changes to storage or the editor.
 

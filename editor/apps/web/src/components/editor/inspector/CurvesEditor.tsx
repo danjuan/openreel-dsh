@@ -449,5 +449,3 @@ export const CurvesEditor: React.FC<CurvesEditorProps> = ({
     </div>
   );
 };
-
-export default CurvesEditor;

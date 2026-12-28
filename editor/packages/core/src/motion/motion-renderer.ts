@@ -3224,5 +3224,3 @@ function applyLumaToAlpha(
   }
   ctx.putImageData(imageData, 0, 0);
 }
-
-export const motionRenderer = new MotionRenderer();

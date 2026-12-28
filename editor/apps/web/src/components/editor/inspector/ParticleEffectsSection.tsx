@@ -570,5 +570,3 @@ const ColorSwatch: React.FC<ColorSwatchProps> = ({ color, onChange, onRemove }) 
     </div>
   );
 };
-
-export default ParticleEffectsSection;

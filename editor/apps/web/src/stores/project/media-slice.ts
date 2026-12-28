@@ -3,7 +3,6 @@ import type { StoreApi } from "zustand";
 import type { Action, MediaItem } from "@openreel/core";
 import type { ProjectState } from "../project-store";
 import { getMediaBridge, initializeMediaBridge } from "../../bridges/media-bridge";
-import { importPiDraftMedia, isPiEmbedded } from "../../pi/environment";
 
 type Get = StoreApi<ProjectState>["getState"];
 type Set = StoreApi<ProjectState>["setState"];
@@ -18,7 +17,32 @@ export type MediaSlice = Pick<
 >;
 
 export function createMediaSlice(set: Set, get: Get): MediaSlice {
-  const media: MediaSlice = {
+  // Thumbnail retries must not dirty a saved draft or overwrite a replacement
+  // that kept the same media id while the decoder was running.
+  function retryVideoThumbnail(item: MediaItem) {
+    const { id, blob } = item;
+    if (item.type !== "video" || item.thumbnailUrl || !blob) return;
+    setTimeout(async () => {
+      try {
+        const thumbs = await getMediaBridge().generateThumbnailsForMedia(blob, "video");
+        if (!thumbs.length) return;
+        const { project } = get();
+        const items = [...project.mediaLibrary.items];
+        const index = items.findIndex(media => media.id === id && media.blob === blob);
+        if (index === -1) return;
+        items[index] = {
+          ...items[index],
+          thumbnailUrl: thumbs[0].dataUrl,
+          filmstripThumbnails: thumbs.map(({ timestamp, dataUrl }) => ({ timestamp, url: dataUrl })),
+        };
+        set({ project: { ...project, mediaLibrary: { ...project.mediaLibrary, items } } });
+      } catch {
+        // A missing preview does not prevent editing the media.
+      }
+    }, 100);
+  }
+
+  return {
     importMedia: async (file: File) => {
       const { project } = get();
 
@@ -156,46 +180,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
 
         set({ project: updatedProject });
 
-        if (mediaType === "video" && !thumbnailUrl) {
-          setTimeout(async () => {
-            try {
-              const thumbs = await mediaBridge.generateThumbnailsForMedia(
-                newMediaItem.blob ?? file,
-                mediaType,
-              );
-              if (thumbs.length > 0) {
-                const currentProject = get().project;
-                const mediaIndex = currentProject.mediaLibrary.items.findIndex(
-                  (m) => m.id === newMediaItem.id,
-                );
-                if (mediaIndex !== -1) {
-                  const updatedItems = [...currentProject.mediaLibrary.items];
-                  updatedItems[mediaIndex] = {
-                    ...updatedItems[mediaIndex],
-                    thumbnailUrl: thumbs[0].dataUrl,
-                    filmstripThumbnails: thumbs.map((t) => ({
-                      timestamp: t.timestamp,
-                      url: t.dataUrl,
-                    })),
-                  };
-                  set({
-                    project: {
-                      ...currentProject,
-                      mediaLibrary: {
-                        ...currentProject.mediaLibrary,
-                        items: updatedItems,
-                      },
-                      modifiedAt: Date.now(),
-                    },
-                  });
-                }
-              }
-            } catch {
-              // Background thumbnail generation is best-effort
-            }
-          }, 100);
-        }
-
+        retryVideoThumbnail(newMediaItem);
         return { success: true, actionId: newMediaItem.id };
       } catch (error) {
         return {
@@ -230,6 +215,12 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
       sourceFolder?: string,
     ) => {
       const { project } = get();
+      if (!project.mediaLibrary.items.some(item => item.id === mediaId)) {
+        return {
+          success: false,
+          error: { code: "MEDIA_NOT_FOUND", message: "The original media is no longer available" },
+        };
+      }
 
       try {
         const mediaBridge = getMediaBridge();
@@ -250,7 +241,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
         }
 
         const processedMedia = importResult.media;
-        if (isPiEmbedded && !processedMedia.metadata.hasVideo) {
+        if (!processedMedia.metadata.hasVideo) {
           return {
             success: false,
             error: { code: "UNSUPPORTED_FORMAT", message: "Choose an MP4 that contains video" },
@@ -292,17 +283,11 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           }
         }
 
-        const mediaType = processedMedia.metadata.hasVideo
-          ? "video"
-          : processedMedia.metadata.hasAudio
-            ? "audio"
-            : "image";
-
-        if (mediaType === "video" && !thumbnailUrl) {
+        if (!thumbnailUrl) {
           try {
             const thumbs = await mediaBridge.generateThumbnailsForMedia(
               processedMedia.blob ?? file,
-              mediaType,
+              "video",
             );
             if (thumbs.length > 0) {
               thumbnailUrl = thumbs[0].dataUrl;
@@ -321,7 +306,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
         const updatedItem: MediaItem = {
           id: mediaId,
           name: file.name,
-          type: mediaType,
+          type: "video",
           fileHandle: null,
           blob: file,
           metadata: {
@@ -362,43 +347,8 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           },
         });
 
-        if (updatedItem.type === "video" && !updatedItem.thumbnailUrl) {
-          setTimeout(async () => {
-            try {
-              const thumbs = await mediaBridge.generateThumbnailsForMedia(
-                updatedItem.blob ?? file,
-                updatedItem.type,
-              );
-              if (thumbs.length > 0) {
-                const currentProject = get().project;
-                const updatedItemsWithThumbs =
-                  currentProject.mediaLibrary.items.map((item) =>
-                    item.id === mediaId
-                      ? {
-                          ...item,
-                          thumbnailUrl: thumbs[0].dataUrl,
-                          filmstripThumbnails: thumbs.map((thumb) => ({
-                            timestamp: thumb.timestamp,
-                            url: thumb.dataUrl,
-                          })),
-                        }
-                      : item,
-                  );
-                set({
-                  project: {
-                    ...currentProject,
-                    mediaLibrary: { items: updatedItemsWithThumbs },
-                    modifiedAt: Date.now(),
-                  },
-                });
-              }
-            } catch {
-              // Background thumbnail generation is best-effort
-            }
-          }, 100);
-        }
-
-        return { success: true, actionId: uuidv4() };
+        retryVideoThumbnail(updatedItem);
+        return { success: true, actionId: mediaId };
       } catch (error) {
         return {
           success: false,
@@ -428,23 +378,5 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
 
     getMediaItem: (mediaId: string) =>
       get().project.mediaLibrary.items.find((item) => item.id === mediaId),
-  };
-
-  if (!isPiEmbedded) return media;
-
-  return {
-    ...media,
-    importMedia: (file) => importPiDraftMedia(file, media.importMedia),
-    replaceMediaAsset: (mediaId, file) =>
-      importPiDraftMedia(file, async (source) => {
-        if (!media.getMediaItem(mediaId)) {
-          return {
-            success: false,
-            error: { code: "MEDIA_NOT_FOUND", message: "The original media is no longer available" },
-          };
-        }
-        const result = await media.replaceMediaAsset(mediaId, source);
-        return result.success ? { ...result, actionId: mediaId } : result;
-      }),
   };
 }

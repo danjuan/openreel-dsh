@@ -1,21 +1,10 @@
 export {
-  TrackManager,
   createTrack,
-  cloneTrack,
-  getTrackClips,
-  canAcceptMediaType,
-  type TrackManagerOptions,
-  type CreateTrackParams,
-  type TrackOperationResult,
 } from "./track-manager";
 
 export {
   ClipManager,
   createClip,
-  cloneClip,
-  getClipEndTime,
-  clipsOverlap,
-  getGapBetweenClips,
   type ClipManagerOptions,
   type AddClipParams,
   type MoveClipParams,
@@ -24,19 +13,8 @@ export {
 } from "./clip-manager";
 
 export {
-  AutoEditService,
-  getAutoEditService,
-  DEFAULT_AUTO_EDIT_OPTIONS,
-  type AutoEditOptions,
-  type AutoEditCut,
-  type AutoEditResult,
-  type CutMode,
-} from "./auto-edit-service";
-
-export {
   NestedSequenceEngine,
   getNestedSequenceEngine,
-  resetNestedSequenceEngine,
   type CompoundClip,
   type CompoundClipContent,
   type CompoundClipInstance,

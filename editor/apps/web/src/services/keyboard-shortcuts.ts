@@ -380,26 +380,6 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
     enabled: true,
   },
   {
-    id: "file.export",
-    name: "Export",
-    description: "Export video",
-    category: "file",
-    defaultKey: "cmd+e",
-    currentKey: "cmd+e",
-    action: "file.export",
-    enabled: true,
-  },
-  {
-    id: "tools.addText",
-    name: "Add Text",
-    description: "Add text clip",
-    category: "tools",
-    defaultKey: "t",
-    currentKey: "t",
-    action: "tools.addText",
-    enabled: true,
-  },
-  {
     id: "tools.addMarker",
     name: "Add Marker",
     description: "Add marker at playhead",
@@ -530,8 +510,8 @@ class KeyboardShortcutsManager {
       target instanceof HTMLTextAreaElement ||
       (target instanceof HTMLElement && (
         target.isContentEditable ||
-        target.closest(".pi-assets-menu, .pi-template-dialog") ||
-        ((e.key === " " || e.key === "Enter") && target.closest("[data-pi-assets-nav] button"))
+        target.closest('[role="menu"], [role="dialog"]') ||
+        ((e.key === " " || e.key === "Enter") && target.closest("[data-pi-assets-nav] button, .dsh-tools button, [data-tour=toolbar] button"))
       ))
     ) {
       return;

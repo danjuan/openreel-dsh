@@ -37,7 +37,6 @@ import { normalizeMotionParticleEmitter } from "./motion-particles";
 import { normalizeMotionPuppetPin } from "./motion-puppet";
 import { getMotionShaderDef, type MotionShaderDef } from "./shaders";
 import {
-  getMotionShapeModifierKeyframeProperty,
   getMotionShapeModifierPropertyDescriptor as getShapeModifierParameterDescriptor,
   getMotionShapeModifierPropertyDescriptors,
   getMotionShapeModifierPropertyValue,
@@ -760,28 +759,6 @@ export function getMotionLayerShaderFillPropertyDescriptors(
   );
 }
 
-export function getMotionLayerMaskPropertyDescriptors(
-  layer: MotionLayer,
-): MotionAnimatablePropertyDescriptor[] {
-  return (layer.masks ?? []).flatMap((mask) => {
-    const descriptors = MOTION_MASK_PROPERTY_NAMES.map((property) =>
-      getMotionMaskPropertyDescriptor(
-        getMotionMaskKeyframeProperty(mask.id, property),
-        mask.name,
-      ),
-    );
-    if (mask.shape === "path") {
-      descriptors.push(
-        getMotionMaskPathPropertyDescriptor(
-          getMotionMaskPathKeyframeProperty(mask.id),
-          mask.name,
-        ),
-      );
-    }
-    return descriptors;
-  });
-}
-
 export function getMotionLayerPuppetPropertyDescriptors(
   layer: MotionLayer,
 ): MotionAnimatablePropertyDescriptor[] {
@@ -812,25 +789,6 @@ export function getMotionLayerEffectPropertyDescriptors(
       ),
     ),
   );
-}
-
-export function getMotionLayerShapeModifierPropertyDescriptors(
-  layer: MotionLayer,
-): MotionAnimatablePropertyDescriptor[] {
-  return layer.type === "shape"
-    ? (layer.modifiers ?? []).flatMap((modifier) =>
-        getMotionShapeModifierPropertyDescriptors(modifier).map((descriptor) =>
-          getMotionShapeModifierPropertyDescriptor(
-            getMotionShapeModifierKeyframeProperty(
-              modifier.id,
-              descriptor.property,
-            ),
-            modifier.name,
-            layer,
-          ),
-        ),
-      )
-    : [];
 }
 
 export function parseContentsPropertyId(
@@ -1940,22 +1898,6 @@ function getMotionMaskPropertyDescriptor(
   };
 }
 
-function getMotionMaskPathPropertyDescriptor(
-  property: MotionMaskPathProperty,
-  maskName = "Mask",
-): MotionAnimatablePropertyDescriptor {
-  return {
-    property,
-    label: `${maskName} Path`,
-    family: "motion",
-    group: "Mask",
-    min: 0,
-    max: 1,
-    step: 1,
-    defaultValue: 0,
-  };
-}
-
 function getMotionPuppetPropertyDescriptor(
   property: MotionPuppetProperty,
   pinName = "Pin",
@@ -2384,21 +2326,6 @@ export function upsertMotionLayerKeyframe<T extends MotionLayer>(
   return {
     ...layer,
     keyframes: applyRovingRedistribution(keyframes, property),
-  } as T;
-}
-
-export function removeMotionLayerKeyframe<T extends MotionLayer>(
-  layer: T,
-  keyframeId: string,
-): T {
-  const removed = layer.keyframes.find((keyframe) => keyframe.id === keyframeId);
-  if (!removed) return layer;
-  const keyframes = layer.keyframes.filter(
-    (keyframe) => keyframe.id !== keyframeId,
-  );
-  return {
-    ...layer,
-    keyframes: applyRovingRedistribution(keyframes, removed.property),
   } as T;
 }
 

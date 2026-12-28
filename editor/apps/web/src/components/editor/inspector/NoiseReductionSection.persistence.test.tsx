@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { autoLearnNoiseProfile, type Project } from "@openreel/core";
@@ -170,6 +171,9 @@ const createProjectForAnalysis = (): Project => {
     },
   };
 };
+
+// These assertions exercise labels from the English editor.
+setPiEditorLocale("en");
 
 describe("NoiseReductionSection persistence", () => {
   beforeEach(() => {

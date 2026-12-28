@@ -620,5 +620,3 @@ export const EmphasisAnimationSection: React.FC<
     </div>
   );
 };
-
-export default EmphasisAnimationSection;

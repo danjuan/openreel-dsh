@@ -280,5 +280,3 @@ export const ParticleRenderer: React.FC<ParticleRendererProps> = ({
     />
   );
 };
-
-export default ParticleRenderer;

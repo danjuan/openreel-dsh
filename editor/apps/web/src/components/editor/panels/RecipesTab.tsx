@@ -38,7 +38,7 @@ export const RecipesTab: React.FC = () => {
   const getSelectedClipIds = useUIStore((state) => state.getSelectedClipIds);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<
+  const [categoryFilter, setSelectedCategory] = useState<
     "all" | EditingTemplateCategory
   >("all");
   const [expandedTemplateId, setExpandedTemplateId] = useState<string | null>(
@@ -52,7 +52,6 @@ export const RecipesTab: React.FC = () => {
   >({});
 
   const selectedClipIds = getSelectedClipIds();
-  const templates = useMemo(() => getEditingTemplates(), [getEditingTemplates]);
 
   const selectedClip = useMemo(() => {
     if (selectedClipIds.length !== 1) {
@@ -86,6 +85,21 @@ export const RecipesTab: React.FC = () => {
     : undefined;
   const appliedTemplates = selectedClip?.metadata?.appliedTemplates || [];
 
+  // Keep category navigation stable while the user searches within a category.
+  const templates = useMemo(
+    () => getEditingTemplates().filter((template) =>
+      !selectedTargetType || !template.supportedTargets ||
+      template.supportedTargets.includes(selectedTargetType),
+    ),
+    [getEditingTemplates, selectedTargetType],
+  );
+  const categories = EDITING_TEMPLATE_CATEGORIES.filter(({ id }) =>
+    templates.some((template) => template.category === id),
+  );
+  const selectedCategory = categories.some(({ id }) => id === categoryFilter)
+    ? categoryFilter
+    : "all";
+
   useEffect(() => {
     if (!expandedTemplateId) {
       return;
@@ -105,31 +119,23 @@ export const RecipesTab: React.FC = () => {
   }, [controlValuesByTemplate, expandedTemplateId, templates]);
 
   const filteredTemplates = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
     return templates.filter((template) => {
-      if (
-        selectedTargetType &&
-        template.supportedTargets &&
-        !template.supportedTargets.includes(selectedTargetType)
-      ) {
-        return false;
-      }
-
       if (selectedCategory !== "all" && template.category !== selectedCategory) {
         return false;
       }
 
-      if (!searchQuery.trim()) {
+      if (!query) {
         return true;
       }
 
-      const query = searchQuery.trim().toLowerCase();
       return (
         template.name.toLowerCase().includes(query) ||
         template.description.toLowerCase().includes(query) ||
         template.tags.some((tag) => tag.toLowerCase().includes(query))
       );
     });
-  }, [searchQuery, selectedCategory, selectedTargetType, templates]);
+  }, [searchQuery, selectedCategory, templates]);
 
   const handleExpand = (template: EditingTemplate): void => {
     setExpandedTemplateId((current) =>
@@ -260,7 +266,7 @@ export const RecipesTab: React.FC = () => {
           >
             ALL
           </SelectableCard>
-          {EDITING_TEMPLATE_CATEGORIES.map((category) => (
+          {categories.map((category) => (
             <SelectableCard
               key={category.id}
               label={category.name}

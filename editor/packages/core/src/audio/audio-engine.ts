@@ -1038,9 +1038,3 @@ export function getAudioEngine(): AudioEngine {
   }
   return audioEngineInstance;
 }
-
-export async function initializeAudioEngine(): Promise<AudioEngine> {
-  const engine = getAudioEngine();
-  await engine.initialize();
-  return engine;
-}

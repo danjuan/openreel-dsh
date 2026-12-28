@@ -355,8 +355,3 @@ export function getStabilizationEngine(): StabilizationEngine {
   }
   return stabilizationEngineInstance;
 }
-
-export function disposeStabilizationEngine(): void {
-  stabilizationEngineInstance?.dispose();
-  stabilizationEngineInstance = null;
-}

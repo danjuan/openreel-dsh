@@ -24,7 +24,7 @@ import { graphicsEngine } from "../graphics/graphics-engine";
 import { UpscalingEngine, getUpscalingEngine } from "../video/upscaling";
 import { getMediaEngine } from "../media/mediabunny-engine";
 import { getWavEncoder } from "../wasm/wav";
-import type { EncoderBackend, EncoderBackendFactory } from "./encoder-backend";
+import type { EncoderBackend } from "./encoder-backend";
 import { WebCodecsBackend } from "./webcodecs-backend";
 import { resolveWebCodecsExportLimits } from "./webcodecs-limits";
 import {
@@ -152,9 +152,7 @@ export class ExportEngine {
       },
     };
 
-    const backend = encoderBackendFactory
-      ? encoderBackendFactory(this.mediabunny)
-      : new WebCodecsBackend(this.mediabunny!);
+    const backend: EncoderBackend = new WebCodecsBackend(this.mediabunny);
 
     if (backend.normalizesProResToH264 && fullSettings.codec === "prores") {
       fullSettings.codec = "h264";
@@ -1269,14 +1267,6 @@ export class ExportEngine {
   }
 }
 
-let encoderBackendFactory: EncoderBackendFactory | null = null;
-
-export function setEncoderBackendFactory(
-  factory: EncoderBackendFactory | null,
-): void {
-  encoderBackendFactory = factory;
-}
-
 export function exportSettingsRequireNativeEncoder(
   settings: Pick<VideoExportSettings, "codec" | "format">,
 ): boolean {
@@ -1290,21 +1280,4 @@ export function getExportEngine(): ExportEngine {
     exportEngineInstance = new ExportEngine();
   }
   return exportEngineInstance;
-}
-
-export async function initializeExportEngine(): Promise<ExportEngine> {
-  const engine = getExportEngine();
-  await engine.initialize();
-  return engine;
-}
-
-export function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }

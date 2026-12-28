@@ -1239,9 +1239,3 @@ export function getMediaEngine(): MediaBunnyEngine {
   }
   return engineInstance;
 }
-
-export async function initializeMediaEngine(): Promise<MediaBunnyEngine> {
-  const engine = getMediaEngine();
-  await engine.initialize();
-  return engine;
-}

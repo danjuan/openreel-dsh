@@ -985,5 +985,3 @@ export const VideoEffectsSection: React.FC<VideoEffectsSectionProps> = ({
     </div>
   );
 };
-
-export default VideoEffectsSection;

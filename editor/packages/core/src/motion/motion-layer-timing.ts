@@ -88,20 +88,6 @@ export function trimMotionLayerOutPoint<T extends MotionLayer>(
   } as T;
 }
 
-export function updateMotionCompositionLayerTiming(
-  composition: MotionComposition,
-  layerId: string,
-  updater: (layer: MotionLayer) => MotionLayer,
-): MotionComposition {
-  return {
-    ...composition,
-    layers: composition.layers.map((layer) =>
-      layer.id === layerId ? updater(layer) : layer,
-    ),
-    modifiedAt: Date.now(),
-  };
-}
-
 export function sequenceMotionLayers(
   composition: MotionComposition,
   options: SequenceMotionLayersOptions,

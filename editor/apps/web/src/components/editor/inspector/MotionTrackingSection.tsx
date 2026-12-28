@@ -449,5 +449,3 @@ export const MotionTrackingSection: React.FC<MotionTrackingSectionProps> = ({
     </div>
   );
 };
-
-export default MotionTrackingSection;

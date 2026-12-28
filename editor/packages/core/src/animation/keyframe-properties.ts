@@ -1,5 +1,3 @@
-import { EFFECT_DEFINITIONS } from "../types/effects";
-
 export type KeyframePropertyFamily =
   | "transform"
   | "crop"
@@ -226,50 +224,8 @@ const staticDescriptors: Record<string, KeyframePropertyDescriptor> = {
   },
 };
 
-export const COLOR_GRADE_SCALAR_PROPS = [
-  "colorGrade.temperature",
-  "colorGrade.tint",
-] as const;
-
 export function getStaticDescriptor(
   property: string,
 ): KeyframePropertyDescriptor | undefined {
   return staticDescriptors[property];
-}
-
-export function listStaticDescriptors(): KeyframePropertyDescriptor[] {
-  return Object.values(staticDescriptors);
-}
-
-export function deriveEffectDescriptor(
-  effectId: string,
-  effectType: string,
-  paramKey: string,
-): KeyframePropertyDescriptor | undefined {
-  const effect = EFFECT_DEFINITIONS.find((definition) => definition.type === effectType);
-  const param = effect?.params.find((definition) => definition.key === paramKey);
-  if (!param || param.type !== "number") {
-    return undefined;
-  }
-
-  return {
-    property: `effect.${effectId}.${paramKey}`,
-    label: param.label,
-    family: "effect",
-    min: param.min ?? 0,
-    max: param.max ?? 1,
-    step: param.step ?? 0.01,
-    unit: param.unit,
-    defaultValue: typeof param.default === "number" ? param.default : 0,
-  };
-}
-
-export function parseEffectKeyframeProperty(
-  property: string,
-): { effectId: string; paramKey: string } | null {
-  const match = /^effect\.([^.]+)\.(.+)$/.exec(property);
-  if (!match) {
-    return null;
-  }
-  return { effectId: match[1], paramKey: match[2] };
 }

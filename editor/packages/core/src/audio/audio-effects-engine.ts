@@ -10,19 +10,6 @@ import {
   type NoiseProfile,
 } from "./noise-reduction";
 
-export interface AudioEffectChainConfig {
-  readonly effects: Effect[];
-  readonly sampleRate?: number;
-}
-
-export interface ReverbConfig {
-  readonly roomSize: number; // 0 to 1
-  readonly damping: number; // 0 to 1
-  readonly wetLevel: number; // 0 to 1
-  readonly dryLevel: number; // 0 to 1
-  readonly preDelay: number; // 0 to 100 ms
-}
-
 export interface SimpleNoiseProfile {
   readonly frequencyBins: Float32Array;
   readonly magnitudes: Float32Array;

@@ -808,12 +808,3 @@ export function getPlaybackController(): PlaybackController {
   }
   return playbackControllerInstance;
 }
-
-export async function initializePlaybackController(
-  videoEngine: VideoEngine,
-  audioEngine: AudioEngine,
-): Promise<PlaybackController> {
-  const controller = getPlaybackController();
-  await controller.initialize(videoEngine, audioEngine);
-  return controller;
-}

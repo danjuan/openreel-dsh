@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import type { Project, VideoExportSettings, ExportResult } from "@openreel/core";
+import { motionEngine } from "@openreel/core/motion/motion-engine";
+import { createEmptyProject } from "../stores/project/project-helpers";
 import {
   useExportRunner,
   mimeForExt,
@@ -171,9 +173,33 @@ describe("useExportRunner", () => {
 
     expect(mockEngine.initialize).toHaveBeenCalledTimes(1);
     expect(result.current.state.complete).toBe(true);
+    expect(result.current.state.isExporting).toBe(false);
     expect(result.current.state.phase).toBe("Saved!");
     expect(result.current.state.progress).toBe(100);
     expect(onExported).toHaveBeenCalledWith(settings);
+  });
+
+  it("passes the saved motion composition and clip timing to the MP4 encoder", async () => {
+    const scene = motionEngine.createStarterComposition({ duration: 5 });
+    const instance = motionEngine.createInstance(scene, { startTime: 2, duration: 3 });
+    const project = motionEngine.insertInstance({
+      ...createEmptyProject("Opening"), motionCompositions: [scene],
+    }, instance);
+    mockEngine.exportVideo.mockImplementationOnce(() => successGenerator());
+    const { result } = renderHook(() => useExportRunner({ project }));
+    const settings = { format: "mp4", codec: "h264", width: 1920, height: 1080, frameRate: 30 } as const;
+    await act(async () => {
+      result.current.beginExport();
+      await result.current.runExport(settings, "mp4", fakeStream());
+    });
+
+    const [encoded, options] = mockEngine.exportVideo.mock.calls[0];
+    expect(options).toMatchObject(settings);
+    expect(encoded.motionCompositions).toEqual([scene]);
+    expect(encoded.motionInstances).toMatchObject([{ id: instance.id, compositionId: scene.id }]);
+    expect(encoded.timeline.tracks[0].clips[0]).toMatchObject({
+      startTime: 2, duration: 3, metadata: { motionInstanceId: instance.id },
+    });
   });
 
   it("throws and surfaces error on failed result", async () => {
@@ -217,21 +243,66 @@ describe("useExportRunner", () => {
     expect(result.current.state.error).toBeNull();
   });
 
-  it("cancel calls engine.cancel and resets state", () => {
+  it("cleans up cancellation without surfacing an export failure", async () => {
     const { result } = renderHook(() => useExportRunner({ project: fakeProject() }));
-    act(() => {
-      result.current.beginExport();
-    });
-    act(() => {
+    const stream = fakeStream();
+    mockEngine.exportVideo.mockImplementationOnce(async function* () {
+      yield { phase: "rendering", progress: 0.03 };
       result.current.cancel();
+      return { success: false, error: { code: "CANCELLED", message: "Export cancelled by user" } };
+    });
+    await act(async () => {
+      result.current.beginExport();
+      await result.current.runExport({}, "mp4", stream).catch(result.current.failExport);
     });
     expect(mockEngine.cancel).toHaveBeenCalledTimes(1);
-    expect(result.current.state.isExporting).toBe(false);
-    expect(result.current.state.progress).toBe(0);
+    expect(stream.abort).toHaveBeenCalledOnce();
+    expect(stream.close).not.toHaveBeenCalled();
+    expect(result.current.state).toMatchObject({ isExporting: false, progress: 0, complete: false, error: null });
+  });
+
+  it("keeps the first queued write error, discards partial data and permits a retry", async () => {
+    const { result } = renderHook(() => useExportRunner({ project: fakeProject() }));
+    const stream = fakeStream();
+    vi.mocked(stream.write).mockRejectedValueOnce(new Error("disk full"));
+    mockEngine.exportVideo.mockImplementationOnce(async function* (_project, _settings, output) {
+      yield { phase: "rendering", progress: 0.5 };
+      await output.write(new Uint8Array([1]));
+      await output.write(new Uint8Array([2]));
+      await output.abort();
+      return { success: false, error: { code: "CANCELLED" } };
+    });
+    await act(async () => {
+      result.current.beginExport();
+      await result.current.runExport({}, "mp4", stream).catch(result.current.failExport);
+    });
+    expect(mockEngine.cancel).toHaveBeenCalledOnce();
+    expect(stream.write).toHaveBeenCalledOnce();
+    expect(stream.abort).toHaveBeenCalledOnce();
+    expect(stream.close).not.toHaveBeenCalled();
+    expect(result.current.state.error).toBe("disk full");
+    mockEngine.exportVideo.mockImplementationOnce(() => successGenerator());
+    await act(async () => {
+      result.current.resetError();
+      result.current.beginExport();
+      await result.current.runExport({}, "mp4", fakeStream());
+    });
+    expect(result.current.state).toMatchObject({ complete: true, error: null });
   });
 });
 
 describe("writeBlobToWritable", () => {
+  it("stops a cancelled WAV download before closing the stream", async () => {
+    const stream = fakeStream();
+    const controller = new AbortController();
+    vi.mocked(stream.write).mockImplementationOnce(async () => controller.abort());
+    const blob = fakeBlob([new Uint8Array([1]), new Uint8Array([2])]);
+    await expect(writeBlobToWritable(blob, stream, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(stream.write).toHaveBeenCalledOnce();
+    expect(stream.abort).toHaveBeenCalledOnce();
+    expect(stream.close).not.toHaveBeenCalled();
+  });
+
   it("streams blob bytes into a plain-object writable and closes it", async () => {
     const chunks: number[] = [];
     let closed = false;

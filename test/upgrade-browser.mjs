@@ -19,6 +19,7 @@ const [oldBundle, newBundle] = await Promise.all(process.argv.slice(2).map(async
   return { client: join(dir, 'client.js'), version }
 }))
 const scope = { workspaceId: 'test-workspace', sessionId: 'test-session', locale: 'zh-CN' }
+const templateScope = { ...scope, sessionId: 'legacy-template' }
 const home = await mkdtemp(join(tmpdir(), 'openreel-upgrade-'))
 const sample = join(home, 'purple.mp4')
 const server = createServer((_request, response) => {
@@ -105,7 +106,7 @@ async function withBundle(bundle, run) {
       const execute = command => frame.evaluate((iframe, command) => iframe.contentWindow.openReelDsh.execute(
         command, { deadline: Date.now() + 30000, signal: new AbortController().signal, isActive: async () => true },
       ), command)
-      return { editor, tools, execute, read: () => execute({ action: 'read' }) }
+      return { frame, editor, tools, execute, read: () => execute({ action: 'read' }) }
     }
     const result = await run(page, open)
     assert.deepEqual(errors, [])
@@ -115,18 +116,26 @@ async function withBundle(bundle, run) {
   }
 }
 
-async function saveOriginal(page, open) {
-  const { editor, tools, read, execute } = await open()
-  await editor.getByRole('button', { name: '跳过引导' }).first().click()
+async function importSample(page, { editor, tools }) {
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'), tools.getByRole('button', { name: '导入素材' }).click(),
   ])
   await chooser.setFiles(sample)
   await tools.getByText('未保存').waitFor()
-  await editor.getByRole('button', { name: '素材', exact: true }).click()
+  const media = editor.locator('[data-pi-panel-toggle="media"]')
+  if (await media.count()) await media.click()
   await editor.getByRole('img', { name: 'purple.mp4' }).dblclick()
   await editor.getByRole('button', { name: '匹配视频', exact: true }).click()
   await editor.getByTestId('timeline-tracks-scroll').getByText('purple.mp4').first().waitFor()
+}
+
+async function saveOriginal(page, open) {
+  const workbench = await open()
+  const { editor, tools, read, execute } = workbench
+  if ((await readFile(oldBundle.client, 'utf8')).includes('openreel-onboarding-complete')) {
+    await editor.getByRole('button', { name: '跳过引导' }).first().click()
+  }
+  await importSample(page, workbench)
   await tools.getByRole('button', { name: '保存草稿' }).click()
   await tools.getByText(/已保存/).waitFor()
   const draft = await read()
@@ -137,6 +146,90 @@ async function saveOriginal(page, open) {
   assert.equal(saved.duration, 2)
   assert.equal(saved.revision, draft.revision + 1)
   return saved
+}
+
+// The chat summary omits text, settings and effect parameters. Check the actual
+// persisted project, then compare decoded frames from both packaged editors.
+async function readEditorialContent(frame) {
+  return frame.evaluate(async (iframe, binding) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = iframe.contentWindow.indexedDB.open('openreel.dsh')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      const { project } = await new Promise((resolve, reject) => {
+        const request = db.transaction('projects').objectStore('projects')
+          .get([binding.workspaceId, binding.sessionId])
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const clips = project.timeline.tracks.flatMap(t => t.clips)
+      return {
+        settings: project.settings,
+        text: project.textClips,
+        tracks: project.timeline.tracks.map(({ id, type, hidden }) => ({ id, type, hidden })),
+        clips: clips.map(({ id, trackId, startTime, duration, inPoint, outPoint, effects, metadata }) =>
+          ({ id, trackId, startTime, duration, inPoint, outPoint, effects, recipes: metadata?.appliedTemplates })),
+      }
+    } finally {
+      db.close()
+    }
+  }, templateScope)
+}
+
+async function exportFrame(page, editor, name, time = '1.5') {
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 90000 }),
+    editor.getByRole('button', { name: '导出', exact: true }).click(),
+  ])
+  const movie = join(home, name + '.mp4')
+  await download.saveAs(movie)
+  return execFileSync('ffmpeg', ['-loglevel', 'error', '-ss', time, '-i', movie,
+    '-frames:v', '1', '-vf', 'scale=240:135', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+}
+
+async function saveTemplateDraft(page, open) {
+  const workbench = await open(templateScope)
+  const { editor, tools, frame } = workbench
+  await editor.getByRole('button', { name: '更多素材分类' }).click()
+  await editor.locator('[data-pi-asset-menu-item="templates"]').click()
+  await editor.locator('[data-pi-template-id="builtin-youtube-intro"]').click()
+  await editor.locator('[data-pi-template-confirm]').getByRole('button', { name: '应用模板' }).click()
+  await editor.locator('[data-pi-asset-tab="media"]').click()
+  await importSample(page, workbench)
+  await editor.getByTestId('timeline-tracks-scroll').getByText('purple.mp4').first().click()
+  await editor.getByRole('button', { name: '更多素材分类' }).click()
+  await editor.locator('[data-pi-asset-menu-item="recipes"]').click()
+  await editor.getByPlaceholder('搜索剪辑方案').fill('Warm Fade')
+  await editor.getByRole('button', { name: '应用', exact: true }).click()
+  await tools.getByRole('button', { name: '保存草稿' }).click()
+  await tools.getByText(/已保存/).waitFor()
+  const content = await readEditorialContent(frame)
+  assert.ok(content.text.some(item => item.text === '你的频道'))
+  assert.ok(content.clips.some(c => c.effects.length && c.recipes?.some(r => r.templateId === 'cinema-warm-fade')))
+  return { content, pixels: await exportFrame(page, editor, 'original-template') }
+}
+
+async function verifyTemplateDraft(page, open, original) {
+  const { editor, tools, frame } = await open(templateScope)
+  await editor.getByTestId('timeline-tracks-scroll').getByText('purple.mp4').first().waitFor()
+  const pixels = await exportFrame(page, editor, 'upgraded-template')
+  assert.equal(pixels.length, 240 * 135 * 3)
+  assert.equal(pixels.length, original.pixels.length)
+  const error = pixels.reduce((sum, channel, i) => sum + Math.abs(channel - original.pixels[i]), 0)
+  assert.ok(error / pixels.length < 2, 'Legacy template output changed after upgrade')
+  await editor.locator('.dsh-tools[aria-busy="false"]').waitFor()
+  // Import a second file to force a real re-save of the loaded project.
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'), tools.getByRole('button', { name: '导入素材' }).click(),
+  ])
+  await chooser.setFiles(join(home, 'upgraded-template.mp4'))
+  await tools.getByText('未保存').waitFor()
+  await tools.getByRole('button', { name: '保存草稿' }).click()
+  await tools.getByText(/已保存/).waitFor()
+  assert.deepEqual(await readEditorialContent(frame), original.content)
+  console.log('Legacy template text, settings, clip recipe and rendered picture survived upgrade and re-save.')
 }
 
 async function verifyUpgrade(page, open, saved) {
@@ -177,6 +270,27 @@ async function verifyUpgrade(page, open, saved) {
   const [r, g, b] = execFileSync('ffmpeg', ['-loglevel', 'error', '-ss', '0.5', '-i', movie,
     '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
   assert.ok(r > 100 && g < 50 && b > 100, 'Recovered frame does not match the purple source')
+
+  // A caption saved behind an opaque clip exists in the timeline but is invisible
+  // in the movie. Check foreground pixels against the solid purple fixture.
+  const { editor } = reopened
+  const tracks = editor.getByTestId('timeline-tracks-scroll')
+  await tracks.getByText('purple.mp4').first().click()
+  const captions = editor.locator('[data-section-id="auto-captions"]')
+  await captions.getByRole('button', { expanded: false }).click()
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    captions.getByRole('button', { name: /SRT.*VTT/ }).click(),
+  ])
+  await chooser.setFiles({
+    name: 'captions.vtt', mimeType: 'text/vtt',
+    buffer: Buffer.from('WEBVTT\n\n00:00:00.100 --> 00:00:00.900\n剪辑 OpenReel\n'),
+  })
+  // Short timeline blocks may not have room for a visible label at this zoom.
+  await tracks.getByText('剪辑 OpenReel').first().waitFor({ state: 'attached' })
+  const pixels = await exportFrame(page, editor, 'captioned', '0.5')
+  assert.ok(pixels.some((n, i) => i % 3 === 1 && n > 160), 'Caption is obscured by the video')
+  console.log('Imported subtitle is visible in the exported movie.')
 }
 
 try {
@@ -184,12 +298,20 @@ try {
     '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', sample])
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const saved = await withBundle(oldBundle, saveOriginal)
+  const { saved, template } = await withBundle(oldBundle, async (page, open) => {
+    const saved = await saveOriginal(page, open)
+    const template = (await readFile(oldBundle.client, 'utf8')).includes('builtin-youtube-intro')
+      ? await saveTemplateDraft(page, open) : null
+    return { saved, template }
+  })
   // No original file is available when the new editor opens. It must use
   // the actual saved media, independent of the old file chooser and path.
   await rm(sample)
   console.log('Saved the original media and timeline with OpenReel ' + oldBundle.version)
-  await withBundle(newBundle, (page, open) => verifyUpgrade(page, open, saved))
+  await withBundle(newBundle, async (page, open) => {
+    await verifyUpgrade(page, open, saved)
+    if (template) await verifyTemplateDraft(page, open, template)
+  })
   console.log('OpenReel ' + newBundle.version + ' restored the draft, isolated other conversations, edited and exported the clip.')
 } catch (error) {
   console.error(String(error.stack || error).slice(0, 1200))

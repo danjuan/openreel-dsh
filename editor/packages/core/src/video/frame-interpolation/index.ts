@@ -1,4 +1,4 @@
-export { FrameInterpolationEngine, getFrameInterpolationEngine, disposeFrameInterpolationEngine } from "./frame-interpolation-engine";
+export { FrameInterpolationEngine, getFrameInterpolationEngine } from "./frame-interpolation-engine";
 export { OpticalFlowGPU } from "./optical-flow-gpu";
 export { OpticalFlowCPU } from "./optical-flow-cpu";
 export { FlowFieldCache } from "./flow-field-cache";

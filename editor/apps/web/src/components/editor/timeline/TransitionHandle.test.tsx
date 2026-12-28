@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import "../../../test/install-local-storage-mock";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
@@ -36,6 +37,9 @@ function makeEdgeHandle(): ResolvedTransitionHandle {
     centerX: 100,
   };
 }
+
+// These assertions exercise labels from the English editor.
+setPiEditorLocale("en");
 
 describe("TransitionHandle", () => {
   it("renders a labeled button positioned on the cut", () => {

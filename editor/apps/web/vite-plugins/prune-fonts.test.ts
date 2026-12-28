@@ -1,4 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
+import fontWeights from "../src/bundled-fonts.json";
 import { isCuratedFamily, pruneFontsCss } from "./prune-fonts";
 
 const SAMPLE = `@font-face {
@@ -23,6 +26,17 @@ const SAMPLE = `@font-face {
 }`;
 
 describe("prune-fonts", () => {
+  it("ships exactly the local font files declared by the shared catalog", () => {
+    const dir = resolve(__dirname, "../public/fonts");
+    const css = readFileSync(resolve(dir, "google-fonts.css"), "utf8");
+    const families = new Set([...css.matchAll(/font-family:\s*'([^']+)'/g)].map((m) => m[1]));
+    expect(families).toEqual(new Set(Object.keys(fontWeights)));
+    const files = new Set([...css.matchAll(/url\(\.\/([^()]+\.woff2)\)/g)].map((m) => m[1]));
+    expect(files.size).toBe(69);
+    expect(files).toEqual(new Set(readdirSync(dir).filter((file) => file.endsWith(".woff2"))));
+    expect(css).not.toMatch(/https?:/);
+  });
+
   it("keeps curated families, drops others", () => {
     expect(isCuratedFamily("Inter")).toBe(true);
     expect(isCuratedFamily("Geist")).toBe(true);

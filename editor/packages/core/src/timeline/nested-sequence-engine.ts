@@ -317,7 +317,3 @@ export function getNestedSequenceEngine(): NestedSequenceEngine {
   }
   return nestedSequenceEngineInstance;
 }
-
-export function resetNestedSequenceEngine(): void {
-  nestedSequenceEngineInstance = null;
-}

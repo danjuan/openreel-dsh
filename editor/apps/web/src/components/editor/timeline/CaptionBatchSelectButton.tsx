@@ -37,5 +37,3 @@ export const CaptionBatchSelectButton: React.FC = () => {
     />
   );
 };
-
-export default CaptionBatchSelectButton;

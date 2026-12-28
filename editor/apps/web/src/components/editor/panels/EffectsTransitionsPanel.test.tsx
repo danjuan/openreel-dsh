@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import "../../../test/install-local-storage-mock";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,6 +8,9 @@ import { createEmptyProject } from "../../../stores/project/project-helpers";
 import { useProjectStore } from "../../../stores/project-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { EffectsPanel, TransitionsPanel } from "./EffectsTransitionsPanel";
+
+// These assertions exercise labels from the English editor.
+setPiEditorLocale("en");
 
 describe("editor effect and transition catalogs", () => {
   beforeEach(() => {

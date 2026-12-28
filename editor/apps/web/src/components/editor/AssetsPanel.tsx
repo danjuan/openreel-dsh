@@ -1,9 +1,8 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   Image as ImageIcon, Film, Music, Plus, Upload, Trash2,
   Square, Circle, Triangle, Star, ArrowRight, Hexagon, FileCode, AlertTriangle,
-  RefreshCw, Palette, Video,
-  Type, Shapes, Wand2, LayoutTemplate, Zap, Shuffle,
+  RefreshCw, Palette,
 } from "@/icons/lucide-compat";
 import {
   BACKGROUND_PRESETS,
@@ -17,16 +16,14 @@ import { useTimelineStore } from "../../stores/timeline-store";
 import type { MediaItem } from "@openreel/core";
 import { AspectRatioMatchDialog } from "./dialogs/AspectRatioMatchDialog";
 import { RecipesTab } from "./panels/RecipesTab";
-import { TemplatesTab } from "./panels/TemplatesTab";
 import {
   EffectsPanel,
   TransitionsPanel,
 } from "./panels/EffectsTransitionsPanel";
 import { toast } from "../../stores/notification-store";
-import { dropPiDraftMedia, isPiEmbedded, pickPiDraftMedia, replacePiDraftMedia } from "../../pi/environment";
+import { dropPiDraftMedia, replacePiDraftMedia } from "../../pi/environment";
 import { PiAssetsNavigation, type AssetsTab } from "../../pi/PiAssetsNavigation";
 import { saveFileHandle, saveDirectoryHandle } from "../../services/media-storage";
-import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftIconButton as IconButton } from "@openreel/ui";
 import { ToolcraftSelectableCard as SelectableCard } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
@@ -41,53 +38,14 @@ const formatDuration = (seconds: number): string => {
     .padStart(2, "0")}`;
 };
 
-/**
- * Media Item Thumbnail Component
- * Shows thumbnail with metadata below (not overlaid)
- */
-type MediaViewMode = "large" | "small" | "list";
-
-const ASSETS_TABS: ReadonlyArray<{
-  value: AssetsTab;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: "media",
-    label: "Media",
-    description: "Import footage, audio, and stills.",
-  },
-  {
-    value: "text",
-    label: "Text",
-    description: "Add title presets and caption elements.",
-  },
-  {
-    value: "graphics",
-    label: "Graphics",
-    description: "Create shapes, arrows, and SVG overlays.",
-  },
-  {
-    value: "effects",
-    label: "Effects",
-    description: "Drag effects onto a clip to apply them.",
-  },
-  {
-    value: "transitions",
-    label: "Transitions",
-    description: "Drag transitions onto a clip's edge.",
-  },
-  {
-    value: "recipes",
-    label: "Recipes",
-    description: "Apply clip-scoped looks, overlays, and text stacks.",
-  },
-  {
-    value: "templates",
-    label: "Project Templates",
-    description: "Load full-project starter layouts and presets.",
-  },
-] as const;
+const ASSETS_TABS: ReadonlyArray<{ value: AssetsTab; label: string }> = [
+  { value: "media", label: "Media" },
+  { value: "text", label: "Text" },
+  { value: "graphics", label: "Graphics" },
+  { value: "effects", label: "Effects" },
+  { value: "transitions", label: "Transitions" },
+  { value: "recipes", label: "Recipes" },
+];
 
 export const DEFAULT_TITLE_STYLE: Partial<TextStyle> = {
   fontSize: 96,
@@ -173,16 +131,6 @@ export const TEXT_STYLE_PRESETS: ReadonlyArray<{
   },
 ];
 
-const TAB_ICONS: Record<AssetsTab, React.ElementType> = {
-  media: Video,
-  text: Type,
-  graphics: Shapes,
-  effects: Zap,
-  transitions: Shuffle,
-  recipes: Wand2,
-  templates: LayoutTemplate,
-};
-
 const PanelIconButton: React.FC<{
   label: string;
   icon: React.ComponentProps<typeof IconButton>["icon"];
@@ -225,7 +173,6 @@ const PanelButton: React.FC<{
 const MediaThumbnail: React.FC<{
   item: MediaItem;
   isSelected: boolean;
-  viewMode: MediaViewMode;
   onSelect: () => void;
   onDelete: () => void;
   onReplace?: () => void;
@@ -234,7 +181,6 @@ const MediaThumbnail: React.FC<{
 }> = ({
   item,
   isSelected,
-  viewMode,
   onSelect,
   onDelete,
   onReplace,
@@ -257,20 +203,6 @@ const MediaThumbnail: React.FC<{
   };
 
   const Icon = getIcon();
-
-  const formatResolution = () => {
-    if (item.metadata?.width && item.metadata?.height) {
-      return `${item.metadata.width}×${item.metadata.height}`;
-    }
-    return null;
-  };
-
-  const formatFileSize = (bytes?: number) => {
-    if (!bytes) return null;
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  };
 
   const iconColor = item.type === "audio"
     ? "text-primary/50"
@@ -322,102 +254,8 @@ const MediaThumbnail: React.FC<{
     </div>
   );
 
-  // --- List view ---
-  if (viewMode === "list") {
-    return (
-      <div
-        draggable
-        onDragStart={onDragStart}
-        onClick={onSelect}
-        onDoubleClick={(e) => { e.stopPropagation(); onAddToTimeline(); }}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
-        className={`flex items-center gap-3 px-2 py-1.5 rounded-lg border-2 cursor-pointer transition-all group ${borderClass}`}
-      >
-        {/* Small thumbnail */}
-        <div className="w-12 h-8 rounded-md bg-bg-2 relative overflow-hidden flex-shrink-0">
-          {item.thumbnailUrl ? (
-            <img src={item.thumbnailUrl} alt={item.name} className="w-full h-full object-cover" />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <Icon size={14} className={iconColor} />
-            </div>
-          )}
-          {item.isPlaceholder && (
-            <div className="absolute inset-0 flex items-center justify-center bg-yellow-500/10">
-              <AlertTriangle size={12} className="text-yellow-500/70" />
-            </div>
-          )}
-        </div>
-
-        {/* Info */}
-        <div className="flex-1 min-w-0">
-          <div
-            className={`text-[12px] truncate font-medium ${isSelected ? "text-accent" : "text-fg-2"}`}
-            title={item.name}
-          >
-            {item.name}
-          </div>
-          <div className="flex items-center gap-1.5 text-[9px] text-fg-muted">
-            {item.metadata?.duration && <span>{formatDuration(item.metadata.duration)}</span>}
-            {item.metadata?.duration && formatResolution() && <span>•</span>}
-            {formatResolution() && <span>{formatResolution()}</span>}
-            {(item.metadata?.duration || formatResolution()) && formatFileSize(item.metadata?.fileSize) && <span>•</span>}
-            {formatFileSize(item.metadata?.fileSize) && <span>{formatFileSize(item.metadata?.fileSize)}</span>}
-          </div>
-        </div>
-
-        {/* Hover actions */}
-        {isHovered && (
-          <div className="flex items-center gap-1 flex-shrink-0">
-            {item.isPlaceholder ? (
-              <>
-                {onReplace && (
-                  <PanelIconButton
-                    label="Replace asset"
-                    icon={<RefreshCw size={12} className="text-yellow-500" />}
-                    onClick={(e) => { e.stopPropagation(); onReplace?.(); }}
-                    className="p-1 bg-yellow-500/20 rounded hover:bg-yellow-500/40 transition-colors"
-                  />
-                )}
-                <PanelIconButton
-                  label="Delete"
-                  icon={<Trash2 size={12} className="text-red-400" />}
-                  onClick={(e) => { e.stopPropagation(); onDelete(); }}
-                  className="p-1 bg-red-500/20 rounded hover:bg-red-500/40 transition-colors"
-                />
-              </>
-            ) : (
-              <>
-                <PanelIconButton
-                  label="Add to timeline"
-                  icon={<Plus size={12} className="text-primary" />}
-                  onClick={(e) => { e.stopPropagation(); onAddToTimeline(); }}
-                  className="p-1 bg-primary/20 rounded hover:bg-primary/40 transition-colors"
-                />
-                <PanelIconButton
-                  label="Delete"
-                  icon={<Trash2 size={12} className="text-red-400" />}
-                  onClick={(e) => { e.stopPropagation(); onDelete(); }}
-                  className="p-1 bg-red-500/20 rounded hover:bg-red-500/40 transition-colors"
-                />
-              </>
-            )}
-          </div>
-        )}
-
-        {isSelected && (
-          <div className="w-2 h-2 bg-accent rounded-full shadow-sm flex-shrink-0" />
-        )}
-      </div>
-    );
-  }
-
-  // --- Grid view (large & small) ---
-  const thumbnailIconSize = viewMode === "small" ? 16 : 24;
-
   return (
-    <div className="flex flex-col" data-pi-media-id={isPiEmbedded ? item.id : undefined}>
+    <div className="flex flex-col" data-pi-media-id={item.id}>
       {/* Thumbnail container */}
       <div
         draggable
@@ -440,7 +278,7 @@ const MediaThumbnail: React.FC<{
           />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center bg-bg-2">
-            <Icon size={thumbnailIconSize} className={iconColor} />
+            <Icon size={24} className={iconColor} />
           </div>
         )}
 
@@ -475,7 +313,7 @@ const MediaThumbnail: React.FC<{
         {/* Warning icon overlay for placeholders */}
         {item.isPlaceholder && !isHovered && (
           <div className="absolute inset-0 flex items-center justify-center bg-yellow-500/10">
-            <AlertTriangle size={viewMode === "small" ? 20 : 32} className="text-yellow-500/50" />
+            <AlertTriangle size={32} className="text-yellow-500/50" />
           </div>
         )}
 
@@ -494,7 +332,7 @@ const MediaThumbnail: React.FC<{
         title={item.name}
       >
         <span className="min-w-0 flex-1 truncate">{item.name}</span>
-        {isPiEmbedded && !item.isPlaceholder && onReplace && (
+        {!item.isPlaceholder && onReplace && (
           <PanelIconButton
             label="Replace asset"
             icon={<RefreshCw size={12} aria-hidden />}
@@ -506,23 +344,15 @@ const MediaThumbnail: React.FC<{
   );
 };
 
-const EmptyState: React.FC<{ onImport: () => void }> = ({ onImport }) => (
-  <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-    <div className="w-16 h-16 rounded-2xl bg-bg-2 border border-border flex items-center justify-center mb-4 shadow-inner">
-      <Upload size={24} className="text-fg-muted" />
-    </div>
-    <Text type="body" color="secondary" weight="bold" display="block" className="mb-2 text-sm text-fg">
+const EmptyState: React.FC = () => (
+  <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
+    <Upload size={22} className="text-fg-muted" aria-hidden />
+    <Text type="body" color="secondary" weight="bold" display="block" className="text-sm text-fg">
       No media imported
     </Text>
-    <Text type="supporting" color="secondary" display="block" className="mb-6 text-xs text-fg-3">
-      Drag files here or click to import
+    <Text type="supporting" color="secondary" display="block" className="text-xs text-fg-3">
+      Drag files here or use Import media in the top bar.
     </Text>
-    <Button
-      label="Import Media"
-      variant="ghost"
-      onClick={onImport}
-      className="px-4 py-2 bg-bg-2 hover:bg-bg-3 border border-border text-fg-2 text-xs font-medium rounded-lg transition-all hover:border-accent/50"
-    />
   </div>
 );
 
@@ -534,7 +364,6 @@ const LoadingIndicator: React.FC<{ message: string }> = ({ message }) => (
 );
 
 export const AssetsPanel: React.FC = () => {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<AssetsTab>("media");
   const playheadPosition = useTimelineStore((state) => state.playheadPosition);
 
@@ -586,74 +415,12 @@ export const AssetsPanel: React.FC = () => {
           return sortOrder === "desc" ? -comparison : comparison;
         });
 
-  // Handle file import with loading state
-  const handleFileImport = useCallback(
-    async (files: FileList | null) => {
-      if (!files || files.length === 0) return;
-
-      setIsImporting(true);
-      const fileArray = Array.from(files);
-      try {
-        for (let i = 0; i < fileArray.length; i++) {
-          const file = fileArray[i];
-          setImportProgress(
-            `Importing ${file.name} (${i + 1}/${fileArray.length})...`,
-          );
-
-          const result = await importMedia(file);
-
-          // If it's a video with audio, extract audio to separate track
-          if (result.success && file.type.startsWith("video/")) {
-            setImportProgress(`Extracting audio from ${file.name}...`);
-            // Audio extraction is handled by the importMedia function
-            // The audio track is created automatically when adding to timeline
-          }
-        }
-      } catch (error) {
-        console.error("Import failed:", error);
-      } finally {
-        setIsImporting(false);
-        setImportProgress("");
-      }
-    },
-    [importMedia],
-  );
-
-  // Handle drag and drop import — capture FileSystemFileHandle for each dropped file
-  const handleDrop = useCallback(
-    async (e: React.DragEvent) => {
-      e.preventDefault();
-      setIsDragOver(false);
-
-      // Snapshot dataTransfer synchronously — it becomes inert after the first await.
-      const droppedFiles = e.dataTransfer.files;
-      if (isPiEmbedded) {
-        void dropPiDraftMedia(Array.from(droppedFiles));
-        return;
-      }
-      const handlePromises =
-        "getAsFileSystemHandle" in DataTransferItem.prototype
-          ? Array.from(e.dataTransfer.items)
-              .filter((item) => item.kind === "file")
-              .map(async (item) => {
-                try {
-                  const handle = await (item as DataTransferItem & { getAsFileSystemHandle(): Promise<FileSystemHandle> }).getAsFileSystemHandle();
-                  if (handle.kind === "file") {
-                    const fileHandle = handle as FileSystemFileHandle;
-                    const file = await fileHandle.getFile();
-                    await saveFileHandle(file.name, file.size, fileHandle);
-                  }
-                } catch {
-                  // Ignore — handle capture is best-effort
-                }
-              })
-          : [];
-
-      await Promise.all(handlePromises);
-      handleFileImport(droppedFiles);
-    },
-    [handleFileImport],
-  );
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length) void dropPiDraftMedia(files);
+  }, []);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -678,36 +445,6 @@ export const AssetsPanel: React.FC = () => {
       await deleteMedia(itemId);
     },
     [deleteMedia],
-  );
-
-  // Handle asset replacement
-  const handleReplaceAsset = useCallback(
-    (itemId: string) => {
-      if (isPiEmbedded) {
-        void replacePiDraftMedia(itemId);
-        return;
-      }
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = "video/*,audio/*,image/*";
-      input.onchange = async (e) => {
-        const file = (e.target as HTMLInputElement).files?.[0];
-        if (file) {
-          setIsImporting(true);
-          setImportProgress(`Replacing asset...`);
-          try {
-            await replaceMediaAsset(itemId, file);
-          } catch (error) {
-            console.error("Asset replacement failed:", error);
-          } finally {
-            setIsImporting(false);
-            setImportProgress("");
-          }
-        }
-      };
-      input.click();
-    },
-    [replaceMediaAsset],
   );
 
   const handleRelinkFromFolder = useCallback(async () => {
@@ -842,14 +579,6 @@ export const AssetsPanel: React.FC = () => {
     [addMediaToTimeline],
   );
 
-  const triggerFileInput = useCallback(() => {
-    if (isPiEmbedded) {
-      void pickPiDraftMedia();
-      return;
-    }
-    fileInputRef.current?.click();
-  }, []);
-
   const handleImportBackground = useCallback(
     async (preset: BackgroundPreset) => {
       setGeneratingBackground(preset.id);
@@ -883,30 +612,10 @@ export const AssetsPanel: React.FC = () => {
       case "media":
         return (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="pi-media-import-header px-4 pt-[18px] shrink-0">
-              <div className="font-bold text-[18px] text-fg mb-[14px]">Media</div>
-              <div className="pi-media-import-actions flex gap-2 mb-[18px]">
-                <button
-                  type="button"
-                  aria-label="Import media"
-                  onClick={triggerFileInput}
-                  className="flex-1 flex items-center justify-center gap-[7px] bg-bg border border-border rounded-[9px] p-[10px] font-medium text-[13px] text-fg-2"
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="var(--fg-3)"
-                    strokeWidth="1.9"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M12 16V4M7 9l5-5 5 5" />
-                    <path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />
-                  </svg>
-                  Import
-                </button>
+            {filteredItems.length > 0 && (
+              <div className="flex items-center gap-2 shrink-0 px-4 py-2">
+                <span className="text-[13px] font-semibold text-fg-2">Project Media</span>
+                <span className="mr-auto text-xs text-fg-muted">{filteredItems.length}</span>
                 <button
                   type="button"
                   aria-label="Sort media"
@@ -915,7 +624,7 @@ export const AssetsPanel: React.FC = () => {
                       prev === "none" ? "asc" : prev === "asc" ? "desc" : "none",
                     )
                   }
-                  className="w-[42px] flex items-center justify-center bg-bg border border-border rounded-[9px]"
+                  className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-hover"
                 >
                   <svg
                     width="16"
@@ -930,7 +639,7 @@ export const AssetsPanel: React.FC = () => {
                   </svg>
                 </button>
               </div>
-            </div>
+            )}
 
             {missingAssetsCount > 0 && (
               <div className="px-4 pb-3 space-y-2">
@@ -964,20 +673,14 @@ export const AssetsPanel: React.FC = () => {
 
             <div
               className={`min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar ${isDragOver ? "bg-accent-soft" : ""}`}
-              data-pi-media-dropzone={isPiEmbedded ? "" : undefined}
+              data-pi-media-dropzone=""
               onDrop={handleDrop}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
             >
               <div className="px-4 pb-[18px] relative">
-                {filteredItems.length > 0 && (
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-[13px] font-semibold text-fg-2">Project Media</span>
-                    <span className="text-[12px] font-medium text-fg-muted">{filteredItems.length}</span>
-                  </div>
-                )}
                 {filteredItems.length === 0 ? (
-                  <EmptyState onImport={triggerFileInput} />
+                  <EmptyState />
                 ) : (
                   <div className="grid grid-cols-2 gap-3">
                     {filteredItems.map((item) => (
@@ -985,26 +688,13 @@ export const AssetsPanel: React.FC = () => {
                         key={item.id}
                         item={item}
                         isSelected={isSelected(item.id)}
-                        viewMode="large"
                         onSelect={() => handleSelectItem(item.id)}
                         onDelete={() => handleDeleteItem(item.id)}
-                        onReplace={!isPiEmbedded || item.type === "video" ? () => handleReplaceAsset(item.id) : undefined}
+                        onReplace={item.type === "video" ? () => void replacePiDraftMedia(item.id) : undefined}
                         onDragStart={(e) => handleItemDragStart(e, item)}
                         onAddToTimeline={() => handleAddToTimeline(item)}
                       />
                     ))}
-                    <div className="flex flex-col">
-                      <PanelButton
-                        label="Add media"
-                        onClick={triggerFileInput}
-                        className="h-[78px] bg-bg-2 rounded-lg border border-dashed border-border hover:border-accent/50 hover:bg-accent-soft relative flex items-center justify-center cursor-pointer transition-all overflow-hidden group"
-                      >
-                        <div className="flex flex-col items-center gap-1.5">
-                          <Upload size={20} className="text-fg-muted group-hover:text-accent transition-colors" />
-                          <span className="text-[10px] text-fg-muted group-hover:text-accent transition-colors font-medium">Add media</span>
-                        </div>
-                      </PanelButton>
-                    </div>
                   </div>
                 )}
 
@@ -1301,12 +991,6 @@ export const AssetsPanel: React.FC = () => {
             <RecipesTab />
           </div>
         );
-      case "templates":
-        return (
-          <div className="flex min-h-0 flex-1 flex-col border-t border-border/70 bg-background-secondary content-area-fix">
-            <TemplatesTab />
-          </div>
-        );
       default:
         return null;
     }
@@ -1315,38 +999,9 @@ export const AssetsPanel: React.FC = () => {
   return (
     <div
       data-tour="assets"
-      className={`w-full h-full min-h-0 bg-bg-1 overflow-hidden flex relative ${isPiEmbedded ? "flex-col" : "flex-row"}`}
+      className="w-full h-full min-h-0 bg-bg-1 overflow-hidden flex flex-col relative"
     >
-      {isPiEmbedded ? (
-        <PiAssetsNavigation tabs={ASSETS_TABS} activeTab={activeTab} onSelect={setActiveTab} />
-      ) : (
-      <div className="flex flex-col items-center gap-1 px-0 py-[14px] border-r border-border bg-bg-1 overflow-y-auto scrollbar-none shrink-0 w-[92px]">
-        {ASSETS_TABS.map((tab) => {
-          const Icon = TAB_ICONS[tab.value];
-          const isActive = activeTab === tab.value;
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              aria-label={tab.label}
-              aria-pressed={isActive}
-              title={tab.label}
-              onClick={() => setActiveTab(tab.value)}
-              className={`group flex h-16 w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-[10px] px-1 py-2 text-[10px] leading-tight tracking-tight transition-colors ${
-                isActive
-                  ? "bg-selected text-accent font-semibold"
-                  : "text-fg-muted font-medium"
-              }`}
-            >
-              <Icon size={20} strokeWidth={isActive ? 1.8 : 1.7} />
-              <span className="block max-w-full text-center leading-[11px]">
-                {tab.label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      )}
+      <PiAssetsNavigation tabs={ASSETS_TABS} activeTab={activeTab} onSelect={setActiveTab} />
 
       {/* ── Body: section content fills the remaining space ──── */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full bg-bg-1 relative">
@@ -1354,24 +1009,11 @@ export const AssetsPanel: React.FC = () => {
           <LoadingIndicator message={importProgress || "Importing media..."} />
         )}
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          aria-label="Import media"
-          accept={isPiEmbedded ? ".mp4,.mp3,.wav,.png,.jpg,.jpeg" : "video/*,audio/*,image/*"}
-          multiple
-          className="hidden"
-          onChange={(event) => {
-            handleFileImport(event.target.files);
-            event.target.value = "";
-          }}
-        />
-
         {/* Dynamic Section Content */}
         <div className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
           {activeTab !== "media" && (
             <div
-              data-pi-asset-section-heading={isPiEmbedded ? "" : undefined}
+              data-pi-asset-section-heading=""
               className="min-w-0 px-4 pt-[18px] pb-0 shrink-0"
             >
               <div
@@ -1401,5 +1043,3 @@ export const AssetsPanel: React.FC = () => {
     </div>
   );
 };
-
-export default AssetsPanel;

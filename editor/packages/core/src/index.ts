@@ -12,25 +12,17 @@ export * from "./text";
 export * from "./graphics";
 export * from "./photo";
 export * from "./editing-templates";
-export * from "./template";
 export * from "./motion";
-export * from "./ai";
 export * from "./animation";
 export * from "./effects";
 export * from "./device";
 export {
   ExportEngine,
   getExportEngine,
-  initializeExportEngine,
-  downloadBlob,
-  setEncoderBackendFactory,
   exportSettingsRequireNativeEncoder,
 } from "./export/export-engine";
 
-export type {
-  EncoderBackend,
-  EncoderBackendFactory,
-} from "./export/encoder-backend";
+export type { EncoderBackend } from "./export/encoder-backend";
 
 export {
   WebCodecsBackend,
@@ -63,7 +55,6 @@ export {
   DEFAULT_IMAGE_SETTINGS,
   VIDEO_QUALITY_PRESETS,
   CODEC_MAP,
-  DEFAULT_UPSCALING_SETTINGS,
 } from "./export/types";
 
 export type {

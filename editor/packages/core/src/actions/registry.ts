@@ -29,16 +29,3 @@ export function getActionHandler(type: string): ActionHandler | undefined {
 export function listRegisteredActionTypes(): string[] {
   return Array.from(registry.keys());
 }
-
-export function createInverseAction(
-  originalAction: Action,
-  type: string,
-  params: Record<string, unknown>,
-): Action {
-  return {
-    type,
-    id: `inverse-${originalAction.id}`,
-    timestamp: Date.now(),
-    params,
-  };
-}

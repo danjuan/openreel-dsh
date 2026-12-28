@@ -1,12 +1,13 @@
 import { expect, it, vi } from "vitest";
 import { keyboardShortcuts } from "./keyboard-shortcuts";
 
-it("keeps Pi media navigation keys in the controls and preserves timeline shortcuts elsewhere", () => {
+it("keeps menu and toolbar navigation in the controls and preserves timeline shortcuts elsewhere", () => {
   const fixture = document.createElement("div");
   fixture.innerHTML = `
     <div data-pi-assets-nav><button type="button">Media</button></div>
-    <div class="pi-assets-menu"><div role="menuitem">Templates</div></div>
-    <div class="pi-template-dialog"><button type="button">Cancel</button></div>
+    <div role="menu"><div role="menuitem">Recipes</div></div>
+    <div class="dsh-tools"><button type="button">Import media</button></div>
+    <div role="dialog"><button type="button">Cancel</button></div>
     <div data-timeline></div>
   `;
   document.body.append(fixture);
@@ -26,8 +27,9 @@ it("keeps Pi media navigation keys in the controls and preserves timeline shortc
   };
   keyboardShortcuts.startListening();
   try {
-    press(".pi-assets-menu [role=menuitem]", "ArrowDown");
-    press(".pi-template-dialog button", "ArrowDown");
+    press("[role=menuitem]", "ArrowDown");
+    press("[role=dialog] button", "ArrowDown");
+    press(".dsh-tools button", " ");
     press("[data-pi-assets-nav] button", " ");
     expect(jump).not.toHaveBeenCalled();
     expect(play).not.toHaveBeenCalled();
@@ -40,5 +42,18 @@ it("keeps Pi media navigation keys in the controls and preserves timeline shortc
     removeJump();
     removePlay();
     fixture.remove();
+  }
+});
+
+it("leaves unimplemented export and text shortcuts to the browser", () => {
+  keyboardShortcuts.startListening();
+  try {
+    for (const combo of [{ key: "e", ctrlKey: true }, { key: "e", metaKey: true }, { key: "t" }]) {
+      const event = new KeyboardEvent("keydown", { ...combo, bubbles: true, cancelable: true });
+      window.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+  } finally {
+    keyboardShortcuts.stopListening();
   }
 });

@@ -443,7 +443,3 @@ export class SpeechToTextEngine {
     this.segmentCallback = null;
   }
 }
-
-export const createSpeechToTextEngine = (): SpeechToTextEngine => {
-  return new SpeechToTextEngine();
-};

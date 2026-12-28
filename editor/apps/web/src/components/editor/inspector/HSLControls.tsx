@@ -6,12 +6,6 @@ import { PropertySlider } from "./shell/PropertySlider";
 import { RotateCcw } from "@/icons/lucide-compat";
 import type { HSLValues } from "@openreel/core";
 
-export const DEFAULT_HSL_VALUES: HSLValues = {
-  hue: [0, 0, 0, 0, 0, 0, 0, 0],
-  saturation: [0, 0, 0, 0, 0, 0, 0, 0],
-  luminance: [0, 0, 0, 0, 0, 0, 0, 0],
-};
-
 const COLOR_RANGES = [
   { key: "reds", label: "R", fullLabel: "Reds", color: "#ef4444", index: 0 },
   {
@@ -295,5 +289,3 @@ export const HSLControls: React.FC<HSLControlsProps> = ({
     </div>
   );
 };
-
-export default HSLControls;

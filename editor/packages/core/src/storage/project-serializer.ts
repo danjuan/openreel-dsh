@@ -481,9 +481,3 @@ export class ProjectSerializer {
     return this.storage.listProjects();
   }
 }
-
-export function createProjectSerializer(
-  storage: IStorageEngine,
-): ProjectSerializer {
-  return new ProjectSerializer(storage);
-}

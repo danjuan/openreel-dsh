@@ -70,7 +70,6 @@ export {
   SelectScrollDownButton,
 } from "./components/select"
 export { ScrollArea, ScrollBar } from "./components/scroll-area"
-export { Skeleton } from "./components/skeleton"
 export { Slider } from "./components/slider"
 export { LabeledSlider, InspectorSlider, type LabeledSliderProps, type InspectorSliderProps } from "./components/labeled-slider"
 export {
@@ -113,7 +112,6 @@ export {
   ToolcraftIconButton,
   type ToolcraftIconButtonProps,
 } from "./components/toolcraft-icon-button"
-export { ToolcraftHeading, type ToolcraftHeadingProps } from "./components/toolcraft-heading"
 export {
   ToolcraftNumberInputControl,
   ToolcraftSelectControl,
@@ -134,7 +132,6 @@ export {
   ToolcraftKbd,
   type ToolcraftKbdProps,
 } from "./components/toolcraft-kbd"
-export { ToolcraftLink, type ToolcraftLinkProps } from "./components/toolcraft-link"
 export {
   ToolcraftContextMenu,
   ToolcraftContextMenuItem,
@@ -162,7 +159,6 @@ export {
 } from "./components/toolcraft-selectable-card"
 export { ToolcraftSliderControl, type ToolcraftSliderControlProps } from "./components/toolcraft-slider-control"
 export { ToolcraftSlider, type ToolcraftSliderProps } from "./components/toolcraft-slider"
-export { ToolcraftSpinner, type ToolcraftSpinnerProps } from "./components/toolcraft-spinner"
 export { ToolcraftSwitchControl, type ToolcraftSwitchControlProps } from "./components/toolcraft-switch-control"
 export {
   ToolcraftText,

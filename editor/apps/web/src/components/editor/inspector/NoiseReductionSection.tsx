@@ -1029,5 +1029,3 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
     </Card>
   );
 };
-
-export default NoiseReductionSection;

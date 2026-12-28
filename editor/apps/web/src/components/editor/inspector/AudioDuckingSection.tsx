@@ -671,5 +671,3 @@ export const AudioDuckingSection: React.FC<AudioDuckingSectionProps> = ({
     </div>
   );
 };
-
-export default AudioDuckingSection;

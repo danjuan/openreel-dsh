@@ -292,69 +292,6 @@ export function getMotionCameraPropertyValue(
   }
 }
 
-export function setMotionCameraPropertyValue(
-  camera: MotionCamera,
-  property: MotionCameraProperty,
-  value: number,
-): MotionCamera {
-  switch (property) {
-    case "camera.position.x":
-      return {
-        ...camera,
-        position: { ...camera.position, x: value },
-      };
-    case "camera.position.y":
-      return {
-        ...camera,
-        position: { ...camera.position, y: value },
-      };
-    case "camera.position.z":
-      return {
-        ...camera,
-        position: { ...camera.position, z: value },
-      };
-    case "camera.zoom":
-      return {
-        ...camera,
-        zoom: clamp(value, 0.01, 100),
-      };
-    case "camera.rotation":
-      return {
-        ...camera,
-        rotation: value,
-      };
-    case "camera.perspective":
-      return {
-        ...camera,
-        perspective: Math.max(1, value),
-      };
-    case "camera.focusDistance":
-      return {
-        ...camera,
-        depthOfField: {
-          ...getCameraDepthOfField(camera),
-          focusDistance: value,
-        },
-      };
-    case "camera.aperture":
-      return {
-        ...camera,
-        depthOfField: {
-          ...getCameraDepthOfField(camera),
-          aperture: clamp(value, 0, 10),
-        },
-      };
-    case "camera.maxBlur":
-      return {
-        ...camera,
-        depthOfField: {
-          ...getCameraDepthOfField(camera),
-          maxBlur: clamp(value, 0, 100),
-        },
-      };
-  }
-}
-
 export function setMotionCameraDepthOfFieldEnabled(
   camera: MotionCamera,
   enabled: boolean,
@@ -395,15 +332,6 @@ export function buildMotionCameraDepthOfFieldCanvasFilter(
 ): string {
   const blur = getMotionCameraDepthOfFieldBlur(composition, transform, localTime);
   return blur > 0.001 ? `blur(${roundFilterValue(blur)}px)` : "none";
-}
-
-export function getMotionCameraPropertyKeyframes(
-  camera: MotionCamera,
-  property: MotionCameraProperty,
-): Keyframe[] {
-  return sanitizeCameraKeyframes(camera.keyframes ?? []).filter(
-    (keyframe) => keyframe.property === property,
-  );
 }
 
 export function findMotionCameraKeyframeAtTime(

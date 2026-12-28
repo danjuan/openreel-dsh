@@ -21,11 +21,6 @@ export type ImportProgressCallback = (
 ) => void;
 
 /**
- * Waveform progress callback type
- */
-export type WaveformProgressCallback = (progress: number) => void;
-
-/**
  * Import result with additional UI-specific data
  */
 export interface MediaBridgeImportResult {

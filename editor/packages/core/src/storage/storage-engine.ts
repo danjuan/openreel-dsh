@@ -478,7 +478,3 @@ export class StorageEngine implements IStorageEngine {
     }
   }
 }
-
-export function createStorageEngine(): IStorageEngine {
-  return new StorageEngine();
-}

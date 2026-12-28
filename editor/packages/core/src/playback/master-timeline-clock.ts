@@ -249,10 +249,3 @@ export function initializeMasterClock(
   masterClockInstance = new MasterTimelineClock(options);
   return masterClockInstance;
 }
-
-export function disposeMasterClock(): void {
-  if (masterClockInstance) {
-    masterClockInstance.dispose();
-    masterClockInstance = null;
-  }
-}

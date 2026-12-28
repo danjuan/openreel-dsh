@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   cleanup,
@@ -36,6 +37,9 @@ function makeClip(): Clip {
     keyframes: [],
   };
 }
+
+// These assertions exercise labels from the English editor.
+setPiEditorLocale("en");
 
 describe("MotionPresetsPanel duration", () => {
   beforeEach(() => {

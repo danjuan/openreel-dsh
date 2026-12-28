@@ -1510,5 +1510,3 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
     </Dialog>
   );
 };
-
-export default ExportDialog;

@@ -490,5 +490,3 @@ export const PiPSection: React.FC<PiPSectionProps> = ({ clipId }) => {
     </div>
   );
 };
-
-export default PiPSection;

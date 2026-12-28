@@ -2,8 +2,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PiAssetsNavigation, type AssetsTab } from "./PiAssetsNavigation";
 
-vi.mock("./environment", () => ({ isPiEmbedded: true }));
-
 const tabs = [
   ["media", "Media"],
   ["text", "Text"],
@@ -11,7 +9,6 @@ const tabs = [
   ["effects", "Effects"],
   ["transitions", "Transitions"],
   ["recipes", "Recipes"],
-  ["templates", "Project Templates"],
 ] as const satisfies readonly (readonly [AssetsTab, string])[];
 
 function renderAt(width: number, activeTab: AssetsTab) {
@@ -45,4 +42,15 @@ it("puts the five primary categories in order at 300 pixels and supports direct 
   expect(screen.getByRole("button", { name: "转场" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(screen.getByRole("button", { name: "文字" }));
   expect(onSelect).toHaveBeenCalledWith("text");
+});
+
+it.each([
+  [299, ["图形", "转场", "剪辑方案"]],
+  [300, ["剪辑方案"]],
+] as const)("keeps clip presets available in More at %i pixels", async (width, labels) => {
+  const onSelect = renderAt(width, "media");
+  fireEvent.keyDown(screen.getByRole("button", { name: "更多素材分类" }), { key: "Enter" });
+  expect((await screen.findAllByRole("menuitem")).map(item => item.textContent)).toEqual(labels);
+  fireEvent.click(screen.getByRole("menuitem", { name: "剪辑方案" }));
+  expect(onSelect).toHaveBeenCalledWith("recipes");
 });

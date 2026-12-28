@@ -10,9 +10,7 @@ import type {
 import { evaluateMotionPropertyValueAtTime } from "./motion-expressions";
 import {
   getMotionMaskKeyframeProperty,
-  getMotionMaskPathKeyframeProperty,
   parseMotionMaskKeyframeProperty,
-  parseMotionMaskPathKeyframeProperty,
   type MotionMaskPropertyName,
 } from "./motion-keyframes";
 import {
@@ -330,111 +328,6 @@ export function addMotionLayerMask<T extends MotionLayer>(
   } as T;
 }
 
-export type MotionMaskStackPasteMode = "append" | "replace";
-
-export interface MotionMaskStackTransferResult<T extends MotionLayer> {
-  readonly layer: T;
-  readonly pastedMaskIds: readonly string[];
-}
-
-/**
- * Copies an ordered mask stack and its animation to another layer. Mask,
- * keyframe, and expression identities are regenerated and property paths are
- * remapped so the pasted stack remains independently editable.
- */
-export function transferMotionMaskStack<T extends MotionLayer>(
-  source: Pick<MotionLayer, "masks" | "keyframes" | "expressions">,
-  target: T,
-  mode: MotionMaskStackPasteMode = "append",
-  createId: (
-    kind: "mask" | "keyframe" | "expression",
-    sourceId: string,
-  ) => string = (kind) =>
-    `motion-${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-): MotionMaskStackTransferResult<T> {
-  const sourceMasks = source.masks ?? [];
-  if (sourceMasks.length === 0) return { layer: target, pastedMaskIds: [] };
-  const sourceMaskIds = new Set(sourceMasks.map((mask) => mask.id));
-  const idMap = new Map(
-    sourceMasks.map((mask) => [mask.id, createId("mask", mask.id)]),
-  );
-  const clonedMasks = sourceMasks.map((mask) => {
-    const nextMaskId = idMap.get(mask.id)!;
-    return {
-      ...structuredClone(mask),
-      id: nextMaskId,
-      pathKeyframes: mask.pathKeyframes?.map((keyframe) => ({
-        ...structuredClone(keyframe),
-        id: createId("keyframe", keyframe.id),
-        property: getMotionMaskPathKeyframeProperty(nextMaskId),
-        time: Math.max(0, Math.min(target.duration, keyframe.time)),
-      })),
-    };
-  });
-
-  const parseMaskProperty = (property: string) => {
-    const standard = parseMotionMaskKeyframeProperty(property);
-    if (standard) return { maskId: standard.maskId, property: standard.property };
-    const path = parseMotionMaskPathKeyframeProperty(property);
-    return path ? { maskId: path.maskId, property: "path" as const } : null;
-  };
-  const belongsTo = (property: string, ids: ReadonlySet<string>): boolean => {
-    const parsed = parseMaskProperty(property);
-    return parsed ? ids.has(parsed.maskId) : false;
-  };
-  const remapProperty = (property: string): string => {
-    const parsed = parseMaskProperty(property);
-    if (!parsed) return property;
-    const nextMaskId = idMap.get(parsed.maskId);
-    if (!nextMaskId) return property;
-    return parsed.property === "path"
-      ? getMotionMaskPathKeyframeProperty(nextMaskId)
-      : getMotionMaskKeyframeProperty(nextMaskId, parsed.property);
-  };
-
-  const targetMaskIds = new Set((target.masks ?? []).map((mask) => mask.id));
-  const retainedKeyframes =
-    mode === "replace"
-      ? target.keyframes.filter(
-          (keyframe) => !belongsTo(keyframe.property, targetMaskIds),
-        )
-      : target.keyframes;
-  const clonedKeyframes = source.keyframes
-    .filter((keyframe) => belongsTo(keyframe.property, sourceMaskIds))
-    .map((keyframe) => ({
-      ...structuredClone(keyframe),
-      id: createId("keyframe", keyframe.id),
-      property: remapProperty(keyframe.property),
-      time: Math.max(0, Math.min(target.duration, keyframe.time)),
-    }));
-  const retainedExpressions =
-    mode === "replace"
-      ? (target.expressions ?? []).filter(
-          (expression) => !belongsTo(expression.property, targetMaskIds),
-        )
-      : (target.expressions ?? []);
-  const clonedExpressions = (source.expressions ?? [])
-    .filter((expression) => belongsTo(expression.property, sourceMaskIds))
-    .map((expression) => ({
-      ...structuredClone(expression),
-      id: createId("expression", expression.id),
-      property: remapProperty(expression.property),
-    }));
-
-  return {
-    layer: {
-      ...target,
-      masks:
-        mode === "replace"
-          ? clonedMasks
-          : [...(target.masks ?? []), ...clonedMasks],
-      keyframes: [...retainedKeyframes, ...clonedKeyframes],
-      expressions: [...retainedExpressions, ...clonedExpressions],
-    } as T,
-    pastedMaskIds: clonedMasks.map((mask) => mask.id),
-  };
-}
-
 export function updateMotionLayerMask<T extends MotionLayer>(
   layer: T,
   maskId: string,
@@ -445,16 +338,6 @@ export function updateMotionLayerMask<T extends MotionLayer>(
     masks: (layer.masks ?? []).map((mask) =>
       mask.id === maskId ? sanitizeMotionMask(updater(mask)) : mask,
     ),
-  } as T;
-}
-
-export function removeMotionLayerMask<T extends MotionLayer>(
-  layer: T,
-  maskId: string,
-): T {
-  return {
-    ...layer,
-    masks: (layer.masks ?? []).filter((mask) => mask.id !== maskId),
   } as T;
 }
 

@@ -170,7 +170,7 @@ export const CaptionEditorPanel: React.FC<CaptionEditorPanelProps> = ({
 
       {captions.length === 0 ? (
         <Text type="supporting" color="secondary" className="block py-3 text-center text-[10px]">
-          Import SRT/VTT or transcribe the selected clip to create editable caption text.
+          Import an SRT or VTT file to create editable captions.
         </Text>
       ) : (
         <>
@@ -236,5 +236,3 @@ export const CaptionEditorPanel: React.FC<CaptionEditorPanelProps> = ({
     </div>
   );
 };
-
-export default CaptionEditorPanel;

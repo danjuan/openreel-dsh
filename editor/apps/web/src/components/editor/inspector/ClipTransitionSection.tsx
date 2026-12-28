@@ -1457,5 +1457,3 @@ export const ClipTransitionSection: React.FC<ClipTransitionSectionProps> = ({
     </div>
   );
 };
-
-export default ClipTransitionSection;

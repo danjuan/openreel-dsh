@@ -8,13 +8,6 @@ export interface HistoryEntry {
   readonly groupId?: string;
 }
 
-export interface ActionGroup {
-  id: string;
-  description: string;
-  actions: HistoryEntry[];
-  timestamp: number;
-}
-
 export interface HistorySnapshot {
   id: string;
   name: string;

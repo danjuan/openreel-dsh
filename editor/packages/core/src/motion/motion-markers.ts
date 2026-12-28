@@ -71,33 +71,6 @@ export function addMotionCompositionMarker(
   };
 }
 
-export function updateMotionCompositionMarker(
-  composition: MotionComposition,
-  markerId: string,
-  updater: (marker: Marker) => Marker,
-): MotionComposition {
-  return {
-    ...composition,
-    markers: sortMarkers(
-      composition.markers.map((marker) =>
-        marker.id === markerId ? sanitizeMarker(updater(marker)) : marker,
-      ),
-    ),
-    modifiedAt: Date.now(),
-  };
-}
-
-export function removeMotionCompositionMarker(
-  composition: MotionComposition,
-  markerId: string,
-): MotionComposition {
-  return {
-    ...composition,
-    markers: composition.markers.filter((marker) => marker.id !== markerId),
-    modifiedAt: Date.now(),
-  };
-}
-
 export function generateMotionBeatMarkersAtBpm(
   options: GenerateMotionBeatMarkersOptions,
 ): TimelineBeatMarker[] {
@@ -179,29 +152,6 @@ export function setMotionBeatMarkers(
     beatAnalysis,
     modifiedAt: Date.now(),
   };
-}
-
-export function clearMotionBeatMarkers(
-  composition: MotionComposition,
-): MotionComposition {
-  return {
-    ...composition,
-    beatMarkers: [],
-    beatAnalysis: undefined,
-    modifiedAt: Date.now(),
-  };
-}
-
-export function getMotionBeatMarkersInRange(
-  beatMarkers: readonly TimelineBeatMarker[] | undefined,
-  startTime: number,
-  endTime: number,
-): TimelineBeatMarker[] {
-  const start = Math.min(startTime, endTime);
-  const end = Math.max(startTime, endTime);
-  return (beatMarkers ?? []).filter(
-    (marker) => marker.time >= start && marker.time <= end,
-  );
 }
 
 export function applyMotionAnimationPresetToBeats<T extends MotionLayer>(

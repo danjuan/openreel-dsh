@@ -4,7 +4,6 @@ import {
   type ShortcutHandler,
 } from "../services/keyboard-shortcuts";
 import { useProjectStore } from "../stores/project-store";
-import { isPiEmbedded } from "../pi/environment";
 import { useUIStore } from "../stores/ui-store";
 import { useTimelineStore } from "../stores/timeline-store";
 import {
@@ -269,15 +268,10 @@ export function useKeyboardShortcuts(enabled = true) {
   }, []);
 
   const handleSave = useCallback(() => {
-    if (!isPiEmbedded) return;
     void forceSave().catch((error) => {
       console.error("[KeyboardShortcuts] Draft save failed:", error);
     });
   }, [forceSave]);
-
-  const handleExport = useCallback(() => {}, []);
-
-  const handleAddText = useCallback(() => {}, []);
 
   const handleAddMarker = useCallback(() => {
     const currentTime = playheadPosition;
@@ -318,8 +312,6 @@ export function useKeyboardShortcuts(enabled = true) {
       ["timeline.fitTimeline", handleFitTimeline],
       ["view.showShortcuts", handleShowShortcuts],
       ["file.save", handleSave],
-      ["file.export", handleExport],
-      ["tools.addText", handleAddText],
       ["tools.addMarker", handleAddMarker],
     ];
 
@@ -365,8 +357,6 @@ export function useKeyboardShortcuts(enabled = true) {
     handleFitTimeline,
     handleShowShortcuts,
     handleSave,
-    handleExport,
-    handleAddText,
     handleAddMarker,
   ]);
 

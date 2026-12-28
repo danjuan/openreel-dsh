@@ -6,6 +6,8 @@ const retiredExternalUrl = /https?:\/\/(?:esm\.sh|unpkg\.com|cdn\.jsdelivr\.net|
 
 const standaloneEditorModule = /(?:^|\/)(?:@ffmpeg\/(?:ffmpeg|core|core-mt|util)\/|components\/audio-mixer\/|video\/stabilization\/vidstab-engine\.|video\/(?:parallel-frame-decoder|decode-worker)\.)/;
 
+const retiredEditorModule = /(?:^|\/)(?:packages\/(?:agent|fxpkg|image-core)\/|core\/src\/(?:template\/|types\/(?:scriptable-)?template\.)|(?:TemplatesTab|template-project|CompressDialog|video-compressor|SearchModal|auto-save|pi-main|PiDraftApp|PiTaskCenter|pi-export-job|PiEditReview|Pi(?:Agent|Clip|Caption)Analysis)\.)/;
+
 export function assertShortDramaBundle(surface, moduleIds) {
   const modules = [...new Set(moduleIds.map(id => id.replaceAll("\\", "/")))];
   const retired = modules.filter(id => retiredModule.test(id));
@@ -19,6 +21,10 @@ export function assertShortDramaBundle(surface, moduleIds) {
   const standalone = modules.filter(id => standaloneEditorModule.test(id));
   if (standalone.length) {
     throw new Error(`OpenReel ${surface} bundle contains standalone-only editor modules:\n${standalone.join("\n")}`);
+  }
+  const legacy = modules.filter(id => retiredEditorModule.test(id));
+  if (legacy.length) {
+    throw new Error(`OpenReel ${surface} bundle contains retired editor modules:\n${legacy.join("\n")}`);
   }
 }
 

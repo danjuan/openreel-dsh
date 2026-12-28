@@ -346,16 +346,6 @@ export function exportSRT(subtitles: readonly Subtitle[]): string {
   return blocks.join("\n\n");
 }
 
-export function normalizeSRT(srtContent: string): string {
-  const parseResult = parseSRT(srtContent);
-
-  if (parseResult.subtitles.length === 0) {
-    return "";
-  }
-
-  return exportSRT(parseResult.subtitles);
-}
-
 export class SubtitleEngine {
   importSRT(
     timeline: Timeline,

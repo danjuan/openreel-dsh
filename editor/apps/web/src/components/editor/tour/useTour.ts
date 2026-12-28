@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useSyncExternalStore } from "react";
-import { TOUR_STEPS, ONBOARDING_KEY } from "./tour-steps";
+import { TOUR_STEPS } from "./tour-steps";
 
 interface TourState {
   isActive: boolean;
@@ -53,12 +53,8 @@ export function useTour() {
       return;
     }
 
-    const el = document.querySelector(step.target);
-    if (el) {
-      setTargetRect(el.getBoundingClientRect());
-    } else {
-      setTargetRect(null);
-    }
+    const rect = document.querySelector(step.target)?.getBoundingClientRect();
+    setTargetRect(rect?.width && rect.height ? rect : null);
   }, [step?.target]);
 
   useEffect(() => {
@@ -77,14 +73,9 @@ export function useTour() {
     };
   }, [state.isActive, state.currentStep, updateTargetRect]);
 
-  const start = useCallback(() => {
-    setTourState({ currentStep: 0, isActive: true });
-  }, []);
-
   const next = useCallback(() => {
     if (isLastStep) {
-      localStorage.setItem(ONBOARDING_KEY, "true");
-      setTourState({ isActive: false });
+      stopTour();
     } else {
       setTourState({ currentStep: state.currentStep + 1 });
     }
@@ -96,11 +87,6 @@ export function useTour() {
     }
   }, [isFirstStep, state.currentStep]);
 
-  const skip = useCallback(() => {
-    localStorage.setItem(ONBOARDING_KEY, "true");
-    setTourState({ isActive: false });
-  }, []);
-
   const goToStep = useCallback((index: number) => {
     if (index >= 0 && index < TOUR_STEPS.length) {
       setTourState({ currentStep: index });
@@ -108,31 +94,21 @@ export function useTour() {
   }, []);
 
   useEffect(() => {
-    const completed = localStorage.getItem(ONBOARDING_KEY);
-    if (!completed) {
-      const timer = setTimeout(() => {
-        start();
-      }, 500);
-      return () => clearTimeout(timer);
-    }
-  }, [start]);
-
-  useEffect(() => {
     if (!state.isActive) return;
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        skip();
-      } else if (e.key === "ArrowRight" || e.key === "Enter") {
-        next();
-      } else if (e.key === "ArrowLeft") {
-        prev();
-      }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable=true]")) return;
+      if (event.key === "Escape") stopTour();
+      else if (event.key === "ArrowRight" || event.key === "Enter") next();
+      else if (event.key === "ArrowLeft") prev();
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [state.isActive, next, prev, skip]);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [state.isActive, next, prev]);
 
   return {
     isActive: state.isActive,
@@ -142,10 +118,9 @@ export function useTour() {
     isFirstStep,
     isLastStep,
     totalSteps: TOUR_STEPS.length,
-    start,
     next,
     prev,
-    skip,
+    skip: stopTour,
     goToStep,
   };
 }

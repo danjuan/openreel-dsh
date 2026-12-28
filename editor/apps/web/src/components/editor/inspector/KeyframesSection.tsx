@@ -631,5 +631,3 @@ export const KeyframesSection: React.FC<KeyframesSectionProps> = ({
     </div>
   );
 };
-
-export default KeyframesSection;

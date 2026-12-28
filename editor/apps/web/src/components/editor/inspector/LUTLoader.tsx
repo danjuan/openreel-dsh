@@ -351,5 +351,3 @@ export const LUTLoader: React.FC<LUTLoaderProps> = ({
     </div>
   );
 };
-
-export default LUTLoader;

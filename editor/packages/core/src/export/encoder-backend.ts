@@ -22,7 +22,3 @@ export interface EncoderBackend {
   finalize(): Promise<void>;
   abort(): Promise<void>;
 }
-
-export type EncoderBackendFactory = (
-  mediabunny: typeof import("mediabunny") | null,
-) => EncoderBackend;

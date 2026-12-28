@@ -472,10 +472,3 @@ export function getSpeedEngine(): SpeedEngine {
   }
   return speedEngineInstance;
 }
-
-export function initializeSpeedEngine(
-  animationEngine?: AnimationEngine,
-): SpeedEngine {
-  speedEngineInstance = new SpeedEngine(animationEngine);
-  return speedEngineInstance;
-}

@@ -418,14 +418,6 @@ export function saveBenchmarkResult(result: BenchmarkResult): void {
   }
 }
 
-export function clearBenchmarkCache(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore
-  }
-}
-
 let cachedProfile: DeviceProfile | null = null;
 
 export async function getDeviceProfile(

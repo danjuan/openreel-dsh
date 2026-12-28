@@ -299,18 +299,6 @@ export function updateMotionShapeModifier<T extends MotionShapeLayer>(
   } as T;
 }
 
-export function removeMotionShapeModifier<T extends MotionShapeLayer>(
-  layer: T,
-  modifierId: string,
-): T {
-  return {
-    ...layer,
-    modifiers: (layer.modifiers ?? []).filter(
-      (modifier) => modifier.id !== modifierId,
-    ),
-  } as T;
-}
-
 export function toggleMotionShapeModifier<T extends MotionShapeLayer>(
   layer: T,
   modifierId: string,

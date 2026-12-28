@@ -1,4 +1,3 @@
-import React from "react";
 import type { ToolcraftContextMenuOption as ContextMenuOption } from "@openreel/ui";
 import {
   Layers,
@@ -151,8 +150,3 @@ export function useGraphicsClipContextMenuItems({
 
   return items;
 }
-
-export const GraphicsClipContextMenu: React.FC<GraphicsClipContextMenuProps> = (props) => {
-  useGraphicsClipContextMenuItems(props);
-  return null;
-};

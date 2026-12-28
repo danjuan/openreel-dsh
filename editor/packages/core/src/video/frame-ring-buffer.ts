@@ -297,30 +297,11 @@ export class CompositeFrameBuffer {
   }
 }
 
-let frameRingBufferInstance: FrameRingBuffer | null = null;
 let compositeBufferInstance: CompositeFrameBuffer | null = null;
-
-export function getFrameRingBuffer(): FrameRingBuffer {
-  if (!frameRingBufferInstance) {
-    frameRingBufferInstance = new FrameRingBuffer();
-  }
-  return frameRingBufferInstance;
-}
 
 export function getCompositeFrameBuffer(): CompositeFrameBuffer {
   if (!compositeBufferInstance) {
     compositeBufferInstance = new CompositeFrameBuffer();
   }
   return compositeBufferInstance;
-}
-
-export function disposeFrameBuffers(): void {
-  if (frameRingBufferInstance) {
-    frameRingBufferInstance.dispose();
-    frameRingBufferInstance = null;
-  }
-  if (compositeBufferInstance) {
-    compositeBufferInstance.dispose();
-    compositeBufferInstance = null;
-  }
 }

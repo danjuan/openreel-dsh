@@ -135,9 +135,3 @@ export class RendererFactory {
 export function getRendererFactory(): RendererFactory {
   return RendererFactory.getInstance();
 }
-
-export async function createRenderer(
-  config: RendererConfig,
-): Promise<Renderer> {
-  return RendererFactory.getInstance().createRenderer(config);
-}

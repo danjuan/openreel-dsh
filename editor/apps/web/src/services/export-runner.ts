@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   getExportEngine,
   type VideoExportSettings,
@@ -61,11 +61,13 @@ export function exportFilename(projectName: string | undefined, ext: string): st
 export async function writeBlobToWritable(
   blob: Blob,
   writable: FileSystemWritableFileStream,
+  signal?: AbortSignal,
 ): Promise<void> {
   const reader = blob.stream().getReader();
   try {
     for (;;) {
       const { value, done } = await reader.read();
+      signal?.throwIfAborted();
       if (done) break;
       if (value) await writable.write(value);
     }
@@ -157,6 +159,7 @@ async function sweepStaleOpfsTemps(root: OpfsDirHandle, now: number): Promise<vo
 
 async function createOpfsDownloadWritable(
   filename: string,
+  signal?: AbortSignal,
 ): Promise<FileSystemWritableFileStream | null> {
   const root = await getOpfsRoot();
   if (!root) return null;
@@ -189,6 +192,7 @@ async function createOpfsDownloadWritable(
     async close() {
       await writable.close();
       const file = await fileHandle.getFile();
+      signal?.throwIfAborted();
       triggerAnchorDownload(file, filename, () => {
         root.removeEntry(tmpName).catch(() => undefined);
       });
@@ -258,8 +262,9 @@ function createBufferedDownloadWritable(
 export async function createDownloadWritable(
   filename: string,
   mime: string,
+  signal?: AbortSignal,
 ): Promise<FileSystemWritableFileStream> {
-  return (await createOpfsDownloadWritable(filename)) ?? createBufferedDownloadWritable(filename, mime);
+  return (await createOpfsDownloadWritable(filename, signal)) ?? createBufferedDownloadWritable(filename, mime);
 }
 
 const INITIAL_STATE: ExportRunnerState = {
@@ -285,7 +290,7 @@ export interface UseExportRunner {
   showSavePicker: (filename: string, ext: string) => Promise<FileSystemWritableFileStream>;
   reportProgress: (progress01: number, phase: string) => void;
   markComplete: () => void;
-  beginExport: () => void;
+  beginExport: () => AbortSignal;
   finishExportSoon: () => void;
   failExport: (error: unknown) => void;
   cancel: () => void;
@@ -295,8 +300,10 @@ export interface UseExportRunner {
 export function useExportRunner(options: ExportRunnerOptions): UseExportRunner {
   const { project, onExported } = options;
   const [state, setState] = useState<ExportRunnerState>(INITIAL_STATE);
+  const active = useRef<AbortController | null>(null);
 
   const beginExport = useCallback(() => {
+    active.current = new AbortController();
     setState({
       isExporting: true,
       progress: 0,
@@ -304,6 +311,7 @@ export function useExportRunner(options: ExportRunnerOptions): UseExportRunner {
       error: null,
       complete: false,
     });
+    return active.current.signal;
   }, []);
 
   const reportProgress = useCallback((progress01: number, phase: string) => {
@@ -315,17 +323,17 @@ export function useExportRunner(options: ExportRunnerOptions): UseExportRunner {
   }, []);
 
   const markComplete = useCallback(() => {
-    setState((prev) => ({ ...prev, complete: true, phase: isPiEmbedded ? "已保存！" : "Saved!" }));
+    setState((prev) => ({ ...prev, isExporting: false, complete: true, phase: isPiEmbedded ? "已保存！" : "Saved!" }));
   }, []);
 
   const finishExportSoon = useCallback(() => {
     setTimeout(() => {
-      setState(INITIAL_STATE);
+      setState(prev => prev.complete ? INITIAL_STATE : prev);
     }, 2000);
   }, []);
 
   const failExport = useCallback((error: unknown) => {
-    if (error instanceof Error && error.name === "AbortError") {
+    if ((error instanceof Error || error instanceof DOMException) && error.name === "AbortError") {
       setState(INITIAL_STATE);
       return;
     }
@@ -347,43 +355,68 @@ export function useExportRunner(options: ExportRunnerOptions): UseExportRunner {
       writableStream: FileSystemWritableFileStream,
     ): Promise<void> => {
       const engine = getExportEngine();
-      await engine.initialize();
+      const signal = active.current?.signal;
+      // The muxer queues writes on its own stream. Keep the first failure
+      // here so a rejected queued write cannot escape as an unhandled promise.
+      let writeError: Error | undefined;
+      let aborted: Promise<void> | undefined;
+      const abort = () => (aborted ??= writableStream.abort().catch(() => {}));
+      const stopWriting = (error: unknown) => {
+        writeError ??= error instanceof Error ? error : new Error("Export write failed");
+        engine.cancel();
+      };
+      const output = {
+        async seek(position: number) {
+          if (!writeError) await writableStream.seek(position).catch(stopWriting);
+        },
+        async write(data: FileSystemWriteChunkType) {
+          if (!writeError) await writableStream.write(data).catch(stopWriting);
+        },
+        async close() {
+          if (writeError) throw writeError;
+          signal?.throwIfAborted();
+          await writableStream.close();
+        },
+        abort,
+      } as FileSystemWritableFileStream;
 
-      const generator = engine.exportVideo(project, videoSettings, writableStream);
-      let finalResult: ExportResult | undefined;
-
-      while (true) {
-        const { value, done } = await generator.next();
-        if (done) {
-          finalResult = value;
-          break;
+      try {
+        await engine.initialize();
+        signal?.throwIfAborted();
+        const generator = engine.exportVideo(project, videoSettings, output);
+        let finalResult: ExportResult;
+        while (true) {
+          const { value, done } = await generator.next();
+          if (done) {
+            finalResult = value;
+            break;
+          }
+          if (!signal?.aborted) reportProgress(value.progress, value.phase);
         }
-        setState((prev) => ({
-          ...prev,
-          progress: value.progress * 100,
-          phase: progressPhaseLabel(value.phase),
-        }));
+        if (writeError) throw writeError;
+        signal?.throwIfAborted();
+        if (finalResult.error?.code === "CANCELLED") throw new DOMException("Cancelled", "AbortError");
+        if (!finalResult.success) throw new Error(finalResult.error?.message || "Export failed");
+      } catch (error) {
+        await abort();
+        signal?.throwIfAborted();
+        throw writeError ?? error;
       }
-
-      if (finalResult?.success) {
-        setState((prev) => ({ ...prev, complete: true, phase: isPiEmbedded ? "已保存！" : "Saved!" }));
-        onExported?.(videoSettings);
-      } else {
-        throw new Error(finalResult?.error?.message || "Export failed");
-      }
+      markComplete();
+      onExported?.(videoSettings);
     },
-    [project, onExported],
+    [project, onExported, markComplete, reportProgress],
   );
 
   const showSavePicker = useCallback(
-    (filename: string, ext: string) => createDownloadWritable(filename, mimeForExt(ext)),
+    (filename: string, ext: string) => createDownloadWritable(filename, mimeForExt(ext), active.current?.signal),
     [],
   );
 
   const cancel = useCallback(() => {
-    const engine = getExportEngine();
-    engine.cancel();
-    setState(INITIAL_STATE);
+    // Keep the shared encoder busy until it has released the cancelled job.
+    active.current?.abort();
+    getExportEngine().cancel();
   }, []);
 
   return {

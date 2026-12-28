@@ -6,12 +6,6 @@ export interface UpscalingSettings {
   sharpening: number;
 }
 
-export const DEFAULT_UPSCALING_SETTINGS: UpscalingSettings = {
-  enabled: false,
-  quality: "balanced",
-  sharpening: 0.3,
-};
-
 export interface VideoExportSettings {
   format: "mp4" | "webm" | "mov";
   codec: "h264" | "h265" | "vp8" | "vp9" | "av1" | "prores";
@@ -201,15 +195,6 @@ export const VIDEO_QUALITY_PRESETS = {
     frameRate: 30,
     quality: 75,
   },
-} as const;
-
-export const PRORES_BITRATES = {
-  proxy: { "1080p": 45000, "4k": 180000 },
-  lt: { "1080p": 100000, "4k": 400000 },
-  standard: { "1080p": 150000, "4k": 600000 },
-  hq: { "1080p": 220000, "4k": 880000 },
-  "4444": { "1080p": 330000, "4k": 1320000 },
-  "4444xq": { "1080p": 500000, "4k": 2000000 },
 } as const;
 
 export const CODEC_MAP = {

@@ -765,10 +765,3 @@ export function initializeRealtimeAudioGraph(
   realtimeAudioGraphInstance = new RealtimeAudioGraph(masterClock);
   return realtimeAudioGraphInstance;
 }
-
-export function disposeRealtimeAudioGraph(): void {
-  if (realtimeAudioGraphInstance) {
-    realtimeAudioGraphInstance.dispose();
-    realtimeAudioGraphInstance = null;
-  }
-}

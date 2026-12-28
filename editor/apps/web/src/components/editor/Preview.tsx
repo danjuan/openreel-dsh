@@ -100,7 +100,6 @@ import {
 } from "./preview/index";
 import { snapCanvasPosition } from "./preview/canvas-snapping";
 import { captureNativeVideoFrame } from "./preview/video-frame";
-import { ProcessingOverlay } from "./ProcessingOverlay";
 import { editingFrameDurationMs } from "./editing-frame-rate";
 import { isPiEmbedded } from "../../pi/environment";
 import { PiPreviewAudio } from "../../pi/pi-preview-audio";
@@ -7360,9 +7359,6 @@ export const Preview: React.FC = () => {
             />
           ) : null}
 
-          {/* Processing Overlay */}
-          <ProcessingOverlay />
-
           {/* Motion Path Overlay */}
           {motionPathMode && motionPathConfig && motionPathClip && (
             <div className="absolute inset-0 pointer-events-auto z-30">
@@ -8094,5 +8090,3 @@ export const Preview: React.FC = () => {
     </div>
   );
 };
-
-export default Preview;

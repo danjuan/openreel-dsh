@@ -1105,5 +1105,3 @@ export const TransitionInspector: React.FC<TransitionInspectorProps> = ({
     </div>
   );
 };
-
-export default TransitionInspector;

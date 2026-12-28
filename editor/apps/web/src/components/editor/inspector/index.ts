@@ -16,35 +16,25 @@ export { SpeedSection } from "./SpeedSection";
 
 // Color Grading
 export { ColorGradingSection } from "./ColorGradingSection";
-export {
-  ColorWheelsControl,
-  DEFAULT_COLOR_WHEEL_VALUES,
-} from "./ColorWheelsControl";
+export { ColorWheelsControl } from "./ColorWheelsControl";
 export { CurvesEditor, DEFAULT_CURVES } from "./CurvesEditor";
 export { LUTLoader } from "./LUTLoader";
-export { HSLControls, DEFAULT_HSL_VALUES } from "./HSLControls";
-export { ScopesPanel } from "./ScopesPanel";
-export type { ScopeViewType } from "./ScopesPanel";
+export { HSLControls } from "./HSLControls";
 export { FilterPresetsPanel } from "./FilterPresetsPanel";
 
 // Text & Titles
 export { TextSection } from "./TextSection";
 export { TextAnimationSection } from "./TextAnimationSection";
-export { AudioTextSyncPanel } from "./AudioTextSyncPanel";
 
 // Graphics & Shapes
 export { ShapeSection } from "./ShapeSection";
 export { SVGSection } from "./SVGSection";
 export { AlignmentSection } from "./AlignmentSection";
-export { SVGImporter } from "./SVGImporter";
-export { StickerPicker } from "./StickerPicker";
 export { StickerPickerPanel } from "./StickerPickerPanel";
 
 // Audio
 export { AudioEffectsSection } from "./AudioEffectsSection";
 export { AudioDuckingSection } from "./AudioDuckingSection";
-export { AutoCutSilenceSection } from "./AutoCutSilenceSection";
-export { MusicLibraryPanel } from "./MusicLibraryPanel";
 
 // Transitions & Keyframes
 export { TransitionInspector } from "./TransitionInspector";
@@ -61,28 +51,13 @@ export { MotionPathSection } from "./MotionPathSection";
 // Emphasis Animation
 export { EmphasisAnimationSection } from "./EmphasisAnimationSection";
 
-// Beat Sync
-export { BeatSyncSection } from "./BeatSyncSection";
-
 // Advanced Features
 export { MotionTrackingSection } from "./MotionTrackingSection";
 export { NestedSequenceSection } from "./NestedSequenceSection";
 export { AdjustmentLayerSection } from "./AdjustmentLayerSection";
-export { AutoReframeSection } from "./AutoReframeSection";
 
-// Photo Editing
-export { PhotoLayersSection } from "./PhotoLayersSection";
-export { RetouchingSection } from "./RetouchingSection";
-
-// Templates & History
+// History
 export { HistoryPanel } from "./HistoryPanel";
-
-// Markers & Scenes
-export { MarkersPanel } from "./MarkersPanel";
-export { SceneNavigatorPanel } from "./SceneNavigatorPanel";
 
 // Particle Effects
 export { ParticleEffectsSection } from "./ParticleEffectsSection";
-
-// Text Behind Subject
-

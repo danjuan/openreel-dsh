@@ -1,8 +1,10 @@
 import "../../test/install-local-storage-mock";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useThemeStore } from "../../stores/theme-store";
 import { useUIStore } from "../../stores/ui-store";
+import { piEditorLabel } from "../../pi/editor-copy";
+import { SpotlightTour, stopTour } from "./tour";
 import { EditorActionRail } from "./EditorActionRail";
 
 describe("EditorActionRail", () => {
@@ -10,7 +12,28 @@ describe("EditorActionRail", () => {
     useThemeStore.getState().setMode("light");
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    stopTour();
+    vi.useRealTimers();
+  });
+
+  it("opens the editor tour only on request, and retains action history", () => {
+    vi.useFakeTimers();
+    render(<><EditorActionRail /><SpotlightTour /></>);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(screen.queryByText("Welcome to OpenReel")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Find editing tools|搜索剪辑工具|Tasks|任务/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: piEditorLabel("Editor tour") }));
+    expect(screen.getByText("Welcome to OpenReel")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(screen.getByText("Media and Creative Tools")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByText("Media and Creative Tools")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Action history" }));
+    expect(useUIStore.getState().activeModal).toBe("history");
+    act(() => useUIStore.getState().closeModal());
+  });
 
   it("exposes theme switching as a visible rail action", () => {
     render(<EditorActionRail />);

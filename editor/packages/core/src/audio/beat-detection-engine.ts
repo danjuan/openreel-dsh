@@ -388,10 +388,3 @@ export function getBeatDetectionEngine(): BeatDetectionEngine {
   }
   return beatDetectionEngineInstance;
 }
-
-export function disposeBeatDetectionEngine(): void {
-  if (beatDetectionEngineInstance) {
-    beatDetectionEngineInstance.dispose();
-    beatDetectionEngineInstance = null;
-  }
-}

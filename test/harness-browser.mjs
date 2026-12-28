@@ -14,7 +14,7 @@ const cli = join(resolve(process.env.DSH_RUNTIME_ROOT), 'node_modules/@deepseek-
 const home = await mkdtemp(join(tmpdir(), 'openreel-e2e-'))
 const cwd = join(home, 'fixtures')
 await mkdir(cwd)
-const artifacts = resolve('output/playwright')
+const artifacts = resolve(process.env.OPENREEL_TEST_ARTIFACTS || 'output/playwright')
 await mkdir(artifacts, { recursive: true })
 const env = { HOME: home, DSH_HOME: join(home, 'dsh'), PATH: process.env.PATH, LANG: 'zh_CN.UTF-8' }
 const run = (...args) => execFileSync(process.execPath, [cli, ...args], { cwd, env, stdio: 'pipe' })
@@ -96,13 +96,22 @@ async function testEditor(url) {
   await selectExpert()
   const tools = editor.locator('.dsh-tools')
   const timeline = editor.getByTestId('timeline-tracks-scroll')
-  await editor.getByRole('button', { name: '跳过引导' }).first().click()
+  assert.equal(await tools.count(), 1)
+  assert.equal(await editor.locator('.dsh-draft-name').count(), 1)
+  for (const name of ['导入素材', '保存草稿', '导出']) {
+    assert.equal(await editor.getByRole('button', { name, exact: true }).count(), 1)
+  }
+  const choosers = []
+  page.on('filechooser', chooser => choosers.push(chooser))
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'),
     tools.getByRole('button', { name: '导入素材' }).click()])
   await chooser.setFiles(samples)
   await tools.getByText('未保存').waitFor()
   await editor.getByRole('button', { name: '素材', exact: true }).click()
   await editor.getByRole('img', { name: 'two.mp4' }).waitFor()
+  assert.equal(choosers.length, 1)
+  assert.equal(await editor.getByRole('button', { name: '跳过引导' }).count(), 0)
+  assert.match(await tools.getByRole('status').innerText(), /未保存/)
   await editor.getByRole('img', { name: 'one.mp4' }).dblclick()
   await editor.getByRole('button', { name: '匹配视频', exact: true }).click()
   await timeline.getByText('one.mp4').first().waitFor()
@@ -144,10 +153,19 @@ async function testEditor(url) {
   const trimmed = await execute({ action: 'read' })
   assert.equal(trimmed.duration, 7)
   const deletion = { action: 'delete', clipId: trimmed.tracks[0].clips[0].id, expectedRevision: trimmed.revision }
-  const cancelled = assert.rejects(execute(deletion), /not confirmed/)
-  await editor.getByRole('button', { name: '取消', exact: true }).click()
-  await cancelled
-  assert.equal((await execute({ action: 'read' })).revision, trimmed.revision)
+  for (const action of ['delete', 'ripple_delete']) {
+    const cancelled = assert.rejects(execute({ ...deletion, action }), /not confirmed/)
+    const review = editor.getByRole('dialog', { name: '确认从时间线删除片段？' })
+    await review.waitFor()
+    if (action === 'ripple_delete') assert.match(await review.innerText(), /two\.mp4.*→/)
+    await review.getByRole('button', { name: '取消', exact: true }).click()
+    await cancelled
+    assert.deepEqual(await execute({ action: 'read' }), trimmed)
+  }
+  await assert.rejects(api.evaluate((editor, command) => editor.execute(command, {
+    isActive: async () => true, deadline: Date.now() - 1, signal: new AbortController().signal,
+  }), deletion), /expired/)
+  assert.deepEqual(await execute({ action: 'read' }), trimmed)
   await page.screenshot({ path: join(artifacts, 'workbench.png') })
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }),
     editor.getByRole('button', { name: '导出', exact: true }).click()])

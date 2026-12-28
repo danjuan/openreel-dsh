@@ -4,7 +4,6 @@ import type { Transform } from "../types/timeline";
 import type {
   EditingTemplate,
   EditingTemplateBinding,
-  EditingTemplateControlDefinition,
   EditingTemplateEmphasisAnimation,
   EditingTemplateKeyframe,
   EditingTemplatePrimitive,
@@ -416,11 +415,4 @@ function toNumber(value: unknown, fallback: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
-}
-
-export function getEditingTemplateControlDefinition(
-  template: EditingTemplate,
-  controlId: string,
-): EditingTemplateControlDefinition | undefined {
-  return template.controls?.find((control) => control.id === controlId);
 }

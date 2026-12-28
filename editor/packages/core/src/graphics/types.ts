@@ -114,25 +114,6 @@ export interface EmphasisAnimation {
   readonly animationDuration?: number;
 }
 
-export const DEFAULT_EMPHASIS_ANIMATION: EmphasisAnimation = {
-  type: "none",
-  speed: 1,
-  intensity: 1,
-  loop: true,
-};
-
-export const DEFAULT_SVG_COLOR_STYLE: SVGColorStyle = {
-  colorMode: "none",
-  tintColor: "#ffffff",
-  tintOpacity: 1,
-};
-
-export const DEFAULT_GRAPHIC_ANIMATION: GraphicAnimation = {
-  type: "none",
-  duration: 0.5,
-  easing: "ease-out",
-};
-
 export interface StickerClip extends GraphicClip {
   readonly type: "sticker" | "emoji";
   readonly imageUrl: string;

@@ -4,11 +4,12 @@ import {
   X,
   Settings,
   MoreHorizontal,
-  Video,
+  Upload,
+  Save,
 } from "@/icons/lucide-compat";
 import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
-import { isPiEmbedded } from "../../pi/environment";
+import { usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
 import {
   getExportEngine,
   getDeviceProfile,
@@ -20,35 +21,34 @@ import {
   type TimeEstimate,
 } from "@openreel/core";
 import { ExportDialog } from "./ExportDialog";
-import { CompressDialog } from "./CompressDialog";
 import { deriveSourceExportMatch } from "../../services/export-source-match";
 import { useExportRunner, extForFormat, exportFilename, writeBlobToWritable } from "../../services/export-runner";
 import { HistoryPanel } from "./inspector/HistoryPanel";
-import { ProjectSwitcher } from "./ProjectSwitcher";
+import { DraftMenu } from "./ProjectSwitcher";
 import { Icon } from "@/icons/Icon";
 import {
   ToolcraftDropdownMenu as DropdownMenu,
   ToolcraftDropdownMenuItem as DropdownMenuItem,
   ToolcraftIconButton,
   ToolcraftText as Text,
-  ToolcraftTextInputControl,
 } from "@openreel/ui";
 
-type ExportType =
-  | "mp4"
-  | "prores"
-  | "gif"
-  | "wav"
-  | "4k-master"
-  | "4k-prores"
-  | "4k"
-  | "1080p-high"
-  | "4k-60-master"
-  | "1080p-60"
-  | "project";
+type ExportType = "mp4" | "wav" | "4k" | "1080p-high" | "1080p-60";
 
-export const Toolbar: React.FC = () => {
-  const { project, renameProject } = useProjectStore();
+export interface DraftControls {
+  dirty: boolean;
+  busy: boolean;
+  revision: number;
+  pickFiles: () => void;
+  save: () => void;
+  reload: () => void;
+}
+
+export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
+  const { project } = useProjectStore();
+  const { dirty, busy, revision } = draft;
+  const status = dirty ? (zh() ? "未保存" : "Unsaved") : revision
+    ? (zh() ? "已保存" : "Saved") : (zh() ? "新草稿" : "New draft");
   const {
     setExportState: setGlobalExportState,
     activeModal,
@@ -56,22 +56,6 @@ export const Toolbar: React.FC = () => {
   } = useUIStore();
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
-  const [isCompressOpen, setIsCompressOpen] = useState(false);
-
-  // Local editable project name (committed onBlur / Enter)
-  const [projectNameDraft, setProjectNameDraft] = useState(project.name);
-  useEffect(() => {
-    setProjectNameDraft(project.name);
-  }, [project.name]);
-
-  const commitProjectName = useCallback(() => {
-    const next = projectNameDraft.trim();
-    if (next && next !== project.name) {
-      void renameProject(next);
-    } else {
-      setProjectNameDraft(project.name);
-    }
-  }, [projectNameDraft, project.name, renameProject]);
 
   const {
     state: exportState,
@@ -86,6 +70,7 @@ export const Toolbar: React.FC = () => {
     resetError,
   } = useExportRunner({ project });
 
+  const locked = busy || exportState.isExporting;
   const [deviceProfile, setDeviceProfile] = useState<DeviceProfile | null>(null);
   const [exportEstimates, setExportEstimates] = useState<Map<string, TimeEstimate>>(new Map());
 
@@ -114,11 +99,8 @@ export const Toolbar: React.FC = () => {
     const configs: Array<{ key: string; width: number; height: number; frameRate: number; codec: "h264" | "h265" | "vp9" | "av1" }> = [
       { key: "mp4", width: project.settings.width, height: project.settings.height, frameRate: 30, codec: "h264" },
       { key: "4k", width: 3840, height: 2160, frameRate: 30, codec: "h264" },
-      { key: "4k-60-master", width: 3840, height: 2160, frameRate: 60, codec: "h264" },
-      { key: "4k-master", width: 3840, height: 2160, frameRate: 30, codec: "h264" },
       { key: "1080p-high", width: 1920, height: 1080, frameRate: 30, codec: "h264" },
       { key: "1080p-60", width: 1920, height: 1080, frameRate: 60, codec: "h264" },
-      { key: "prores", width: project.settings.width, height: project.settings.height, frameRate: 30, codec: "h264" },
     ];
 
     for (const config of configs) {
@@ -140,14 +122,12 @@ export const Toolbar: React.FC = () => {
       setIsExportOpen(false);
 
       try {
-        if (isPiEmbedded && type !== "wav") assertPiVisualExportAvailable(project);
+        if (type !== "wav") assertPiVisualExportAvailable(project);
+        const signal = beginExport();
         if (type === "wav") {
-          const writable = await showSavePicker(exportFilename(project.name, "wav"), "wav");
-
-          beginExport();
-
           const engine = getExportEngine();
           await engine.initialize();
+          signal.throwIfAborted();
 
           const audioSettings: Partial<AudioExportSettings> = {
             format: "wav",
@@ -165,14 +145,15 @@ export const Toolbar: React.FC = () => {
               finalResult = value;
               break;
             }
-            reportProgress(value.progress, value.phase);
+            if (!signal.aborted) reportProgress(value.progress, value.phase);
           }
 
+          signal.throwIfAborted();
           if (finalResult?.success && finalResult.blob) {
-            await writeBlobToWritable(finalResult.blob, writable);
+            const writable = await showSavePicker(exportFilename(project.name, "wav"), "wav");
+            await writeBlobToWritable(finalResult.blob, writable, signal);
             markComplete();
           } else {
-            try { await writable.abort(); } catch { void 0; }
             throw new Error(finalResult?.error?.message || "Export failed");
           }
         } else {
@@ -184,21 +165,13 @@ export const Toolbar: React.FC = () => {
 
           const presets: Record<string, { settings: Partial<VideoExportSettings>; ext: string }> = {
             mp4: { settings: { ...base, format: "mp4", codec: "h264", bitrate: 12000, quality: 85 }, ext: "mp4" },
-            gif: { settings: { ...base, format: "webm", codec: "vp9", bitrate: 8000 }, ext: "webm" },
-            project: { settings: { ...base, format: "mp4", codec: "h264", bitrate: 12000, quality: 85 }, ext: "mp4" },
-            "4k-60-master": { settings: { ...base, width: 3840, height: 2160, frameRate: 60, format: "mov", codec: "h265", bitrate: 100000, quality: 95 }, ext: "mov" },
-            "4k-master": { settings: { ...base, width: 3840, height: 2160, frameRate: 30, format: "mov", codec: "h265", bitrate: 80000, quality: 95 }, ext: "mov" },
-            "4k-prores": { settings: { ...base, width: 3840, height: 2160, frameRate: 30, format: "mov", codec: "prores", bitrate: 880000, quality: 100 }, ext: "mov" },
             "4k": { settings: { ...base, width: 3840, height: 2160, frameRate: 30, format: "mp4", codec: "h264", bitrate: 50000, quality: 90 }, ext: "mp4" },
             "1080p-60": { settings: { ...base, width: 1920, height: 1080, frameRate: 60, format: "mp4", codec: "h264", bitrate: 25000, quality: 95 }, ext: "mp4" },
             "1080p-high": { settings: { ...base, width: 1920, height: 1080, frameRate: 30, format: "mp4", codec: "h264", bitrate: 20000, quality: 95 }, ext: "mp4" },
-            prores: { settings: { ...base, format: "mov", codec: "prores", bitrate: 220000, quality: 100 }, ext: "mov" },
           };
 
           const preset = presets[type] ?? presets.mp4;
           const writable = await showSavePicker(exportFilename(project.name, preset.ext), preset.ext);
-
-          beginExport();
 
           await runExport(preset.settings, preset.ext, writable);
         }
@@ -216,11 +189,10 @@ export const Toolbar: React.FC = () => {
       setIsExportDialogOpen(false);
 
       try {
-        if (isPiEmbedded) assertPiVisualExportAvailable(project);
+        assertPiVisualExportAvailable(project);
         const ext = extForFormat(settings.format);
-        const writable = await showSavePicker(exportFilename(project.name, ext), ext);
-
         beginExport();
+        const writable = await showSavePicker(exportFilename(project.name, ext), ext);
 
         const needsUpscaling =
           settings.width > project.settings.width ||
@@ -302,37 +274,28 @@ export const Toolbar: React.FC = () => {
   ];
 
   return (
-    <header className="pi-editor-header h-[60px] flex items-center gap-[18px] px-[18px] bg-bg-1 border-b border-border shrink-0 z-30 relative">
-      {/* ─── Center: project name ─────────────────────────────── */}
-      <div className="pi-editor-project flex flex-1 min-w-0 items-center justify-center gap-1.5">
-        <ToolcraftTextInputControl
-          label="Project name"
-          isLabelHidden
-          value={projectNameDraft}
-          onChange={setProjectNameDraft}
-          onBlur={commitProjectName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              (e.currentTarget as HTMLElement).blur();
-            } else if (e.key === "Escape") {
-              setProjectNameDraft(project.name);
-              (e.currentTarget as HTMLElement).blur();
-            }
-          }}
-          width={Math.min(Math.max(projectNameDraft.length, 6) * 8 + 40, 220)}
-          className="max-w-[220px] bg-transparent border-0 text-center font-medium text-[14px] tracking-tight text-fg-2 px-2 py-0.5 rounded-md min-w-[60px] focus:bg-bg-2 focus:outline-none"
-        />
-        <ProjectSwitcher />
-      </div>
-
-      {/* ─── Right: export only ───────────────────────────────── */}
-      <div className="pi-editor-export flex items-center justify-end shrink-0">
-        {/* Export */}
+    <header className="dsh-tools relative z-30" aria-busy={locked}>
+      <DraftMenu disabled={locked} reload={draft.reload} />
+      <span role="status" className="dsh-draft-status">
+        {status}
+        {revision > 0 && <span> · v{revision}</span>}
+      </span>
+      <button type="button" className="dsh-action" aria-label="Import media" title="Import media" disabled={locked} onClick={draft.pickFiles}>
+        <Upload size={15} aria-hidden />
+        <span>Import media</span>
+      </button>
+      <button type="button" className="dsh-action" aria-label="Save draft" title="Save draft" disabled={locked || (!dirty && revision > 0)} onClick={draft.save}>
+        <Save size={15} aria-hidden />
+        <span>Save draft</span>
+      </button>
+      <div className="pi-editor-export flex items-center shrink-0">
         {exportState.isExporting ? (
           <button
             type="button"
+            aria-label="Cancel export"
+            title="Cancel export"
             onClick={handleCancelExport}
-            className="flex items-center gap-1.5 rounded-[8px] bg-bg-3 px-[18px] py-[9px] text-[13px] font-semibold text-fg-2"
+            className="flex items-center gap-1.5 rounded-[8px] bg-bg-3 px-3 py-2 text-[13px] font-semibold text-fg-2"
           >
             <Icon name="square.and.arrow.up" size={13} ariaHidden />
             {`${Math.round(exportState.progress)}%`}
@@ -342,7 +305,8 @@ export const Toolbar: React.FC = () => {
           <button
             type="button"
             onClick={resetError}
-            className="flex max-w-[180px] items-center gap-1.5 truncate rounded-[8px] bg-destructive px-[18px] py-[9px] text-[13px] font-semibold text-destructive-foreground"
+            title={exportState.error}
+            className="flex max-w-[min(26vw,180px)] items-center gap-1.5 truncate rounded-[8px] bg-destructive px-3 py-2 text-[13px] font-semibold text-destructive-foreground"
           >
             <span className="truncate">{exportState.error}</span>
             <Icon name="xmark" size={11} ariaHidden />
@@ -351,7 +315,7 @@ export const Toolbar: React.FC = () => {
           <button
             type="button"
             disabled
-            className="flex items-center gap-1.5 rounded-[8px] bg-bg-3 px-[18px] py-[9px] text-[13px] font-semibold text-fg-2"
+            className="flex items-center gap-1.5 rounded-[8px] bg-bg-3 px-3 py-2 text-[13px] font-semibold text-fg-2"
           >
             <Icon name="checkmark" size={13} ariaHidden />
             Saved!
@@ -360,17 +324,19 @@ export const Toolbar: React.FC = () => {
           <div className="flex items-stretch">
             <button
               type="button"
+              disabled={busy}
               onClick={() => handleExport("mp4")}
-              className="rounded-l-[8px] rounded-r-none bg-accent px-[18px] py-[9px] text-[13px] font-semibold text-white"
+              className="rounded-l-[8px] rounded-r-none bg-accent px-3 py-2 text-[13px] font-semibold text-white"
             >
               Export
             </button>
             <DropdownMenu
-              isMenuOpen={isExportOpen}
+              isMenuOpen={!busy && isExportOpen}
               onOpenChange={setIsExportOpen}
               hasChevron={false}
               button={{
                 label: "Export options",
+                isDisabled: busy,
                 variant: "primary",
                 size: "sm",
                 isIconOnly: true,
@@ -393,7 +359,7 @@ export const Toolbar: React.FC = () => {
                   background: "var(--accent)",
                   width: "auto",
                   height: "auto",
-                  padding: "9px 8px",
+                  padding: "7px",
                   borderRadius: "0 8px 8px 0",
                 },
               }}
@@ -449,12 +415,6 @@ export const Toolbar: React.FC = () => {
                   endContent={<MoreHorizontal size={14} className="text-fg-muted" aria-hidden />}
                   onClick={() => setIsExportDialogOpen(true)}
                 />
-                <DropdownMenuItem
-                  icon={<Video size={18} aria-hidden />}
-                  label="Compress video..."
-                  description="Shrink any video to a target size"
-                  onClick={() => setIsCompressOpen(true)}
-                />
               </div>
               <Text type="supporting" color="secondary" display="block" className="border-t border-border bg-bg-2 px-3 py-2.5 text-center text-xs">
                 {project.settings.width}×{project.settings.height} •{" "}
@@ -466,12 +426,8 @@ export const Toolbar: React.FC = () => {
       </div>
 
       {/* ─── Auxiliary popups & dialogs ───────────────────────── */}
-      <CompressDialog
-        isOpen={isCompressOpen}
-        onClose={() => setIsCompressOpen(false)}
-      />
       <ExportDialog
-        isOpen={isExportDialogOpen}
+        isOpen={!busy && isExportDialogOpen}
         onClose={() => setIsExportDialogOpen(false)}
         onExport={handleCustomExport}
         duration={project.timeline?.duration ?? 0}
@@ -510,5 +466,3 @@ export const Toolbar: React.FC = () => {
     </header>
   );
 };
-
-export default Toolbar;

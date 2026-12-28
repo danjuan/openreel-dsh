@@ -474,24 +474,6 @@ export function createMotionEffect(
   return preset.create(id);
 }
 
-export function createMotionShaderEffect(
-  shaderId: string,
-  id?: string,
-): MotionShaderEffect {
-  const def = getMotionShaderDef(shaderId);
-  if (!def) {
-    throw new Error(`Unsupported motion shader effect: ${shaderId}`);
-  }
-  return {
-    id: id ?? createEffectId(),
-    type: "shader",
-    name: def.name,
-    enabled: true,
-    shaderId: def.id,
-    params: Object.fromEntries(def.params.map((param) => [param.name, param.default])),
-  };
-}
-
 export function addMotionLayerEffect<T extends MotionLayer>(
   layer: T,
   effect: MotionEffect,
@@ -512,16 +494,6 @@ export function updateMotionLayerEffect<T extends MotionLayer>(
     effects: (layer.effects ?? []).map((effect) =>
       effect.id === effectId ? updater(effect) : effect,
     ),
-  } as T;
-}
-
-export function removeMotionLayerEffect<T extends MotionLayer>(
-  layer: T,
-  effectId: string,
-): T {
-  return {
-    ...layer,
-    effects: (layer.effects ?? []).filter((effect) => effect.id !== effectId),
   } as T;
 }
 
@@ -782,10 +754,6 @@ export function getMotionBackdropBlurRadius(
     }
   }
   return radius;
-}
-
-export function layerHasMotionBackdropBlur(layer: MotionLayer): boolean {
-  return getMotionBackdropBlurRadius(layer.effects) > 0;
 }
 
 export function applyMotionPixelEffectsToBuffer(
@@ -1214,40 +1182,6 @@ export function buildMotionCssDropShadow(
       return [];
     });
   return shadows.length > 0 ? shadows.join(", ") : undefined;
-}
-
-export function getPrimaryMotionShadow(
-  effects: readonly MotionEffect[] | undefined,
-):
-  | {
-      readonly color: string;
-      readonly blur: number;
-      readonly offsetX: number;
-      readonly offsetY: number;
-    }
-  | undefined {
-  const shadow = [...(effects ?? [])].reverse().find(
-    (effect) =>
-      effect.enabled && (effect.type === "drop-shadow" || effect.type === "glow"),
-  );
-  if (!shadow) return undefined;
-  if (shadow.type === "drop-shadow") {
-    return {
-      color: toRgba(shadow.color, shadow.opacity),
-      blur: shadow.blur,
-      offsetX: shadow.offsetX,
-      offsetY: shadow.offsetY,
-    };
-  }
-  if (shadow.type !== "glow") {
-    return undefined;
-  }
-  return {
-    color: toRgba(shadow.color, shadow.intensity),
-    blur: shadow.radius,
-    offsetX: 0,
-    offsetY: 0,
-  };
 }
 
 function getFilterParts(

@@ -7,15 +7,13 @@ import { useTimelineStore } from "../stores/timeline-store";
 import { toast } from "../stores/notification-store";
 import { registerPiDraftActions } from "../pi/environment";
 import { setPiEditorLocale, usesChinesePiEditorCopy as zh } from "../pi/editor-copy-runtime";
-import { serializeDraft } from "../pi/pi-draft";
-import { syncPiTimeline } from "../pi/pi-timeline";
+import { serializeDraft } from "./draft";
 import { importFiles, picker } from "./media";
 import { openStorage, type Session } from "./storage";
 import { confirmRemoval, type Call } from "./review";
 
 const store = useProjectStore.getState;
 const snapshot = () => store().getFullProject();
-const digest = (project: Project) => JSON.stringify(serializeDraft(project));
 
 export async function createSession(scope: Session) {
   setPiEditorLocale(scope.locale);
@@ -29,7 +27,7 @@ export async function createSession(scope: Session) {
   const listeners = new Set<() => void>();
 
   function changed() {
-    const dirty = digest(snapshot()) !== baseline;
+    const dirty = serializeDraft(snapshot()) !== baseline;
     if (dirty === state.dirty && state.busy === busy && state.revision === revision) return;
     state = { dirty, busy, revision };
     listeners.forEach(fn => fn());
@@ -39,8 +37,18 @@ export async function createSession(scope: Session) {
     useTimelineStore.getState().pause();
     if (project) store().loadProject(project);
     else store().createNewProject(zh() ? "新建剪辑" : "New edit");
-    syncPiTimeline(store().project.timeline.duration, true);
-    baseline = digest(snapshot());
+    useTimelineStore.setState({
+      playheadPosition: 0,
+      playbackState: "stopped",
+      playbackLockedReason: null,
+      isScrubbing: false,
+      scrubPosition: null,
+      loopEnabled: false,
+      loopStart: 0,
+      loopEnd: 0,
+      scrollX: 0,
+    });
+    baseline = serializeDraft(snapshot());
     changed();
   }
 
@@ -84,8 +92,8 @@ export async function createSession(scope: Session) {
   async function save() {
     await exclusive(async () => {
       const project = snapshot();
-      const before = digest(project);
-      revision = await storage.commit(project, revision, () => !disposed && before === digest(snapshot()));
+      const before = serializeDraft(project);
+      revision = await storage.commit(project, revision, () => !disposed && before === serializeDraft(snapshot()));
       baseline = before;
     }).catch(report);
   }
@@ -102,7 +110,7 @@ export async function createSession(scope: Session) {
   const pickFiles = async () => picker(false, async files => { await dropFiles(files); });
 
   const unregister = registerPiDraftActions({
-    save, reload, dropFiles, pickFiles,
+    save, dropFiles,
     async replaceMedia(id) {
       picker(true, async ([file]) => {
         if (!file || disposed) return;
@@ -112,21 +120,10 @@ export async function createSession(scope: Session) {
         }).catch(report);
       });
     },
-    importFile: (file, performImport) => performImport(file),
-    captureTarget() {
-      const original = digest(snapshot());
-      return async apply => {
-        if (disposed || busy || original !== digest(snapshot())) return false;
-        apply();
-        return true;
-      };
-    },
-    captureAnalysisTarget: () => null,
     separateAudio: async id => {
       const result = await store().separateAudio(id);
       if (!result.success) report(result.error?.message);
     },
-    cancelAudioSeparation: async () => {},
   });
 
   function beforeUnload(event: BeforeUnloadEvent) {
@@ -144,9 +141,9 @@ export async function createSession(scope: Session) {
     async execute(command: unknown, call: Call) {
       return exclusive(async () => {
         const previous = snapshot();
-        const original = digest(previous);
+        const original = serializeDraft(previous);
         const current = () => !disposed && !call.signal.aborted && Date.now() < call.deadline &&
-          original === digest(snapshot());
+          original === serializeDraft(snapshot());
         if (!current()) throw new Error("The edit has expired.");
         if (original !== baseline) throw new Error("Save your manual changes in the editor before using AI edits.");
         const plan = planEdit(previous, revision, command);
@@ -157,11 +154,11 @@ export async function createSession(scope: Session) {
         }
         if (!current() || !(await call.isActive()) || !current()) throw new Error("The edit is no longer current.");
         revision = await storage.commit(plan.project, revision, current);
-        if (!disposed && original === digest(snapshot())) {
+        if (!disposed && original === serializeDraft(snapshot())) {
           install(plan.project);
         } else if (!disposed) {
           // Don't overwrite newer input if it arrived during IndexedDB commit.
-          baseline = digest(plan.project);
+          baseline = serializeDraft(plan.project);
           toast.warning(zh() ? "已保留手动修改，请检查最新草稿" : "Check the latest draft before saving.");
         }
         return plan.result;

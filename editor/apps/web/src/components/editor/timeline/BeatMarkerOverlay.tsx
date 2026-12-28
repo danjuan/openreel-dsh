@@ -76,5 +76,3 @@ export const BeatMarkerOverlay: React.FC<BeatMarkerOverlayProps> = ({
     </div>
   );
 };
-
-export default BeatMarkerOverlay;

@@ -32,7 +32,7 @@ import {
   getMotionShaderTextDefs,
 } from "@openreel/core";
 import {
-  FONT_CATEGORIES,
+  getFontOptions,
   FONT_FILE_ACCEPT,
   registerCustomFont,
   useCustomFonts,
@@ -124,29 +124,6 @@ const FontSelector: React.FC<{
   onChange: (font: string) => void;
 }> = ({ value, onChange }) => {
   const customFonts = useCustomFonts();
-  const options = [
-    ...Object.entries(FONT_CATEGORIES).map(([category, fonts]) => ({
-      type: "section" as const,
-      title: category,
-      options: fonts.map((font) => ({
-        label: font,
-        value: font,
-      })),
-    })),
-    ...(customFonts.length > 0
-      ? [
-          {
-            type: "section" as const,
-            title: "Custom Uploads",
-            options: customFonts.map((font) => ({
-              label: font,
-              value: font,
-            })),
-          },
-        ]
-      : []),
-  ];
-
   return (
     <div className="flex items-center justify-between">
       <Text type="supporting" color="secondary">
@@ -158,7 +135,7 @@ const FontSelector: React.FC<{
         size="sm"
         width={160}
         value={value}
-        options={options as any}
+        options={getFontOptions(value, customFonts)}
         onChange={onChange}
         hasSearch
         searchPlaceholder="Search fonts"
@@ -691,5 +668,3 @@ const TextShaderControls: React.FC<{
     </Card>
   );
 };
-
-export default TextSection;

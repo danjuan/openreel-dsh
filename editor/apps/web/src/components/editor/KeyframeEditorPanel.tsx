@@ -517,5 +517,3 @@ export const KeyframeEditorPanel: React.FC<KeyframeEditorPanelProps> = ({
     </div>
   );
 };
-
-export default KeyframeEditorPanel;

@@ -112,5 +112,3 @@ export function Icon({
 export function hasIcon(name: string): boolean {
   return name in ICONS;
 }
-
-export const iconNames: readonly string[] = Object.keys(ICONS);

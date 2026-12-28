@@ -146,5 +146,3 @@ export const KeyframeTrack: React.FC<KeyframeTrackProps> = ({
     </div>
   );
 };
-
-export default KeyframeTrack;

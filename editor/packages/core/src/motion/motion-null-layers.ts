@@ -49,12 +49,6 @@ export function normalizeMotionNullLayer(layer: MotionNullLayer): MotionNullLaye
   };
 }
 
-export function isMotionControllerLayer(
-  layer: { readonly type: string },
-): layer is MotionNullLayer {
-  return layer.type === "null";
-}
-
 function normalizeColor(color: string | undefined, fallback: string): string {
   const normalized = color?.trim();
   if (!normalized) return fallback;

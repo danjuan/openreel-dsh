@@ -4,15 +4,26 @@
   gap: 8px;
 }
 .dsh-tools {
-  min-height: 40px;
-  padding: 5px 12px;
+  flex: none;
+  height: 48px;
+  padding-inline: 10px;
   background: var(--bg-1);
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
-.dsh-tools strong { letter-spacing: -.03em; font-size: 14px; }
-.dsh-tools span { margin-right: auto; color: var(--fg-3); }
-.dsh-tools button, .dsh-review button {
+.dsh-tools .dsh-draft-name {
+  flex-shrink: 1;
+  min-width: 32px;
+  max-width: min(220px, 35%);
+  padding-inline: 6px;
+}
+.dsh-draft-status {
+  white-space: nowrap;
+  margin-right: auto;
+  color: var(--fg-3);
+  flex: none;
+}
+.dsh-tools .dsh-action, .dsh-review button {
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -20,9 +31,25 @@
   padding: 4px 10px;
   cursor: pointer;
 }
-.dsh-tools button:last-child { color: white; background: #087859; border-color: transparent; }
-.dsh-tools button:disabled { cursor: default; opacity: .5; }
-.dsh-tools button:hover:enabled, .dsh-review button:hover { filter: brightness(.92); }
+.dsh-tools .dsh-action {
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  height: 34px;
+}
+.dsh-tools .dsh-action:disabled { cursor: default; opacity: .5; }
+.dsh-tools .dsh-action:hover:enabled, .dsh-review button:hover { filter: brightness(.92); }
+@container pi-editor (width < 520px) {
+  .dsh-tools { gap: 4px; padding-inline: 6px; }
+  .dsh-tools .dsh-action { width: 32px; padding: 0; }
+  .dsh-tools .dsh-action > span { display: none; }
+}
+@container pi-editor (width < 420px) {
+  .dsh-draft-status > span { display: none; }
+}
 .dsh-review {
   background: var(--bg-1);
   color: var(--fg);
@@ -41,4 +68,3 @@
 .dsh-review p, .dsh-review small { color: var(--fg-2); margin-block: 6px; }
 .dsh-review footer { justify-content: flex-end; margin-top: 18px; }
 .dsh-review button:last-child { background: #be3434; color: white; }
-@media (max-width: 350px) { .dsh-tools strong {display:none} }

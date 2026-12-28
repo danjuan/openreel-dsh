@@ -306,5 +306,3 @@ export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
     </div>
   );
 };
-
-export default MotionPathSection;

@@ -23,7 +23,7 @@ import {
 } from "../../bridges/audio-bridge-effects";
 import { toast } from "../../stores/notification-store";
 import {
-  FONT_CATEGORIES,
+  getFontOptions,
   FONT_FILE_ACCEPT,
   registerCustomFont,
   useCustomFonts,
@@ -52,7 +52,7 @@ import { SpeedTab } from "./inspector/tabs/SpeedTab";
 import { AnimateTab } from "./inspector/tabs/AnimateTab";
 import { StyleTab } from "./inspector/tabs/StyleTab";
 import { EffectsTab } from "./inspector/tabs/EffectsTab";
-import { AiTab } from "./inspector/tabs/AiTab";
+import { CaptionsTab } from "./inspector/tabs/CaptionsTab";
 import { TransitionInspector } from "./inspector/TransitionInspector";
 import { MultiClipInspector } from "./inspector/MultiClipInspector";
 
@@ -156,7 +156,6 @@ export const InspectorPanel: React.FC = () => {
   const [recipeControlValues, setRecipeControlValues] = useState<
     Record<string, Record<string, EditingTemplatePrimitive>>
   >({});
-  const srtInputRef = useRef<HTMLInputElement>(null);
   const customFonts = useCustomFonts();
 
   useEffect(() => {
@@ -805,7 +804,7 @@ export const InspectorPanel: React.FC = () => {
     showVideoControls ? ["masking", "Masking"] : null,
     clipType === "video" ? ["speed", "Speed"] : null,
     showColorGrading ? ["color-grading", "Color"] : null,
-    showAudioEffects ? ["auto-captions", "Captions"] : null,
+    tabIds.includes("captions") ? ["auto-captions", "Captions"] : null,
   ];
 
   return (
@@ -875,7 +874,11 @@ export const InspectorPanel: React.FC = () => {
               )}
 
               {tabIds.includes("color") && (
-                <ColorTab clipId={clipId} showColorGrading={showColorGrading} />
+                <ColorTab
+                  clipId={clipId}
+                  onAutoColor={handleAutoColor}
+                  applying={isApplyingSelectedClipEffect}
+                />
               )}
 
               {tabIds.includes("effects") && (
@@ -910,8 +913,11 @@ export const InspectorPanel: React.FC = () => {
               {tabIds.includes("audio") && (
                 <AudioTab
                   clipId={clipId}
-                  clipType={clipType}
                   showAudioEffects={showAudioEffects}
+                  onEnhanceAudio={handleEnhanceAudio}
+                  enhancing={isEnhancingAudio}
+                  enhanced={audioEnhanced}
+                  applying={isApplyingSelectedClipEffect}
                   noiseReductionSectionTitle={noiseReductionSectionTitle}
                   selectedNoiseReductionEffect={selectedNoiseReductionEffect}
                 />
@@ -932,19 +938,9 @@ export const InspectorPanel: React.FC = () => {
                 />
               )}
 
-              {tabIds.includes("ai") && (
-                <AiTab
-                  clipId={clipId}
-                  clipType={clipType}
-                  showAudioEffects={showAudioEffects}
-                  showVideoEffects={showVideoEffects}
-                  handleSRTImport={handleSRTImport}
-                  srtInputRef={srtInputRef}
-                  handleEnhanceAudio={handleEnhanceAudio}
-                  handleAutoColor={handleAutoColor}
-                  isEnhancingAudio={isEnhancingAudio}
-                  audioEnhanced={audioEnhanced}
-                  isApplyingSelectedClipEffect={isApplyingSelectedClipEffect}
+              {tabIds.includes("captions") && (
+                <CaptionsTab
+                  onImport={handleSRTImport}
                   captionWordsPerLine={captionWordsPerLine}
                   onCaptionWordsPerLineChange={setCaptionWordsPerLine}
                 />
@@ -1133,8 +1129,7 @@ export const InspectorPanel: React.FC = () => {
                   !selectedSubtitle.words?.length && (
                     <Card variant="muted" padding={2} className="bg-amber-400/10">
                       <Text type="supporting" display="block" className="text-[9px] text-amber-400">
-                      No word-level timing data. Re-generate captions to
-                      enable animation.
+                        This animation requires word-level timing data.
                       </Text>
                     </Card>
                   )}
@@ -1221,18 +1216,7 @@ export const InspectorPanel: React.FC = () => {
                         } as typeof selectedSubtitle.style,
                       })
                     }
-                    options={[
-                      ...Object.entries(FONT_CATEGORIES).flatMap(([category, fonts]) =>
-                        fonts.map((font) => ({
-                          value: font,
-                          label: `${font} (${category})`,
-                        })),
-                      ),
-                      ...customFonts.map((font) => ({
-                        value: font,
-                        label: `${font} (Custom)`,
-                      })),
-                    ]}
+                    options={getFontOptions(selectedSubtitle.style?.fontFamily, customFonts)}
                     size="sm"
                     width={160}
                   />
@@ -1380,5 +1364,3 @@ export const InspectorPanel: React.FC = () => {
     </div>
   );
 };
-
-export default InspectorPanel;

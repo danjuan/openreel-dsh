@@ -218,8 +218,3 @@ export function getFrameInterpolationEngine(): FrameInterpolationEngine {
   }
   return interpolationEngineInstance;
 }
-
-export function disposeFrameInterpolationEngine(): void {
-  interpolationEngineInstance?.dispose();
-  interpolationEngineInstance = null;
-}

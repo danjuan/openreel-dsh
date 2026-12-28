@@ -36,10 +36,6 @@ export interface FilterResult {
   gpuAccelerated: boolean;
 }
 
-export interface OrderedEffect extends Effect {
-  orderIndex: number;
-}
-
 export interface VideoEffectsConfig {
   width: number;
   height: number;
@@ -1907,34 +1903,6 @@ export class VideoEffectsEngine {
   }
 }
 let videoEffectsEngineInstance: VideoEffectsEngine | null = null;
-let initializationPromise: Promise<VideoEffectsEngine> | null = null;
-
-export async function getVideoEffectsEngineAsync(
-  width: number = 1920,
-  height: number = 1080,
-): Promise<VideoEffectsEngine> {
-  if (videoEffectsEngineInstance) {
-    if (
-      videoEffectsEngineInstance["width"] !== width ||
-      videoEffectsEngineInstance["height"] !== height
-    ) {
-      videoEffectsEngineInstance.resize(width, height);
-    }
-    return videoEffectsEngineInstance;
-  }
-
-  if (initializationPromise) {
-    return initializationPromise;
-  }
-
-  initializationPromise = (async () => {
-    videoEffectsEngineInstance = new VideoEffectsEngine({ width, height });
-    await videoEffectsEngineInstance.initialize();
-    return videoEffectsEngineInstance;
-  })();
-
-  return initializationPromise;
-}
 
 export function getVideoEffectsEngine(
   width: number = 1920,
@@ -1955,11 +1923,4 @@ export function getVideoEffectsEngine(
     videoEffectsEngineInstance.resize(width, height);
   }
   return videoEffectsEngineInstance;
-}
-
-export function disposeVideoEffectsEngine(): void {
-  if (videoEffectsEngineInstance) {
-    videoEffectsEngineInstance.dispose();
-    videoEffectsEngineInstance = null;
-  }
 }

@@ -532,22 +532,6 @@ export class VolumeAutomation {
     this.initialized = false;
   }
 }
-let volumeAutomationInstance: VolumeAutomation | null = null;
-
-export function getVolumeAutomation(): VolumeAutomation {
-  if (!volumeAutomationInstance) {
-    volumeAutomationInstance = new VolumeAutomation();
-  }
-  return volumeAutomationInstance;
-}
-
-export async function initializeVolumeAutomation(
-  context?: AudioContext | OfflineAudioContext,
-): Promise<VolumeAutomation> {
-  const engine = getVolumeAutomation();
-  await engine.initialize(context);
-  return engine;
-}
 
 export class AudioDucker {
   private audioContext: AudioContext | OfflineAudioContext | null = null;
@@ -806,20 +790,4 @@ export class AudioDucker {
     this.audioContext = null;
     this.initialized = false;
   }
-}
-let audioDuckerInstance: AudioDucker | null = null;
-
-export function getAudioDucker(): AudioDucker {
-  if (!audioDuckerInstance) {
-    audioDuckerInstance = new AudioDucker();
-  }
-  return audioDuckerInstance;
-}
-
-export async function initializeAudioDucker(
-  context?: AudioContext | OfflineAudioContext,
-): Promise<AudioDucker> {
-  const ducker = getAudioDucker();
-  await ducker.initialize(context);
-  return ducker;
 }

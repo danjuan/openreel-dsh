@@ -794,5 +794,3 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
     </div>
   );
 };
-
-export default SpeedRampSection;

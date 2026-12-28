@@ -13,8 +13,7 @@ export type AssetsTab =
   | "graphics"
   | "effects"
   | "transitions"
-  | "recipes"
-  | "templates";
+  | "recipes";
 
 type Tab = { value: AssetsTab; label: string };
 
@@ -24,7 +23,7 @@ interface PiAssetsNavigationProps {
   onSelect: (tab: AssetsTab) => void;
 }
 
-const wideOverflow: readonly AssetsTab[] = ["recipes", "templates"];
+const wideOverflow: readonly AssetsTab[] = ["recipes"];
 const narrowOverflow: readonly AssetsTab[] = ["graphics", "transitions", ...wideOverflow];
 
 export function PiAssetsNavigation({ tabs, activeTab, onSelect }: PiAssetsNavigationProps) {

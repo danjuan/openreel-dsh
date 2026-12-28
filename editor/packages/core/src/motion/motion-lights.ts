@@ -383,42 +383,6 @@ export function getMotionLightPropertyValue(
   }
 }
 
-export function setMotionLightPropertyValue(
-  light: MotionLight,
-  property: MotionLightProperty,
-  value: number,
-): MotionLight {
-  switch (property) {
-    case "light.intensity":
-      return { ...light, intensity: clamp(value, 0, 10) };
-    case "light.position.x":
-      return { ...light, position: { ...light.position, x: finite(value, 0) } };
-    case "light.position.y":
-      return { ...light, position: { ...light.position, y: finite(value, 0) } };
-    case "light.position.z":
-      return { ...light, position: { ...light.position, z: finite(value, 0) } };
-    case "light.radius":
-      return { ...light, radius: clamp(value, 1, 20000) };
-    case "light.falloff":
-      return { ...light, falloff: clamp(value, 0.1, 8) };
-    case "light.angle":
-      return { ...light, angle: finite(value, light.angle) };
-    case "light.shadowOpacity":
-      return { ...light, shadowOpacity: clamp(value, 0, 1) };
-    case "light.shadowSoftness":
-      return { ...light, shadowSoftness: clamp(value, 0, 400) };
-  }
-}
-
-export function getMotionLightPropertyKeyframes(
-  light: MotionLight,
-  property: MotionLightProperty,
-): Keyframe[] {
-  return sanitizeLightKeyframes(light.keyframes ?? []).filter(
-    (keyframe) => keyframe.property === property,
-  );
-}
-
 export function findMotionLightKeyframeAtTime(
   light: MotionLight,
   property: MotionLightProperty,
@@ -472,18 +436,6 @@ export function upsertMotionLightKeyframe(
   return {
     ...light,
     keyframes: nextKeyframes.sort((a, b) => a.time - b.time),
-  };
-}
-
-export function removeMotionLightKeyframe(
-  light: MotionLight,
-  keyframeId: string,
-): MotionLight {
-  return {
-    ...light,
-    keyframes: sanitizeLightKeyframes(light.keyframes ?? []).filter(
-      (keyframe) => keyframe.id !== keyframeId,
-    ),
   };
 }
 

@@ -132,6 +132,14 @@ describe("TextSection shader controls", () => {
           ?.getTextClip(CLIP_ID)?.style.shader?.params.scale,
       ).toBe(20);
     });
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Text Material" }));
+    fireEvent.click(await screen.findByRole("option", { name: "None" }));
+    await waitFor(() => {
+      const clip = useProjectStore.getState().getFullProject().textClips?.find(clip => clip.id === CLIP_ID);
+      expect(clip).toBeDefined();
+      expect(clip?.style.shader).toBeUndefined();
+    });
   });
 
   it("offers Paper materials and stores their default fill parameters", async () => {

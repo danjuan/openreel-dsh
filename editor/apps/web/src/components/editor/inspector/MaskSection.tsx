@@ -821,5 +821,3 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
     </div>
   );
 };
-
-export default MaskSection;

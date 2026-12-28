@@ -541,5 +541,3 @@ export const AudioEffectsSection: React.FC<AudioEffectsSectionProps> = ({
     </div>
   );
 };
-
-export default AudioEffectsSection;

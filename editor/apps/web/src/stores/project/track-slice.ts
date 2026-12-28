@@ -38,7 +38,14 @@ export function createTrackSlice(set: Set, get: Get): TrackSlice {
       const { project, actionExecutor } = get();
       const projectCopy = structuredClone(project);
       const trackId = options?.trackId ?? `track-${uuidv4()}`;
-      const params = { trackType, position, ...options, trackId };
+      // Tracks are composited from bottom to top. New captions must sit above
+      // opaque footage. Never reorder an existing track or override a chosen index.
+      const params = {
+        trackType,
+        position: position ?? (options?.role === "captions" ? 0 : undefined),
+        ...options,
+        trackId,
+      };
       if (isPiEmbedded && params.name === undefined) {
         const count = project.timeline.tracks.filter((track) =>
           params.mode === "standard" ? track.mode === "standard" : track.type === trackType,

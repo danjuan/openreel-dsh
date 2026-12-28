@@ -387,5 +387,3 @@ function formatStickerTime(seconds: number): string {
   const frames = Math.floor((safeSeconds % 1) * 30);
   return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}:${String(frames).padStart(2, "0")}`;
 }
-
-export default StickerPickerPanel;

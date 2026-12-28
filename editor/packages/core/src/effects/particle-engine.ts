@@ -15,25 +15,6 @@ function randomRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
 
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!result) return { r: 255, g: 255, b: 255 };
-  return {
-    r: parseInt(result[1], 16),
-    g: parseInt(result[2], 16),
-    b: parseInt(result[3], 16),
-  };
-}
-
-function lerpColor(color1: string, color2: string, t: number): string {
-  const c1 = hexToRgb(color1);
-  const c2 = hexToRgb(color2);
-  const r = Math.round(c1.r + (c2.r - c1.r) * t);
-  const g = Math.round(c1.g + (c2.g - c1.g) * t);
-  const b = Math.round(c1.b + (c2.b - c1.b) * t);
-  return `rgb(${r},${g},${b})`;
-}
-
 function getEmissionPosition(config: ParticleConfig, center: Vector3): Vector3 {
   switch (config.emissionShape) {
     case "circle": {
@@ -380,11 +361,4 @@ export function getParticleEngine(): ParticleEngine {
   return engineInstance;
 }
 
-export function disposeParticleEngine(): void {
-  if (engineInstance) {
-    engineInstance.dispose();
-    engineInstance = null;
-  }
-}
-
-export { DEFAULT_PARTICLE_CONFIG, lerpColor };
+export { DEFAULT_PARTICLE_CONFIG };

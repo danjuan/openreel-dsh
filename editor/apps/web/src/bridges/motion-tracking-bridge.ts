@@ -267,9 +267,3 @@ export function getMotionTrackingBridge(): MotionTrackingBridge {
   }
   return motionTrackingBridgeInstance;
 }
-
-export function resetMotionTrackingBridge(): void {
-  if (motionTrackingBridgeInstance) {
-    motionTrackingBridgeInstance.reset();
-  }
-}

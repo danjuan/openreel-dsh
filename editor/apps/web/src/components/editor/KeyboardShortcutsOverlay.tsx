@@ -325,5 +325,3 @@ export const KeyboardShortcutsOverlay: React.FC<
     </Dialog>
   );
 };
-
-export default KeyboardShortcutsOverlay;

@@ -13,7 +13,6 @@ export {
   getCodecRecommendations,
   getResolutionRecommendations,
   saveBenchmarkResult,
-  clearBenchmarkCache,
   formatDeviceSummary,
 } from "./device-capabilities";
 

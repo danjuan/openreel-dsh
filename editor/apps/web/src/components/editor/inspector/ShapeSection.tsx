@@ -509,5 +509,3 @@ const ShapeShaderFillControls: React.FC<{
     </div>
   );
 };
-
-export default ShapeSection;

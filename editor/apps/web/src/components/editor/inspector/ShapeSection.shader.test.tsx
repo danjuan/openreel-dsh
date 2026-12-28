@@ -92,6 +92,7 @@ describe("ShapeSection shader fill controls", () => {
     fireEvent.click(picker);
     expect(await screen.findByText("Built-in")).toBeInTheDocument();
     expect(await screen.findByText("Paper")).toBeInTheDocument();
+    expect(screen.getByText("Mesh Gradient")).toBeInTheDocument();
 
     const scaleField = screen
       .getAllByText("Scale")
@@ -113,6 +114,10 @@ describe("ShapeSection shader fill controls", () => {
           .getGraphicsEngine()
           ?.getShapeClip(CLIP_ID)?.style.fill.shader?.params.scale,
       ).toBe(12);
+    });
+    const draft = useProjectStore.getState().getFullProject();
+    expect(draft.shapeClips?.find(clip => clip.id === CLIP_ID)?.style.fill.shader).toMatchObject({
+      shaderId: "liquid-metal", params: { scale: 12 },
     });
   });
 });

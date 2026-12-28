@@ -362,10 +362,3 @@ export function getBeatSyncBridge(): BeatSyncBridge {
   }
   return beatSyncBridgeInstance;
 }
-
-export function initializeBeatSyncBridge(): BeatSyncBridge {
-  if (!beatSyncBridgeInstance) {
-    beatSyncBridgeInstance = new BeatSyncBridge();
-  }
-  return beatSyncBridgeInstance;
-}

@@ -346,7 +346,3 @@ export function getAdjustmentLayerEngine(): AdjustmentLayerEngine {
   }
   return adjustmentLayerEngineInstance;
 }
-
-export function resetAdjustmentLayerEngine(): void {
-  adjustmentLayerEngineInstance = null;
-}

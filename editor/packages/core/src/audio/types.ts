@@ -1,13 +1,5 @@
 import type { AutomationPoint, Effect } from "../types/timeline";
 
-export interface AudioWaveformData {
-  readonly peaks: Float32Array;
-  readonly rms: Float32Array;
-  readonly sampleRate: number;
-  readonly samplesPerPixel: number;
-  readonly duration: number;
-}
-
 export interface LoudnessMetrics {
   readonly integrated: number; // LUFS
   readonly shortTerm: number; // LUFS
@@ -57,12 +49,6 @@ export interface AudioChannelState {
   readonly solo: boolean;
   readonly peakLevel: number;
   readonly rmsLevel: number;
-}
-
-export interface AudioEffectNodeConfig {
-  readonly type: string;
-  readonly params: Record<string, unknown>;
-  readonly enabled: boolean;
 }
 
 export interface RenderedAudio {

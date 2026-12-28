@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { ToolcraftText as Text } from "@openreel/ui";
 
-import { Toolbar } from "./Toolbar";
-import { EditorActionRail, type EditorTaskAction } from "./EditorActionRail";
+import { Toolbar, type DraftControls } from "./Toolbar";
+import { EditorActionRail } from "./EditorActionRail";
 import { AssetsPanel } from "./AssetsPanel";
 import { Preview } from "./Preview";
 import { InspectorPanel } from "./InspectorPanel";
@@ -10,11 +10,10 @@ import { Timeline } from "./Timeline";
 import { KeyframeEditorPanel } from "./KeyframeEditorPanel";
 import { KeyboardShortcutsOverlay } from "./KeyboardShortcutsOverlay";
 import { PanelErrorBoundary } from "../ErrorBoundary";
-import { SpotlightTour, MoGraphTour } from "./tour";
+import { SpotlightTour } from "./tour";
 import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
 import { useEngineStore } from "../../stores/engine-store";
-import { isPiEmbedded } from "../../pi/environment";
 import { isWidePiEditor, useObservedWidth } from "../../pi/responsive-layout";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import {
@@ -38,10 +37,7 @@ import {
   disposeTransitionBridge,
 } from "../../bridges/transition-bridge";
 
-// Timeline area (bottom band) is sized as a vh fraction so the
-// top workspace (media | stage | inspector) gets the rest. The grid
-// from the mockup is `1fr var(--tl-height)` rows — by default
-// timeline is 58vh which leaves the top row with ~38–42vh of stage.
+// Timeline height as a percentage of the available workspace.
 const DEFAULT_TIMELINE_VH = 42;
 const MIN_TIMELINE_VH = 22;
 const MAX_TIMELINE_VH = 70;
@@ -57,7 +53,6 @@ const MIN_INSPECTOR_W = 280;
 const MAX_INSPECTOR_W = 560;
 
 const MIN_STAGE_W = 380;
-const RESIZE_HANDLE = 10;
 
 type ResizeTarget = "timeline" | "media" | "inspector";
 type CompactPanel = "media" | "inspector";
@@ -175,32 +170,12 @@ const useEngineInitialization = () => {
   };
 };
 
-/**
- * Main Editor Interface — v2 cinematic layout.
- *
- * Grid (per mockup):
- *
- *   ┌─────────────── topbar ───────────────┐
- *   │                                      │
- *   │  media │   stage   │   inspector     │  ← top row (auto-fit)
- *   │   460  │   1fr     │      360        │
- *   ├──────────────────────────────────────┤
- *   │             timeline                 │  ← `tl-height` (vh)
- *   └──────────────────────────────────────┘
- *
- * Column widths and timeline height are user-resizable via the
- * dividers between panels. Values are persisted to CSS custom
- * properties on the root grid so panels can pick them up.
- */
-export const EditorInterface: React.FC<{ editingActive?: boolean; taskAction?: EditorTaskAction }> = ({
-  editingActive = true,
-  taskAction,
-}) => {
+export const EditorInterface: React.FC<{ draft: DraftControls }> = ({ draft }) => {
   const { initialized, initializing, initError, initStatus } =
     useEngineInitialization();
 
   const { showShortcutsOverlay, setShowShortcutsOverlay } =
-    useKeyboardShortcuts(editingActive);
+    useKeyboardShortcuts(!draft.busy);
 
   const {
     keyframeEditorOpen,
@@ -306,8 +281,8 @@ export const EditorInterface: React.FC<{ editingActive?: boolean; taskAction?: E
   const [inspectorWidth, setInspectorWidth] = useState(DEFAULT_INSPECTOR_W);
   const [timelineVh, setTimelineVh] = useState(DEFAULT_TIMELINE_VH);
 
-  const embeddedWidth = useObservedWidth(rootRef, isPiEmbedded && initialized && !initializing);
-  const compact = isPiEmbedded && !isWidePiEditor(embeddedWidth);
+  const embeddedWidth = useObservedWidth(rootRef, initialized && !initializing);
+  const compact = !isWidePiEditor(embeddedWidth);
   const [compactPanel, setCompactPanel] = useState<CompactPanel | null>(null);
 
   const toggleCompactPanel = (panel: CompactPanel) => {
@@ -361,7 +336,7 @@ export const EditorInterface: React.FC<{ editingActive?: boolean; taskAction?: E
         );
         return;
       }
-      const grid = isPiEmbedded ? gridRef.current?.getBoundingClientRect() : undefined;
+      const grid = gridRef.current?.getBoundingClientRect();
       const height = grid?.height ?? window.innerHeight;
       const bottom = grid?.bottom ?? window.innerHeight;
       const vh = ((bottom - e.clientY) / height) * 100;
@@ -385,17 +360,6 @@ export const EditorInterface: React.FC<{ editingActive?: boolean; taskAction?: E
     };
   }, []);
 
-  // Reflect resized panel sizes back into CSS variables so child styles
-  // (timeline header padding, etc.) can react.
-  useEffect(() => {
-    const r = rootRef.current;
-    if (!r) return;
-    const tlVh = timelineMaximized ? COMPACT_TIMELINE_VH : timelineVh;
-    r.style.setProperty("--media-w", `${mediaWidth}px`);
-    r.style.setProperty("--inspector-w", `${inspectorWidth}px`);
-    r.style.setProperty("--tl-height", `${tlVh}vh`);
-  }, [mediaWidth, inspectorWidth, timelineVh, timelineMaximized]);
-
   if (initializing || !initialized) {
     return (
       <div className="w-full h-full bg-bg flex items-center justify-center">
@@ -411,29 +375,17 @@ export const EditorInterface: React.FC<{ editingActive?: boolean; taskAction?: E
     );
   }
 
-  // ── Render ───────────────────────────────────────────────────────
-  // Grid template uses inline CSS for the resizable columns. The CSS
-  // variables `--media-w`, `--inspector-w`, `--tl-height` are kept in
-  // sync via the effect above so other components can use them too.
-  const effectiveTimelineVh = timelineMaximized
-    ? COMPACT_TIMELINE_VH
-    : timelineVh;
-  const gridStyle: React.CSSProperties = {
-    gridTemplateColumns: `${mediaWidth}px ${RESIZE_HANDLE}px 1fr ${RESIZE_HANDLE}px ${inspectorWidth}px`,
-    gridTemplateRows: `1fr ${RESIZE_HANDLE}px ${effectiveTimelineVh}vh`,
-    gridTemplateAreas:
-      "'media mh stage ih inspector' 'th th th th th' 'timeline timeline timeline timeline timeline'",
-  };
+  const effectiveTimelineVh = timelineMaximized ? COMPACT_TIMELINE_VH : timelineVh;
 
   return (
     <div
       ref={rootRef}
       className="w-full h-full min-w-0 bg-bg text-fg overflow-hidden font-sans select-none relative z-20 flex flex-col"
     >
-      <Toolbar />
+      <Toolbar draft={draft} />
 
       <div className="pi-editor-body flex-1 min-h-0 min-w-0 flex">
-        <EditorActionRail taskAction={taskAction} />
+        <EditorActionRail />
         <div className="pi-editor-main flex-1 min-w-0 min-h-0 flex flex-col">
           {compact && (
             <div className="pi-compact-panels">
@@ -448,16 +400,16 @@ export const EditorInterface: React.FC<{ editingActive?: boolean; taskAction?: E
         <div
           ref={gridRef}
           className="pi-editor-workspace flex-1 min-w-0 min-h-0 grid gap-0 bg-bg p-2.5"
-          data-pi-layout={isPiEmbedded ? compact ? "compact" : "wide" : undefined}
+          data-pi-layout={compact ? "compact" : "wide"}
           data-pi-active-panel={compact ? compactPanel ?? undefined : undefined}
-          style={isPiEmbedded ? {
+          style={{
             "--pi-media-size": `${mediaWidth}px`,
             "--pi-inspector-size": `${inspectorWidth}px`,
             "--pi-timeline-share": `${effectiveTimelineVh}%`,
-          } as React.CSSProperties : gridStyle}
+          } as React.CSSProperties}
         >
         <div
-          id={isPiEmbedded ? "pi-media-pane" : undefined}
+          id="pi-media-pane"
           data-pi-pane="media"
           className="bg-bg-1 min-w-0 min-h-0 overflow-hidden rounded-xl border border-border shadow-sm"
           style={{ gridArea: "media" }}
@@ -496,7 +448,7 @@ export const EditorInterface: React.FC<{ editingActive?: boolean; taskAction?: E
         </div>
 
         <div
-          id={isPiEmbedded ? "pi-inspector-pane" : undefined}
+          id="pi-inspector-pane"
           data-pi-pane="inspector"
           className="bg-bg-1 min-w-0 min-h-0 overflow-hidden rounded-xl border border-border shadow-sm"
           style={{ gridArea: "inspector" }}
@@ -555,9 +507,6 @@ export const EditorInterface: React.FC<{ editingActive?: boolean; taskAction?: E
       />
 
       <SpotlightTour />
-      <MoGraphTour />
     </div>
   );
 };
-
-export default EditorInterface;

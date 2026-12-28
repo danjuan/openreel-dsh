@@ -1796,5 +1796,3 @@ export const Timeline: React.FC = () => {
     </div>
   );
 };
-
-export default Timeline;

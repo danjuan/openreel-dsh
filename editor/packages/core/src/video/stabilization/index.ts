@@ -12,6 +12,5 @@ export {
 export {
   StabilizationEngine,
   getStabilizationEngine,
-  disposeStabilizationEngine,
   getStabilizedTransform,
 } from "./stabilization-engine";

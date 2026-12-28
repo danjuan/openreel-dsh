@@ -890,7 +890,3 @@ export class SoundLibraryEngine {
     this.sounds.clear();
   }
 }
-
-export function createSoundLibraryEngine(): SoundLibraryEngine {
-  return new SoundLibraryEngine();
-}

@@ -1,8 +1,7 @@
 import React from "react";
-import { isPiEmbedded } from "../../../../pi/environment";
+import { ToolcraftButton as Button } from "@openreel/ui";
 import { useProjectStore } from "../../../../stores/project-store";
 import {
-  AudioTextSyncPanel,
   NoiseReductionSection,
   AudioEffectsSection,
   AudioDuckingSection,
@@ -12,7 +11,10 @@ import { PropertySlider } from "../shell/PropertySlider";
 
 export interface AudioTabProps {
   clipId: string;
-  clipType: string | null;
+  onEnhanceAudio: () => void;
+  enhancing: boolean;
+  enhanced: boolean;
+  applying: boolean;
   showAudioEffects: boolean;
   noiseReductionSectionTitle: string;
   selectedNoiseReductionEffect: unknown;
@@ -20,7 +22,10 @@ export interface AudioTabProps {
 
 export const AudioTab: React.FC<AudioTabProps> = ({
   clipId,
-  clipType,
+  onEnhanceAudio,
+  enhancing,
+  enhanced,
+  applying,
   showAudioEffects,
   noiseReductionSectionTitle,
   selectedNoiseReductionEffect,
@@ -78,17 +83,20 @@ export const AudioTab: React.FC<AudioTabProps> = ({
           </div>
         </InspectorSection>
       )}
-      {!isPiEmbedded && clipType === "audio" && (
-        <InspectorSection title="Beat Sync" sectionId="beat-sync" defaultOpen={false}>
-          <AudioTextSyncPanel clipId={clipId} />
-        </InspectorSection>
-      )}
       {showAudioEffects && (
         <InspectorSection
           title={noiseReductionSectionTitle}
           sectionId="background-noise-removal"
           defaultOpen={Boolean(selectedNoiseReductionEffect)}
         >
+          <Button
+            label={enhancing ? "Cleaning up..." : enhanced ? "Noise Reduced" : "Quick Dialogue Cleanup"}
+            onClick={onEnhanceAudio}
+            isDisabled={enhancing || applying}
+            variant="secondary"
+            size="sm"
+            className="w-full mb-3"
+          />
           <NoiseReductionSection clipId={clipId} />
         </InspectorSection>
       )}

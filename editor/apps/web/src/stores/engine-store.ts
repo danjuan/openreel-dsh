@@ -10,7 +10,6 @@ import {
   PhotoEngine,
   ExportEngine,
   SpeechToTextEngine,
-  TemplateEngine,
   SoundLibraryEngine,
   ChromaKeyEngine,
   MaskEngine,
@@ -71,7 +70,6 @@ export interface EngineState {
   photoEngine: PhotoEngine | null;
   exportEngine: ExportEngine | null;
   speechToTextEngine: SpeechToTextEngine | null;
-  templateEngine: TemplateEngine | null;
   soundLibraryEngine: SoundLibraryEngine | null;
   chromaKeyEngine: ChromaKeyEngine | null;
   maskEngine: MaskEngine | null;
@@ -97,7 +95,6 @@ export interface EngineState {
   getPhotoEngine: () => PhotoEngine | null;
   getExportEngine: () => ExportEngine | null;
   getSpeechToTextEngine: () => Promise<SpeechToTextEngine>;
-  getTemplateEngine: () => Promise<TemplateEngine>;
   getSoundLibraryEngine: () => Promise<SoundLibraryEngine>;
   getChromaKeyEngine: () => Promise<ChromaKeyEngine>;
   getMaskEngine: () => Promise<MaskEngine>;
@@ -120,25 +117,6 @@ export const AUDIO_THRESHOLDS = {
   CLIPPING_DB: 0,
   CLIPPING_LINEAR: 1.0,
 } as const;
-
-/**
- * Convert linear amplitude to decibels
- * @param linear - Linear amplitude value (0-1+)
- * @returns Decibel value
- */
-export function linearToDb(linear: number): number {
-  if (linear <= 0) return -Infinity;
-  return 20 * Math.log10(linear);
-}
-
-/**
- * Convert decibels to linear amplitude
- * @param db - Decibel value
- * @returns Linear amplitude value
- */
-export function dbToLinear(db: number): number {
-  return Math.pow(10, db / 20);
-}
 
 /**
  * Detect audio level threshold violations
@@ -197,7 +175,6 @@ export const useEngineStore = create<EngineState>()(
     photoEngine: null,
     exportEngine: null,
     speechToTextEngine: null,
-    templateEngine: null,
     soundLibraryEngine: null,
     chromaKeyEngine: null,
     maskEngine: null,
@@ -374,8 +351,6 @@ export const useEngineStore = create<EngineState>()(
     getExportEngine: () => get().exportEngine,
     getSpeechToTextEngine: () =>
       getOrCreateEngine("speechToText", () => new SpeechToTextEngine()),
-    getTemplateEngine: () =>
-      getOrCreateEngine("template", () => new TemplateEngine()),
     getSoundLibraryEngine: () =>
       getOrCreateEngine("soundLibrary", () => new SoundLibraryEngine()),
     getChromaKeyEngine: () =>

@@ -525,5 +525,3 @@ export const NestedSequenceSection: React.FC<NestedSequenceSectionProps> = ({
     </div>
   );
 };
-
-export default NestedSequenceSection;

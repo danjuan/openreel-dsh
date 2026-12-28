@@ -107,7 +107,7 @@ export const TourPopover: React.FC<TourPopoverProps> = ({
     >
       <div
         className="relative bg-background-secondary border border-border rounded-xl shadow-2xl pointer-events-auto"
-        style={{ width: isCentered ? POPOVER_WIDTH : "100%" }}
+        style={{ width: isCentered ? POPOVER_WIDTH : "100%", maxWidth: "calc(100vw - 32px)" }}
       >
         {arrowPosition && !isCentered && (
           <div
@@ -158,7 +158,7 @@ export const TourPopover: React.FC<TourPopoverProps> = ({
           className="absolute top-3 right-3 p-1 rounded hover:bg-background-tertiary text-text-muted hover:text-text-primary transition-colors"
         />
 
-        <div className="p-6">
+        <div className="max-h-[calc(100vh-100px)] overflow-y-auto p-5">
           <motion.h2
             key={`title-${currentStep}`}
             initial={{ opacity: 0, y: 10 }}
@@ -179,28 +179,6 @@ export const TourPopover: React.FC<TourPopoverProps> = ({
             {step.description}
           </motion.p>
 
-          {step.tips && step.tips.length > 0 && (
-            <motion.div
-              key={`tips-${currentStep}`}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="bg-background-tertiary rounded-lg p-3 mb-4"
-            >
-              <ul className="space-y-1.5">
-                {step.tips.map((tip, index) => (
-                  <li
-                    key={index}
-                    className="flex items-start gap-2 text-xs text-text-secondary"
-                  >
-                    <span className="text-primary mt-0.5">•</span>
-                    {tip}
-                  </li>
-                ))}
-              </ul>
-            </motion.div>
-          )}
-
           <div className="flex items-center justify-center gap-1.5 mb-4">
             {Array.from({ length: totalSteps }).map((_, index) => (
               <button
@@ -218,13 +196,13 @@ export const TourPopover: React.FC<TourPopoverProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-[88px_1fr_108px] items-center gap-3 px-4 py-3 border-t border-border bg-background-tertiary rounded-b-xl">
+        <div className="flex items-center gap-1 px-2 py-3 border-t border-border bg-background-tertiary rounded-b-xl">
           <button
             type="button"
             aria-label="Back"
             onClick={onPrev}
             disabled={isFirstStep}
-            className="inline-flex h-9 min-w-[88px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium text-text-secondary transition-colors hover:bg-background-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-30"
+            className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium text-text-secondary transition-colors hover:bg-background-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-30"
           >
             <ChevronLeft size={14} className="shrink-0" aria-hidden />
             <span>Back</span>
@@ -243,7 +221,7 @@ export const TourPopover: React.FC<TourPopoverProps> = ({
             type="button"
             aria-label={isLastStep ? "Get Started" : "Next"}
             onClick={onNext}
-            className="inline-flex h-9 min-w-[108px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>{isLastStep ? "Get Started" : "Next"}</span>
             {!isLastStep && <ChevronRight size={14} className="shrink-0" aria-hidden />}

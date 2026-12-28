@@ -341,10 +341,3 @@ export function getWaveformGenerator(): WaveformGenerator {
   }
   return waveformGeneratorInstance;
 }
-
-export function createWaveformGenerator(
-  mediaEngine?: MediaBunnyEngine,
-  storageEngine?: IStorageEngine | null,
-): WaveformGenerator {
-  return new WaveformGenerator(mediaEngine, storageEngine);
-}

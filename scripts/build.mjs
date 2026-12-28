@@ -4,6 +4,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { cp, mkdir, readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertOpenReelLocalArtifact } from '../assert-short-drama-bundle.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 process.chdir(root)
@@ -59,4 +60,7 @@ await Promise.all([
   ...['package.json', 'cordis.patch.yml', 'locale', 'icon.svg'].map(file => cp('src/' + file, join(out, file), { recursive: true })),
   ...['README.md', 'LICENSE', 'LICENSE-mediabunny', 'THIRD-PARTY-NOTICES.txt', 'UPSTREAM.md'].map(file => cp(file, join(out, file))),
 ])
+for (const file of ['client.js', 'host.js']) {
+  assertOpenReelLocalArtifact(file, await readFile(join(out, file), 'utf8'))
+}
 console.log('Built local Harness plugin in ' + out)
