@@ -113,11 +113,14 @@ export function getClipMediaCapabilities(
   mediaItem: MediaItem | undefined,
 ): Pick<TimelineItemCapabilities, "visual" | "audio"> {
   const capabilities = getMediaItemCapabilities(mediaItem);
-  return clip.metadata?.audioDetached === true ? { ...capabilities, audio: false } : capabilities;
+  return {
+    visual: capabilities.visual && !clip.metadata?.audioOnly && !clip.metadata?.separatedFromClipId,
+    audio: capabilities.audio && !clip.metadata?.audioDetached,
+  };
 }
 
 function mediaItemRef(
-  project: Project,
+  media: ReadonlyMap<string, MediaItem>,
   trackId: string,
   clip: Clip,
 ): ResolvedTimelineItem {
@@ -128,18 +131,17 @@ function mediaItemRef(
     startTime: clip.startTime,
     duration: clip.duration,
     item: clip,
-    mediaItem: project.mediaLibrary.items.find(
-      (candidate) => candidate.id === clip.mediaId,
-    ),
+    mediaItem: media.get(clip.mediaId),
   };
 }
 
 export function getTimelineItems(project: Project): ResolvedTimelineItem[] {
   const items: ResolvedTimelineItem[] = [];
+  const media = new Map(project.mediaLibrary.items.map(item => [item.id, item]));
 
   for (const track of project.timeline.tracks) {
     for (const clip of track.clips) {
-      items.push(mediaItemRef(project, track.id, clip));
+      items.push(mediaItemRef(media, track.id, clip));
     }
   }
 
@@ -298,4 +300,22 @@ export function withUniversalTracksCapability(project: Project): Project {
     ],
     minimumReaderVersion: UNIVERSAL_TRACKS_MIN_READER_VERSION,
   };
+}
+
+// Shared by manual and tool edits. Media duration is source time, independently
+// of how much space a retimed clip occupies on the timeline.
+export function validSourceRange(inPoint: number, outPoint: number, maximum: number): boolean {
+  return Number.isFinite(inPoint) && Number.isFinite(outPoint) && inPoint >= 0 &&
+    outPoint > inPoint && outPoint <= maximum + 1e-6;
+}
+
+export function trackEditRestriction(track: Track): "locked" | "captions" | "grouped" | undefined {
+  if (track.locked) return "locked";
+  if (track.role === "captions") return "captions";
+  if (track.groupId) return "grouped";
+}
+
+export function hasAudioLink(clip: Clip): boolean {
+  return Boolean(clip.metadata?.separatedFromClipId ||
+    (clip.metadata?.audioDetached && !clip.metadata?.audioLinkReleased));
 }

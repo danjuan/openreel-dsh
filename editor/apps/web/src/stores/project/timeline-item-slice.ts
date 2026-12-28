@@ -8,6 +8,7 @@ import {
 } from "@openreel/core";
 import type { ProjectState } from "../project-store";
 import type { ProjectStoreHelpers } from "./store-helpers";
+import { moveLinkedAudio } from "./linked-audio";
 import { isPiEmbedded } from "../../pi/environment";
 
 type Get = StoreApi<ProjectState>["getState"];
@@ -136,6 +137,10 @@ export function createTimelineItemSlice(
         return failure("TRACK_LOCKED", "Source track is locked");
       }
 
+      if (resolved.kind === "media") {
+        const linked = moveLinkedAudio(get(), resolved.item, startTime, targetTrackId);
+        if (linked) return linked;
+      }
       const requestedTrackId = targetTrackId ?? resolved.trackId;
       const placement = resolveTimelinePlacement(project, {
         targetTrackId: requestedTrackId,

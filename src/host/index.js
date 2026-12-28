@@ -26,7 +26,7 @@ function editorTool(broker) {
         mediaId: id("Imported media ID for insert."),
         trackId: id("Optional destination track ID for insert or move."),
         clipId: id("Target clip ID for trim, split, move, delete or ripple_delete."),
-        startTime: second("Timeline position in seconds for move or insert. Insert defaults to append."),
+        startTime: second("Timeline position in seconds for move or insert. Without a destination, video appends after the last visible video. An explicit track appends at its own end."),
         time: second("Absolute timeline time in seconds for split."),
         duration: second("Length in seconds for trim or insert. Do not combine with outPoint."),
         inPoint: second("Source start in seconds for trim or insert."),

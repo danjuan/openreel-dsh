@@ -45,7 +45,11 @@ describe("draft toolbar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(draft.save).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
-    expect(container.querySelector('input[type="file"]')).toBeNull();
+    // The separate caption picker must never take over ordinary media imports.
+    const inputs = container.querySelectorAll('input[type="file"]');
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toHaveAttribute("aria-label", "Project caption file");
+    expect(inputs[0]).toHaveAttribute("accept", ".srt,.vtt,text/srt,text/vtt,text/plain");
     const file = new File(["video"], "shot.mp4", { type: "video/mp4" });
     fireEvent.drop(container.querySelector("[data-pi-media-dropzone]")!, { dataTransfer: { files: [file] } });
     expect(dropFiles).toHaveBeenCalledWith([file]);

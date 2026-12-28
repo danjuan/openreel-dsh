@@ -380,6 +380,14 @@ export class RealtimeAudioGraph {
     return { inputGain, delayNode, feedbackGain, wetGain, dryGain, outputGain };
   }
 
+  // A hidden or deleted solo track must not mute the next preview.
+  retainTracks(trackIds: string[]): void {
+    const keep = new Set(trackIds);
+    for (const id of this.trackConfigs.keys()) {
+      if (!keep.has(id)) this.removeTrack(id);
+    }
+  }
+
   removeTrack(trackId: string): void {
     const sources = this.scheduledSources.get(trackId);
     if (sources) {
@@ -552,67 +560,33 @@ export class RealtimeAudioGraph {
     clipGain.connect(fadeGain);
     fadeGain.connect(trackNodes.inputGain);
 
-    const contextStartTime =
-      this.audioContext.currentTime +
-      schedule.startTime -
-      this.masterClock.currentTime;
+    const now = this.masterClock.currentTime;
     const duration = schedule.endTime - schedule.startTime;
-
-    let playbackStartTime = contextStartTime;
-    let clipOffset = 0;
-    let playbackDuration = duration;
-
-    if (contextStartTime > this.audioContext.currentTime) {
-      scheduleVolumeAutomationOnGain(
-        clipGain,
-        schedule.volumeAutomation,
-        schedule.volume,
-        clipOffset,
-        playbackDuration,
-        playbackStartTime,
-      );
-      scheduleClipFadeEnvelope(fadeGain.gain, {
-        startTime: playbackStartTime,
-        clipOffset,
-        rangeDuration: playbackDuration,
-        clipDuration: duration,
-        fadeIn: schedule.fadeIn,
-        fadeOut: schedule.fadeOut,
-      });
-      source.start(contextStartTime, schedule.mediaOffset, duration);
-    } else {
-      clipOffset = this.masterClock.currentTime - schedule.startTime;
-      const sourceOffset = clipOffset + schedule.mediaOffset;
-      playbackDuration = duration - clipOffset;
-      playbackStartTime = this.audioContext.currentTime;
-
-      if (
-        playbackDuration > 0 &&
-        sourceOffset < schedule.audioBuffer.duration
-      ) {
-        scheduleVolumeAutomationOnGain(
-          clipGain,
-          schedule.volumeAutomation,
-          schedule.volume,
-          clipOffset,
-          playbackDuration,
-          playbackStartTime,
-        );
-        scheduleClipFadeEnvelope(fadeGain.gain, {
-          startTime: playbackStartTime,
-          clipOffset,
-          rangeDuration: playbackDuration,
-          clipDuration: duration,
-          fadeIn: schedule.fadeIn,
-          fadeOut: schedule.fadeOut,
-        });
-        source.start(0, sourceOffset, playbackDuration);
-      } else {
-        source.disconnect();
-        clipGain.disconnect();
-        return;
-      }
+    const playbackStartTime = this.audioContext.currentTime + Math.max(0, schedule.startTime - now);
+    const clipOffset = Math.max(0, now - schedule.startTime);
+    const playbackDuration = duration - clipOffset;
+    const sourceOffset = schedule.mediaOffset + clipOffset * schedule.speed;
+    if (playbackDuration <= 0 || sourceOffset >= schedule.audioBuffer.duration) {
+      source.disconnect();
+      clipGain.disconnect();
+      fadeGain.disconnect();
+      return;
     }
+
+    scheduleVolumeAutomationOnGain(
+      clipGain, schedule.volumeAutomation, schedule.volume, clipOffset,
+      playbackDuration, playbackStartTime,
+    );
+    scheduleClipFadeEnvelope(fadeGain.gain, {
+      startTime: playbackStartTime,
+      clipOffset,
+      rangeDuration: playbackDuration,
+      clipDuration: duration,
+      fadeIn: schedule.fadeIn,
+      fadeOut: schedule.fadeOut,
+    });
+    // Web Audio takes source seconds for both offset and duration.
+    source.start(playbackStartTime, sourceOffset, playbackDuration * schedule.speed);
 
     const scheduled: ScheduledSource = {
       clipId: schedule.clipId,

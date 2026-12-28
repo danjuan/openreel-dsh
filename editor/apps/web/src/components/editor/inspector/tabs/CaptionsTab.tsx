@@ -1,6 +1,7 @@
 import { useRef, type ChangeEventHandler } from "react";
 import { Upload } from "@/icons/lucide-compat";
 import { ToolcraftButton as Button } from "@openreel/ui";
+import { CAPTION_FORMATS } from "../../caption-file";
 import { CaptionEditorPanel } from "../CaptionEditorPanel";
 import { InspectorSection } from "../shell/InspectorSection";
 
@@ -19,7 +20,7 @@ export function CaptionsTab({ onImport, captionWordsPerLine, onCaptionWordsPerLi
           ref={input}
           hidden
           type="file"
-          accept=".srt,.vtt,text/srt,text/vtt,text/plain"
+          accept={CAPTION_FORMATS}
           onChange={onImport}
         />
         <Button

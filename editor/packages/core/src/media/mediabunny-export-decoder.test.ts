@@ -100,7 +100,7 @@ describe("ExportFrameDecoder", () => {
     }
     vi.stubGlobal("OffscreenCanvas", MockOffscreenCanvas);
 
-    const frames = [0, 1, 2].map((timestamp) => ({
+    const frames = [0, 1, 2, 45, 46].map((timestamp) => ({
       canvas: new MockOffscreenCanvas(320, 180),
       timestamp,
       duration: 1,
@@ -137,5 +137,9 @@ describe("ExportFrameDecoder", () => {
 
     expect(canvases).toHaveBeenNthCalledWith(1, 1.5);
     expect(canvases).toHaveBeenNthCalledWith(2, 0.25);
+    await decoder.getFrame(45.1);
+    await decoder.getFrame(45.2);
+    expect(canvases).toHaveBeenNthCalledWith(3, 45.1);
+    expect(canvases).toHaveBeenCalledTimes(3);
   });
 });

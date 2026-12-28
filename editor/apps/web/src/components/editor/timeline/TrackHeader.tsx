@@ -6,11 +6,7 @@ import {
 } from "@openreel/ui";
 import { ToolcraftTextInputControl } from "@openreel/ui";
 import type { Track } from "@openreel/core";
-import {
-  getTrackItems,
-  trackHasAudioItems,
-  trackHasVisualItems,
-} from "@openreel/core";
+import { trackOverview } from "./track-overview";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { getTrackInfo } from "./utils";
@@ -42,21 +38,17 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({
     renameTrack,
     consolidateTrack,
     groupTracks,
-    project,
-  } = useProjectStore();
-  const { getTrackHeight } = useTimelineStore();
+  } = useProjectStore.getState();
+  const project = useProjectStore(state => state.project);
+  const height = useTimelineStore(state => state.getTrackHeight(track.id, track.type));
 
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState(track.name);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const trackInfo = getTrackInfo(track, index);
-  const isVisual = trackHasVisualItems(project, track.id);
-  const isAudio = trackHasAudioItems(project, track.id);
-  const hasSoloedAudioTrack = project.timeline.tracks.some(
-    (candidate) =>
-      trackHasAudioItems(project, candidate.id) && candidate.solo,
-  );
+  const { audio: isAudio, visual: isVisual, hasSolo: hasSoloedAudioTrack, gaps: hasGaps } =
+    trackOverview(project, track.id);
   const effectivelyMuted =
     isAudio && (track.muted || (hasSoloedAudioTrack && !track.solo));
   const groupCandidates = project.timeline.tracks.filter(
@@ -72,18 +64,6 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({
   const handleRemoveGaps = async () => {
     await consolidateTrack(track.id);
   };
-
-  // Only enable "Remove Gaps" if there's actually a gap on this track.
-  const hasGaps = React.useMemo(() => {
-    const sorted = getTrackItems(project, track.id);
-    if (sorted.length === 0) return false;
-    if (sorted[0].startTime > 0.0001) return true;
-    for (let i = 1; i < sorted.length; i++) {
-      const prevEnd = sorted[i - 1].startTime + sorted[i - 1].duration;
-      if (sorted[i].startTime - prevEnd > 0.0001) return true;
-    }
-    return false;
-  }, [project, track.id]);
 
   const startRename = () => {
     setRenameValue(track.name);
@@ -157,7 +137,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({
         onDragOver={onDragOver}
         onDrop={(e) => onDrop(e, track.id)}
         onDragEnd={onDragEnd}
-        style={{ height: getTrackHeight(track.id, track.type) }}
+        style={{ height }}
         className={`pi-track-header border-b border-border flex items-center gap-2.5 px-4 relative group transition-colors cursor-grab active:cursor-grabbing ${
           track.hidden || effectivelyMuted ? "opacity-60" : ""
         } ${

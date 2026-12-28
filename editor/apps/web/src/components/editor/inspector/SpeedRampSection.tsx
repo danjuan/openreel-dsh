@@ -23,21 +23,17 @@ import { PropertySlider } from "./shell/PropertySlider";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import {
-  getSpeedEngine,
+  speedForClip,
+  SpeedEngine,
+  type Clip,
   type SpeedKeyframe,
   SPEED_MIN,
   SPEED_MAX,
   SPEED_CURVE_PRESETS,
 } from "@openreel/core";
 
-interface ClipLike {
-  id: string;
-  startTime: number;
-  duration: number;
-}
-
 interface SpeedRampSectionProps {
-  clip: ClipLike;
+  clip: Clip;
 }
 
 interface SpeedPreset {
@@ -379,212 +375,64 @@ const SpeedCurveCanvas: React.FC<{
 
 export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
   const playheadPosition = useTimelineStore((state) => state.playheadPosition);
-  const speedEngine = useMemo(() => getSpeedEngine(), []);
-
   const [isExpanded, setIsExpanded] = useState(false);
   const [showCurve, setShowCurve] = useState(false);
+  const currentSpeed = clip.speed ?? 1;
+  const isReverse = clip.reversed ?? false;
+  const keyframes = clip.speedKeyframes ?? [];
+  const freezeFrames = clip.freezeFrames ?? [];
+  const pitchCorrection = clip.pitchCorrection ?? true;
+  const sourceSpan = clip.outPoint - clip.inPoint;
+  const effectiveDuration = speedForClip(clip).getEffectiveDuration(clip.id);
 
-  useEffect(() => {
-    speedEngine.initializeClip(clip.id, clip.duration);
-  }, [clip.id, clip.duration, speedEngine]);
-
-  const speedData = useMemo(() => {
-    return speedEngine.getClipSpeedData(clip.id);
-  }, [clip.id, speedEngine]);
-
-  const currentSpeed = speedData?.baseSpeed ?? 1;
-  const isReverse = speedData?.reverse ?? false;
-  const keyframes = speedData?.keyframes ?? [];
-  const freezeFrames = speedData?.freezeFrames ?? [];
-  const pitchCorrection = speedData?.pitchCorrection ?? true;
-
-  const handleSpeedChange = useCallback(
-    (speed: number) => {
-      speedEngine.setClipSpeed(clip.id, speed, clip.duration);
-      {
-        const rampData = speedEngine.getClipSpeedData(clip.id);
-        void useProjectStore.getState().executeAction({
-          type: "speed/setRampData",
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          params: {
-            clipId: clip.id,
-            keyframes: rampData?.keyframes,
-            freezeFrames: rampData?.freezeFrames,
-            pitchCorrection: rampData?.pitchCorrection,
-          },
-        });
+  const dispatch = (type: string, params: Record<string, unknown>) =>
+    void useProjectStore.getState().executeAction({
+      type, id: crypto.randomUUID(), timestamp: Date.now(),
+      params: { clipId: clip.id, ...params },
+    });
+  // Never mutate the cached playback clock or arrays owned by an undo entry.
+  const editCurve = (mutate: (engine: SpeedEngine) => void) => {
+    const engine = new SpeedEngine();
+    engine.loadClip(clip);
+    mutate(engine);
+    dispatch("speed/setRampData", {
+      keyframes: engine.getSpeedKeyframes(clip.id),
+      freezeFrames: engine.getFreezeFrames(clip.id), pitchCorrection,
+    });
+  };
+  const handleSpeedChange = (speed: number) => dispatch("clip/setSpeed", { speed });
+  const handleReverseToggle = () => dispatch("clip/setReverse", { reversed: !isReverse });
+  const handlePitchCorrectionToggle = () =>
+    dispatch("clip/setPitchCorrection", { pitchCorrection: !pitchCorrection });
+  const handleAddKeyframe = (time: number, speed: number) =>
+    editCurve(engine => engine.addSpeedKeyframe(clip.id, time, speed, "ease-in-out"));
+  const handleRemoveKeyframe = (id: string) =>
+    editCurve(engine => engine.removeSpeedKeyframe(clip.id, id));
+  const handleMoveKeyframe = (id: string, time: number, speed: number) =>
+    editCurve(engine => engine.updateSpeedKeyframe(clip.id, id, { time, speed }));
+  const handleCreateFreezeFrame = () => {
+    const t = playheadPosition - clip.startTime;
+    if (t < 0 || t >= clip.duration || freezeFrames.some(f => t >= f.startTime && t < f.startTime + f.duration)) return;
+    editCurve(engine => engine.createFreezeFrame(
+      clip.id, engine.getSourceTimeAtPlaybackTime(clip.id, t), t, 2,
+    ));
+  };
+  const handleRemoveFreezeFrame = (id: string) =>
+    editCurve(engine => engine.removeFreezeFrame(clip.id, id));
+  const handleApplyCurvePreset = (presetId: string) => {
+    const preset = SPEED_CURVE_PRESETS.find(p => p.id === presetId);
+    if (!preset) return;
+    editCurve(engine => {
+      for (const frame of keyframes) engine.removeSpeedKeyframe(clip.id, frame.id);
+      for (const frame of preset.keyframes) {
+        engine.addSpeedKeyframe(clip.id, frame.time * sourceSpan, frame.speed, frame.easing);
       }
-    },
-    [clip.id, clip.duration, speedEngine],
-  );
-
-  const handleReverseToggle = useCallback(() => {
-    speedEngine.setReverse(clip.id, !isReverse, clip.duration);
-    useProjectStore.setState((state) => ({
-      project: { ...state.project, modifiedAt: Date.now() },
-    }));
-  }, [clip.id, clip.duration, isReverse, speedEngine]);
-
-  const handlePitchCorrectionToggle = useCallback(() => {
-    speedEngine.setPitchCorrection(clip.id, !pitchCorrection);
-    useProjectStore.setState((state) => ({
-      project: { ...state.project, modifiedAt: Date.now() },
-    }));
-  }, [clip.id, pitchCorrection, speedEngine]);
-
-  const handleAddKeyframe = useCallback(
-    (time: number, speed: number) => {
-      speedEngine.addSpeedKeyframe(clip.id, time, speed, "ease-in-out");
-      {
-        const rampData = speedEngine.getClipSpeedData(clip.id);
-        void useProjectStore.getState().executeAction({
-          type: "speed/setRampData",
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          params: {
-            clipId: clip.id,
-            keyframes: rampData?.keyframes,
-            freezeFrames: rampData?.freezeFrames,
-            pitchCorrection: rampData?.pitchCorrection,
-          },
-        });
-      }
-    },
-    [clip.id, speedEngine],
-  );
-
-  const handleRemoveKeyframe = useCallback(
-    (keyframeId: string) => {
-      speedEngine.removeSpeedKeyframe(clip.id, keyframeId);
-      {
-        const rampData = speedEngine.getClipSpeedData(clip.id);
-        void useProjectStore.getState().executeAction({
-          type: "speed/setRampData",
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          params: {
-            clipId: clip.id,
-            keyframes: rampData?.keyframes,
-            freezeFrames: rampData?.freezeFrames,
-            pitchCorrection: rampData?.pitchCorrection,
-          },
-        });
-      }
-    },
-    [clip.id, speedEngine],
-  );
-
-  const handleMoveKeyframe = useCallback(
-    (keyframeId: string, time: number, speed: number) => {
-      speedEngine.updateSpeedKeyframe(clip.id, keyframeId, { time, speed });
-      {
-        const rampData = speedEngine.getClipSpeedData(clip.id);
-        void useProjectStore.getState().executeAction({
-          type: "speed/setRampData",
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          params: {
-            clipId: clip.id,
-            keyframes: rampData?.keyframes,
-            freezeFrames: rampData?.freezeFrames,
-            pitchCorrection: rampData?.pitchCorrection,
-          },
-        });
-      }
-    },
-    [clip.id, speedEngine],
-  );
-
-  const handleCreateFreezeFrame = useCallback(() => {
-    const currentTime = playheadPosition;
-    const clipStartTime = clip.startTime;
-    const relativeTime = currentTime - clipStartTime;
-
-    if (relativeTime >= 0 && relativeTime <= clip.duration) {
-      speedEngine.createFreezeFrame(clip.id, relativeTime, relativeTime, 2);
-      {
-        const rampData = speedEngine.getClipSpeedData(clip.id);
-        void useProjectStore.getState().executeAction({
-          type: "speed/setRampData",
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          params: {
-            clipId: clip.id,
-            keyframes: rampData?.keyframes,
-            freezeFrames: rampData?.freezeFrames,
-            pitchCorrection: rampData?.pitchCorrection,
-          },
-        });
-      }
-    }
-  }, [clip.id, clip.startTime, clip.duration, speedEngine, playheadPosition]);
-
-  const handleRemoveFreezeFrame = useCallback(
-    (freezeId: string) => {
-      speedEngine.removeFreezeFrame(clip.id, freezeId);
-      {
-        const rampData = speedEngine.getClipSpeedData(clip.id);
-        void useProjectStore.getState().executeAction({
-          type: "speed/setRampData",
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          params: {
-            clipId: clip.id,
-            keyframes: rampData?.keyframes,
-            freezeFrames: rampData?.freezeFrames,
-            pitchCorrection: rampData?.pitchCorrection,
-          },
-        });
-      }
-    },
-    [clip.id, speedEngine],
-  );
-
-  const handleApplyCurvePreset = useCallback(
-    (presetId: string) => {
-      const preset = SPEED_CURVE_PRESETS.find((p) => p.id === presetId);
-      if (!preset) return;
-
-      keyframes.forEach((kf) => speedEngine.removeSpeedKeyframe(clip.id, kf.id));
-
-      for (const kf of preset.keyframes) {
-        const absoluteTime = kf.time * clip.duration;
-        speedEngine.addSpeedKeyframe(clip.id, absoluteTime, kf.speed, kf.easing);
-      }
-
-      setShowCurve(true);
-      {
-        const rampData = speedEngine.getClipSpeedData(clip.id);
-        void useProjectStore.getState().executeAction({
-          type: "speed/setRampData",
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          params: {
-            clipId: clip.id,
-            keyframes: rampData?.keyframes,
-            freezeFrames: rampData?.freezeFrames,
-            pitchCorrection: rampData?.pitchCorrection,
-          },
-        });
-      }
-    },
-    [clip.id, clip.duration, keyframes, speedEngine],
-  );
-
-  const handleReset = useCallback(() => {
-    speedEngine.setClipSpeed(clip.id, 1, clip.duration);
-    speedEngine.setReverse(clip.id, false, clip.duration);
-    keyframes.forEach((kf) => speedEngine.removeSpeedKeyframe(clip.id, kf.id));
-    freezeFrames.forEach((ff) => speedEngine.removeFreezeFrame(clip.id, ff.id));
-    useProjectStore.setState((state) => ({
-      project: { ...state.project, modifiedAt: Date.now() },
-    }));
-  }, [clip.id, clip.duration, keyframes, freezeFrames, speedEngine]);
-
-  const effectiveDuration = useMemo(() => {
-    return speedEngine.getEffectiveDuration(clip.id);
-  }, [clip.id, speedEngine, currentSpeed, keyframes]);
+    });
+    setShowCurve(true);
+  };
+  const handleReset = () => dispatch("speed/setRampData", {
+    speed: 1, reversed: false, keyframes: [], freezeFrames: [], pitchCorrection: true,
+  });
 
   const formatDuration = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
@@ -685,7 +533,7 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
         <div className="space-y-2">
           <SpeedCurveCanvas
             keyframes={keyframes}
-            duration={clip.duration}
+            duration={sourceSpan}
             baseSpeed={currentSpeed}
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}

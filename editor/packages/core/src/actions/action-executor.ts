@@ -50,6 +50,7 @@ import { ActionValidator } from "./action-validator";
 import { ActionHistory } from "./action-history";
 import { InverseActionGenerator } from "./inverse-action-generator";
 import { getActionHandler } from "./registry";
+import { checkMediaDeletion } from "./media-references";
 import "./handlers";
 import { calculateProjectDuration } from "../timeline/project-duration";
 
@@ -172,7 +173,14 @@ export class ActionExecutor {
         },
       };
     }
-    const projectSnapshot = JSON.parse(JSON.stringify(project));
+    // A later confirmed deletion, move or effect can target the new half.
+    // Allocate its identity once and record it on both sides of the history entry.
+    if (action.type === "clip/split") {
+      action = { ...action, params: { ...action.params, rightClipId: crypto.randomUUID() } };
+    }
+    // Media inverses copy their affected entries and retain immutable Blob
+    // references. Serializing them through JSON would turn the file into {}.
+    const projectSnapshot = action.type.startsWith("media/") ? project : JSON.parse(JSON.stringify(project));
     const inverseAction = this.inverseGenerator.generate(
       action,
       projectSnapshot,
@@ -282,11 +290,22 @@ export class ActionExecutor {
     }
 
     try {
+      // A confirmed deletion can be refused if its references have changed.
+      // Stage grouped edits so a rejected delete cannot leave half a group applied.
+      const target = actions.length > 1 && actions.some(action => action.type === "media/delete")
+        ? { ...structuredClone({ ...project, mediaLibrary: undefined }), mediaLibrary: {
+            ...project.mediaLibrary, items: [...project.mediaLibrary.items],
+          } }
+        : project;
       for (const action of actions) {
-        await this.applyAction(action as TimelineAction, project);
+        await this.applyAction(action as TimelineAction, target);
       }
+      if (target !== project) Object.assign(project, target);
       return { success: true, actionId: actions[0].id };
     } catch (error) {
+      // redoGroup moved the entries before applying them. A failed deletion
+      // must never leave a media/restore inverse on top of the undo stack.
+      this.history.undoGroup();
       return {
         success: false,
         error: {
@@ -463,9 +482,26 @@ export class ActionExecutor {
       }
 
       case "media/delete": {
-        const params = action.params as { mediaId: string };
+        const params = action.params as { mediaId: string; confirmedClipIds?: readonly string[] };
+        // Undo and redo replay actions without passing through validate().
+        const problem = checkMediaDeletion(project, params.mediaId, params.confirmedClipIds);
+        if (problem) throw new Error(problem.message);
+        if (params.confirmedClipIds?.length) {
+          const timeline = project.timeline as MutableTimeline;
+          timeline.tracks = timeline.tracks.map(track => ({
+            ...track, clips: track.clips.filter(clip => clip.mediaId !== params.mediaId),
+          }));
+        }
         mediaLibrary.items = mediaLibrary.items.filter(
           (item: MediaItem) => item.id !== params.mediaId,
+        );
+        break;
+      }
+
+      case "media/replace": {
+        const params = action.params as { mediaId: string; mediaItem: MediaItem };
+        mediaLibrary.items = mediaLibrary.items.map((item: MediaItem) =>
+          item.id === params.mediaId ? params.mediaItem : item,
         );
         break;
       }
@@ -479,8 +515,22 @@ export class ActionExecutor {
       }
 
       case "media/restore": {
-        const params = action.params as { mediaItem: MediaItem };
-        mediaLibrary.items = [...mediaLibrary.items, params.mediaItem];
+        const { mediaItem, index, removed } = action.params as {
+          mediaItem: MediaItem; index?: number; removed?: { clip: Clip; position: number }[];
+        };
+        const items = [...mediaLibrary.items];
+        items.splice(index ?? items.length, 0, mediaItem);
+        mediaLibrary.items = items;
+        if (removed?.length) {
+          const timeline = project.timeline as MutableTimeline;
+          timeline.tracks = timeline.tracks.map(track => {
+            const clips = [...track.clips];
+            for (const { clip, position } of removed) {
+              if (clip.trackId === track.id) clips.splice(position, 0, clip);
+            }
+            return { ...track, clips };
+          });
+        }
         break;
       }
     }
@@ -940,16 +990,9 @@ export class ActionExecutor {
           ...track,
           clips: track.clips.map((clip: MutableClip) => {
             if (clip.id === params.clipId) {
-              const updates: Partial<MutableClip> = {};
-              if (params.inPoint !== undefined) {
-                updates.inPoint = params.inPoint;
-                updates.duration = clip.outPoint - params.inPoint;
-              }
-              if (params.outPoint !== undefined) {
-                updates.outPoint = params.outPoint;
-                updates.duration = params.outPoint - clip.inPoint;
-              }
-              return { ...clip, ...updates };
+              const inPoint = params.inPoint ?? clip.inPoint;
+              const outPoint = params.outPoint ?? clip.outPoint;
+              return { ...clip, inPoint, outPoint, duration: (outPoint - inPoint) / (clip.speed || 1) };
             }
             return clip;
           }),
@@ -958,24 +1001,28 @@ export class ActionExecutor {
       }
 
       case "clip/split": {
-        const params = action.params as { clipId: string; time: number };
+        const params = action.params as { clipId: string; time: number; rightClipId: string };
         const clip = this.findClip(timeline, params.clipId);
         if (clip) {
           const splitTime = params.time;
           const splitOffset = splitTime - clip.startTime;
+          const constant = !clip.speedKeyframes?.length && !clip.freezeFrames?.length;
+          const sourceOffset = splitOffset * (constant ? clip.speed ?? 1 : 1);
+          const reverse = constant && clip.reversed;
+          const cut = reverse ? clip.outPoint - sourceOffset : clip.inPoint + sourceOffset;
 
           const clip1 = {
             ...clip,
             duration: splitOffset,
-            outPoint: clip.inPoint + splitOffset,
+            ...(reverse ? { inPoint: cut } : { outPoint: cut }),
           };
 
           const clip2 = {
             ...clip,
-            id: crypto.randomUUID(),
+            id: params.rightClipId,
             startTime: splitTime,
             duration: clip.duration - splitOffset,
-            inPoint: clip.inPoint + splitOffset,
+            ...(reverse ? { outPoint: cut } : { inPoint: cut }),
           };
 
           timeline.tracks = timeline.tracks.map((track: MutableTrack) => ({
@@ -991,25 +1038,16 @@ export class ActionExecutor {
       }
 
       case "clip/merge": {
-        const params = action.params as { clipId: string; originalClip: Clip };
-        const origStart = params.originalClip.startTime;
-        const origEnd = origStart + params.originalClip.duration;
-        const origMediaId = params.originalClip.mediaId;
+        const { clipId, rightClipId, originalClip } = action.params as {
+          clipId: string; rightClipId: string; originalClip: Clip;
+        };
         timeline.tracks = timeline.tracks.map((track: MutableTrack) => {
-          if (track.id === params.originalClip.trackId) {
-            const filteredClips = track.clips.filter((c: MutableClip) => {
-              if (c.id === params.clipId) return false;
-              if (c.mediaId === origMediaId) {
-                const clipEnd = c.startTime + c.duration;
-                if (c.startTime >= origStart && clipEnd <= origEnd) {
-                  return false;
-                }
-              }
-              return true;
-            });
-            return { ...track, clips: [...filteredClips, params.originalClip] };
-          }
-          return track;
+          if (track.id !== originalClip.trackId) return track;
+          // Only undo this split. Other cuts of the same media may overlap it.
+          const clips = track.clips
+            .filter(clip => clip.id !== rightClipId)
+            .map(clip => clip.id === clipId ? originalClip : clip);
+          return { ...track, clips };
         });
         break;
       }

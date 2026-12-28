@@ -4,8 +4,8 @@ import { registerActionHandler } from "../registry";
 import type { ActionHandler } from "../registry";
 import { makeClipFieldHandler, findClip, patchClip } from "./clip-helpers";
 
-const SPEED_MIN = 0.1;
-const SPEED_MAX = 20;
+import type { Clip } from "../../types/timeline";
+import { speedForClip, SPEED_MIN, SPEED_MAX } from "../../video/speed-engine";
 
 const isNumber = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v);
@@ -24,7 +24,7 @@ const clipSetSpeed: ActionHandler = {
         message: `Clip not found: ${String(params.clipId)}`,
       });
     }
-    if (params.speed != null && !isNumber(params.speed)) {
+    if (!isNumber(params.speed)) {
       errors.push({ code: "INVALID_PARAMS", message: "speed must be a number" });
     }
     return { valid: errors.length === 0, errors };
@@ -34,27 +34,35 @@ const clipSetSpeed: ActionHandler = {
     const clip = findClip(project, params.clipId);
     if (!clip) return;
     const speed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(params.speed)));
-    const sourceSpan = clip.outPoint - clip.inPoint;
-    patchClip(project, params.clipId, {
-      speed,
-      duration: sourceSpan > 0 ? sourceSpan / speed : clip.duration,
+    // A constant-speed preset replaces a curve. Otherwise the curve would
+    // silently take precedence over the new preset during rendering.
+    const next = { ...clip, speed, speedKeyframes: undefined };
+    patchClip(project, clip.id, {
+      speed, speedKeyframes: undefined,
+      duration: speedForClip(next).getEffectiveDuration(clip.id) || clip.duration,
     });
   },
   invert(action: Action, projectBefore: Project): Action | null {
     const params = action.params as { clipId: string };
     const prior = findClip(projectBefore, params.clipId);
     if (!prior) return null;
-    return {
-      type: "clip/setSpeed",
-      id: `inverse-${action.id}`,
-      timestamp: Date.now(),
-      params: { clipId: params.clipId, speed: prior.speed ?? 1 },
-    };
+    return restoreTiming(action, prior);
   },
 };
 
-// Consolidated speed-ramp persistence: keyframes + freeze frames + pitch in one
-// undoable unit (the ramp UI mutates the speed engine, then persists here).
+function restoreTiming(action: Action, prior: Clip): Action {
+  return {
+    type: "speed/setRampData", id: `inverse-${action.id}`, timestamp: Date.now(),
+    params: {
+      clipId: prior.id, speed: prior.speed, reversed: prior.reversed,
+      keyframes: prior.speedKeyframes, freezeFrames: prior.freezeFrames,
+      pitchCorrection: prior.pitchCorrection, duration: prior.duration,
+    },
+  };
+}
+
+// All timing fields form a single undoable snapshot, including the original
+// duration for previously saved projects with a non-derived clip length.
 const speedSetRampData: ActionHandler = {
   type: "speed/setRampData",
   validate(action: Action, project: Project): ValidationResult {
@@ -72,33 +80,28 @@ const speedSetRampData: ActionHandler = {
         };
   },
   apply(action: Action, project: Project): void {
-    const params = action.params as {
+    const params = action.params as Pick<Clip, "speed" | "reversed" | "freezeFrames" | "pitchCorrection"> & {
       clipId: string;
-      keyframes?: unknown;
-      freezeFrames?: unknown;
-      pitchCorrection?: unknown;
+      keyframes?: Clip["speedKeyframes"];
+      duration?: number;
     };
-    patchClip(project, params.clipId, {
-      speedKeyframes: params.keyframes as never,
-      freezeFrames: params.freezeFrames as never,
-      pitchCorrection: params.pitchCorrection as never,
-    });
+    const clip = findClip(project, params.clipId);
+    if (!clip) return;
+    const timing = {
+      speed: "speed" in params ? params.speed : clip.speed,
+      reversed: "reversed" in params ? params.reversed : clip.reversed,
+      speedKeyframes: params.keyframes,
+      freezeFrames: params.freezeFrames,
+      pitchCorrection: params.pitchCorrection,
+    };
+    const effective = speedForClip({ ...clip, ...timing }).getEffectiveDuration(clip.id);
+    patchClip(project, clip.id, { ...timing, duration: params.duration ?? (effective || clip.duration) });
   },
   invert(action: Action, projectBefore: Project): Action | null {
     const params = action.params as { clipId: string };
     const prior = findClip(projectBefore, params.clipId);
     if (!prior) return null;
-    return {
-      type: "speed/setRampData",
-      id: `inverse-${action.id}`,
-      timestamp: Date.now(),
-      params: {
-        clipId: params.clipId,
-        keyframes: prior.speedKeyframes,
-        freezeFrames: prior.freezeFrames,
-        pitchCorrection: prior.pitchCorrection,
-      },
-    };
+    return restoreTiming(action, prior);
   },
 };
 

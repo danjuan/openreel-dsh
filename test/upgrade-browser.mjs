@@ -232,6 +232,31 @@ async function verifyTemplateDraft(page, open, original) {
   console.log('Legacy template text, settings, clip recipe and rendered picture survived upgrade and re-save.')
 }
 
+// The first edit of a v1 draft migrates its original Blob. Abort after
+// scheduling the writes to verify that the old draft remains readable.
+async function probeWrites(frame, abortOnce) {
+  return frame.evaluate((iframe, abort) => {
+    const w = iframe.contentWindow
+    const proto = w.IDBObjectStore.prototype
+    const writes = w.testWrites = []
+    for (const op of ['add', 'put']) {
+      const original = proto[op]
+      proto[op] = function(value, key) {
+        const result = original.call(this, value, key)
+        if (this.name === 'projects') {
+          const count = value.project?.mediaLibrary.items.filter(item => item.blob?.size).length ?? 0
+          writes.push({ count, media: !!value.blob?.size, version: value.version })
+          if (value.project && abort) {
+            abort = false
+            this.transaction.abort()
+          }
+        }
+        return result
+      }
+    }
+  }, abortOnce)
+}
+
 async function verifyUpgrade(page, open, saved) {
   for (const different of [{ sessionId: 'other-session' }, { workspaceId: 'other-workspace' }]) {
     const blank = await (await open({ ...scope, ...different })).read()
@@ -241,13 +266,35 @@ async function verifyUpgrade(page, open, saved) {
   }
   const restored = await open()
   assert.deepEqual(await restored.read(), saved)
+  const fonts = await restored.frame.evaluate(async f => {
+    const doc = f.contentDocument
+    const faces = await doc.fonts.load('400 16px "DM Sans"', 'OpenReel')
+    const fontCSS = [...doc.querySelectorAll('style')].map(s => s.textContent)
+      .find(css => css.includes('@font-face') && css.includes('DM Sans')) || ''
+    const urls = fontCSS.match(/blob:[^)]+/g) || []
+    return { loaded: faces.length, rules: urls.length, files: new Set(urls).size }
+  })
+  assert.ok(fonts.loaded && fonts.files && fonts.rules > fonts.files, JSON.stringify(fonts))
+  console.log('Offline fonts loaded.', fonts)
   const clipId = saved.tracks.flatMap(track => track.clips)[0].id
-  await restored.execute({ action: 'trim', clipId, expectedRevision: saved.revision, duration: 1 })
-  const changed = await restored.read()
+  const trim = { action: 'trim', clipId, expectedRevision: saved.revision, duration: 1 }
+  await probeWrites(restored.frame, true)
+  await assert.rejects(restored.execute(trim), /save|abort|transaction/i)
+  assert.deepEqual(await restored.read(), saved)
+  const migrated = await open()
+  assert.deepEqual(await migrated.read(), saved)
+  await probeWrites(migrated.frame, false)
+  await migrated.execute(trim)
+  const writes = await migrated.frame.evaluate(f => f.contentWindow.testWrites)
+  assert.equal(writes.filter(w => w.media).length, 1)
+  assert.deepEqual(writes.map(w => w.count), [0, 0])
+  const changed = await migrated.read()
+  console.log('Aborted migration preserved old media. Successful retry wrote one independent source.')
   assert.equal(changed.duration, 1)
   assert.equal(changed.revision, saved.revision + 1)
   const reopened = await open()
   assert.deepEqual(await reopened.read(), changed)
+  await probeWrites(reopened.frame, false)
   await reopened.editor.getByTestId('timeline-tracks-scroll').getByText('purple.mp4').first().waitFor()
   // Export from the recovered draft to prove the original media bytes still
   // decode, not just that a file name survived the restart.
@@ -291,6 +338,46 @@ async function verifyUpgrade(page, open, saved) {
   const pixels = await exportFrame(page, editor, 'captioned', '0.5')
   assert.ok(pixels.some((n, i) => i % 3 === 1 && n > 160), 'Caption is obscured by the video')
   console.log('Imported subtitle is visible in the exported movie.')
+  await reopened.tools.getByRole('button', { name: '保存草稿' }).click()
+  await reopened.tools.locator(".dsh-draft-status").filter({ hasText: /已保存/ }).waitFor()
+  const captioned = await reopened.read()
+  const appended = await reopened.execute({
+    action: 'insert', expectedRevision: captioned.revision, duration: 2, mediaId: changed.media[0].id,
+  })
+  assert.equal(appended.duration, 3)
+  assert.ok(appended.tracks.some(track => track.role === 'captions' && track.editable === false))
+  assert.ok(appended.tracks.some(track => track.clips.some(clip => clip.startTime === 1 && clip.duration === 2)))
+  const undo = editor.getByRole('button', { name: '撤销', exact: true })
+  await undo.click()
+  await reopened.tools.locator('.dsh-draft-status').filter({ hasText: '未保存' }).waitFor()
+  await reopened.tools.getByRole('button', { name: '保存草稿' }).click()
+  await reopened.tools.locator(".dsh-draft-status").filter({ hasText: /已保存/ }).waitFor()
+  assert.equal((await reopened.read()).duration, 1)
+  await editor.getByRole('button', { name: '重做', exact: true }).click()
+  await reopened.tools.locator('.dsh-draft-status').filter({ hasText: '未保存' }).waitFor()
+  await reopened.tools.getByRole('button', { name: '保存草稿' }).click()
+  await reopened.tools.locator(".dsh-draft-status").filter({ hasText: /已保存/ }).waitFor()
+  assert.equal((await reopened.read()).duration, 3)
+  const changes = await reopened.frame.evaluate(f => f.contentWindow.testWrites)
+  assert.ok(changes.length >= 4)
+  assert.ok(changes.every(w => !w.media && !w.count && w.version === 2))
+  console.log('Subtitle, append, undo and redo saved without rewriting source blobs.')
+  console.log('Video append after captions, undo, save and redo passed.')
+  for (const width of [390, 440, 768, 1500]) {
+    await page.setViewportSize({ width, height: 900 })
+    await undo.waitFor()
+    await editor.locator('button.pi-timeline-history').first().waitFor({ state: width < 650 ? 'hidden' : 'visible' })
+    const box = await reopened.tools.locator('.pi-editor-export').boundingBox()
+    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, JSON.stringify({ width, box }))
+  }
+  console.log('History controls and export reachable across four viewport widths.')
+  await reopened.tools.locator('.dsh-draft-name').click()
+  page.once('dialog', dialog => dialog.accept())
+  await editor.getByText('保存为旧版草稿格式', { exact: true }).click()
+  await editor.getByText('已保存为旧版草稿格式', { exact: true }).first().waitFor()
+  const lastWrite = await reopened.frame.evaluate(f => f.contentWindow.testWrites.at(-1))
+  assert.equal(lastWrite.version, 1)
+  assert.equal(lastWrite.count, 1)
 }
 
 try {
@@ -313,6 +400,13 @@ try {
     if (template) await verifyTemplateDraft(page, open, template)
   })
   console.log('OpenReel ' + newBundle.version + ' restored the draft, isolated other conversations, edited and exported the clip.')
+  await withBundle(oldBundle, async (page, open) => {
+    const original = await open()
+    const result = await original.read()
+    assert.equal(result.duration, 3)
+    assert.equal(result.media[0].name, 'purple.mp4')
+    console.log('Old editor reopened the explicit compatibility save with media and timeline.')
+  })
 } catch (error) {
   console.error(String(error.stack || error).slice(0, 1200))
   process.exitCode = 1

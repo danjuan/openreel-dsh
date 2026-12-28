@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from "uuid";
 import type { StoreApi } from "zustand";
-import type { Action, Project } from "@openreel/core";
+import type { Action, Project, Track } from "@openreel/core";
 import { withUniversalTracksCapability } from "@openreel/core";
 import type { ProjectState } from "../project-store";
 import { isPiEmbedded } from "../../pi/environment";
@@ -31,6 +31,17 @@ export type TrackSlice = Pick<
   | "getTrack"
   | "consolidateTrack"
 >;
+
+export function groupTrackPair(tracks: Track[], source: Track, partner: Track): Track[] {
+  if (source.id === partner.id || (source.groupId && source.groupId === partner.groupId)) return tracks;
+  const groupId = source.groupId ?? partner.groupId ?? `track-group-${uuidv4()}`;
+  const merged = new Set([source.groupId, partner.groupId]);
+  return tracks.map(track =>
+    track.id === source.id || track.id === partner.id || (track.groupId && merged.has(track.groupId))
+      ? { ...track, groupId }
+      : track,
+  );
+}
 
 export function createTrackSlice(set: Set, get: Get): TrackSlice {
   return {
@@ -253,23 +264,12 @@ export function createTrackSlice(set: Set, get: Get): TrackSlice {
         (track) => track.id === partnerTrackId,
       );
       if (!partner || partner.id === source.id) return false;
-      const groupId = source.groupId ?? partner.groupId ?? `track-group-${uuidv4()}`;
-      const mergedGroupIds = new Set(
-        [source.groupId, partner.groupId].filter(Boolean) as string[],
-      );
+      const tracks = groupTrackPair(project.timeline.tracks, source, partner);
+      if (tracks === project.timeline.tracks) return true;
       set({
         project: {
           ...project,
-          timeline: {
-            ...project.timeline,
-            tracks: project.timeline.tracks.map((track) =>
-              track.id === source.id ||
-              track.id === partner.id ||
-              (track.groupId ? mergedGroupIds.has(track.groupId) : false)
-                ? { ...track, groupId }
-                : track,
-            ),
-          },
+          timeline: { ...project.timeline, tracks },
           modifiedAt: Date.now(),
         },
       });

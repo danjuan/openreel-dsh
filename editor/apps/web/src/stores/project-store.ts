@@ -38,6 +38,7 @@ import type {
 import {
   ActionExecutor,
   ActionHistory,
+  recordTrackEdit,
   getBuiltInEditingTemplate,
   getBuiltInEditingTemplates,
   getMotionPreset,
@@ -68,7 +69,7 @@ import type {
 } from "../bridges/effects-bridge";
 import { getEffectsBridge } from "../bridges/effects-bridge";
 import { getTransitionBridge } from "../bridges/transition-bridge";
-import { useEngineStore } from "./engine-store";
+import { ensureChromaKeyEngine, useEngineStore } from "./engine-store";
 import {
   createEmptyProject,
   calculateTimelineDuration,
@@ -127,6 +128,8 @@ export interface ProjectState {
     settings?: Partial<ProjectSettings>,
   ) => void;
   loadProject: (project: Project) => void;
+  applyTrackEdit: (tracks: Track[], label: string, modifiedAt?: number) => void;
+  unlinkAudio: (clipId: string) => Promise<ActionResult>;
   renameProject: (name: string) => Promise<ActionResult>;
   updateSettings: (settings: Partial<ProjectSettings>) => Promise<ActionResult>;
   setCanvasBackground: (
@@ -136,7 +139,7 @@ export interface ProjectState {
 
   // Media library actions
   importMedia: (file: File) => Promise<ActionResult>;
-  deleteMedia: (mediaId: string) => Promise<ActionResult>;
+  deleteMedia: (mediaId: string, confirmedClipIds?: readonly string[]) => Promise<ActionResult>;
   replaceMediaAsset: (mediaId: string, file: File, sourceFolder?: string) => Promise<ActionResult>;
   renameMedia: (mediaId: string, name: string) => Promise<ActionResult>;
   getMediaItem: (mediaId: string) => MediaItem | undefined;
@@ -715,10 +718,21 @@ export const useProjectStore = create<ProjectState>()(
       });
     };
 
+    const syncChromaKeys = (project: Project) => {
+      const engine = useEngineStore.getState().chromaKeyEngine;
+      engine?.clearAllSettings();
+      for (const track of project.timeline.tracks) {
+        for (const clip of track.clips) {
+          if (clip.chromaKey) ensureChromaKeyEngine().setSettings(clip.id, clip.chromaKey);
+        }
+      }
+    };
+
     const syncProjectEffectsBridge = (
       nextProject: Project,
       previousProject?: Project,
     ): void => {
+      syncChromaKeys(nextProject);
       const effectsBridge = getEffectsBridge();
       if (!effectsBridge.isInitialized()) {
         return;
@@ -1688,6 +1702,18 @@ export const useProjectStore = create<ProjectState>()(
         });
       },
 
+      // Apply only the reviewed tracks. A normal edit must preserve the active
+      // editor, clipboard, playhead, selection and previous undo entries.
+      applyTrackEdit: (tracks, label, modifiedAt = Date.now()) => {
+        const { project, actionHistory } = get();
+        const next = { ...project, modifiedAt, timeline: { ...project.timeline, tracks } };
+        next.timeline.duration = calculateTimelineDuration(next);
+        recordTrackEdit(actionHistory, project.timeline.tracks, tracks, label);
+        syncProjectEffectsBridge(next, project);
+        syncProjectTransitionsBridge(next, project);
+        set({ project: next, clipRedoStack: [], templateRedoStack: [], redoJournal: [] });
+      },
+
       loadProject: (incomingProject: Project) => {
         const motionNormalized = normalizeProjectMotionFields(incomingProject);
         const project: Project = {
@@ -1751,8 +1777,9 @@ export const useProjectStore = create<ProjectState>()(
                 const handle = await loadFileHandle(item.sourceFile.name, item.sourceFile.size);
                 if (!handle) { stillMissing.push(item); continue; }
                 const file = await handle.getFile();
-                await get().replaceMediaAsset(item.id, file, item.sourceFile.folder);
-                restored++;
+                const result = await get().replaceMediaAsset(item.id, file, item.sourceFile.folder);
+                if (result.success) restored++;
+                else stillMissing.push(item);
               } catch {
                 stillMissing.push(item); // stale handle
               }
@@ -1776,8 +1803,8 @@ export const useProjectStore = create<ProjectState>()(
                     const entry = fileMap.get(`${item.sourceFile.name.toLowerCase()}:${item.sourceFile.size}`);
                     if (entry) {
                       try {
-                        await get().replaceMediaAsset(item.id, entry.file, entry.folder);
-                        restored++;
+                        const result = await get().replaceMediaAsset(item.id, entry.file, entry.folder);
+                        if (result.success) restored++;
                       } catch { /* skip */ }
                     }
                   }
@@ -2779,6 +2806,11 @@ export const useProjectStore = create<ProjectState>()(
         }
         const result = await actionExecutor.execute(action, project);
         if (result.success) {
+          if (action.type === "clip/setChromaKey") {
+            const clip = get().getClip(action.params.clipId as string);
+            if (clip?.chromaKey) ensureChromaKeyEngine().setSettings(clip.id, clip.chromaKey);
+            else if (clip) useEngineStore.getState().chromaKeyEngine?.clearSettings(clip.id);
+          }
           set({ project: { ...project } });
         }
         return result;

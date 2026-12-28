@@ -14,6 +14,7 @@ import {
   getMotionShaderDef,
   listGeneratedMotionShaders,
 } from "@openreel/core/motion/shaders";
+import { getClipMediaCapabilities } from "@openreel/core";
 import { createEmptyProject } from "./project/project-helpers";
 
 const {
@@ -2027,6 +2028,147 @@ describe("ProjectStore", () => {
       };
     };
 
+    it("separates all streams atomically, protecting occupied tracks and preserving the original mix", async () => {
+      const source = createProjectWithVideoClip(2);
+      const track = source.timeline.tracks[0];
+      const video = { ...track.clips[0], volume: 0.42, fade: { fadeIn: 1, fadeOut: 2 }, audioTrackIndex: 1 };
+      const occupied = {
+        ...track, id: "music", type: "audio" as const, locked: true,
+        clips: [{ ...video, id: "music-clip", trackId: "music" }],
+      };
+      const original = [{ ...track, clips: [video] }, occupied];
+      const store = useProjectStore.getState;
+      store().loadProject({ ...source, timeline: { ...source.timeline, tracks: original } });
+      const before = structuredClone(store().project.timeline.tracks);
+      expect((await store().separateAudio(video.id)).success).toBe(true);
+      const separated = store().project.timeline.tracks;
+      expect(original).toEqual(before);
+      expect(separated[1]).toEqual(occupied);
+      expect(separated).toHaveLength(4);
+      expect(separated[0].clips[0]).toMatchObject({ volume: 0, metadata: { audioDetached: true } });
+      expect(getClipMediaCapabilities(separated[0].clips[0], source.mediaLibrary.items[0]))
+        .toEqual({ visual: true, audio: false });
+      expect(separated.slice(2).map(t => t.muted)).toEqual([true, false]);
+      for (const [index, audio] of separated.slice(2).entries()) {
+        expect(audio.clips[0]).toMatchObject({
+          audioTrackIndex: index, volume: video.volume, fade: video.fade,
+          metadata: { audioOnly: true, separatedFromClipId: video.id },
+        });
+        expect(getClipMediaCapabilities(audio.clips[0], source.mediaLibrary.items[0]))
+          .toEqual({ visual: false, audio: true });
+      }
+      expect((await store().separateAudio(video.id)).success).toBe(false);
+      expect((await store().separateAudio(separated[2].clips[0].id)).success).toBe(false);
+      expect((await store().undo()).success).toBe(true);
+      expect(store().project.timeline.tracks).toEqual(before);
+      expect(store().canUndo()).toBe(false);
+      expect((await store().redo()).success).toBe(true);
+      expect(store().project.timeline.tracks).toEqual(separated);
+    });
+
+    it.each([{ locked: true }, { groupId: "captions" }])(
+      "rejects separation on a protected source track %o without writing history",
+      async flags => {
+        const project = createProjectWithVideoClip(1);
+        const store = useProjectStore.getState;
+        store().loadProject({ ...project, timeline: {
+          ...project.timeline, tracks: [{ ...project.timeline.tracks[0], ...flags }],
+        } });
+        const before = store().project;
+        expect((await store().separateAudio("video-clip-1")).success).toBe(false);
+        expect(store().project).toBe(before);
+        expect(store().canUndo()).toBe(false);
+      },
+    );
+
+    it("moves linked clips together, then unlinks both sides without restoring video sound or picture", async () => {
+      const store = useProjectStore.getState;
+      const project = createProjectWithVideoClip(2);
+      store().loadProject(project);
+      await store().separateAudio("video-clip-1");
+      const audio = store().project.timeline.tracks[1].clips[0];
+      expect((await store().moveTimelineItem(audio.id, 2, audio.trackId)).success).toBe(true);
+      expect(store().project.timeline.tracks.map(t => t.clips[0].startTime)).toEqual([2, 2, 2]);
+      const linked = store().project.timeline.tracks;
+      expect((await store().unlinkAudio(audio.id)).success).toBe(true);
+      const source = store().getClip("video-clip-1")!;
+      expect(source.metadata).toMatchObject({ audioDetached: true, audioLinkReleased: true });
+      expect(getClipMediaCapabilities(source, project.mediaLibrary.items[0]).audio).toBe(false);
+      for (const { clips } of store().project.timeline.tracks.slice(1)) {
+        expect(clips[0].metadata?.separatedFromClipId).toBeUndefined();
+        expect(getClipMediaCapabilities(clips[0], project.mediaLibrary.items[0]).visual).toBe(false);
+      }
+      await store().undo();
+      expect(store().project.timeline.tracks).toEqual(linked);
+      await store().redo();
+      await store().moveClip(source.id, 3);
+      expect(store().project.timeline.tracks.map(t => t.clips[0].startTime)).toEqual([3, 2, 2]);
+    });
+
+    async function multiSelection() {
+      const store = useProjectStore.getState;
+      const project = createProjectWithVideoClip(2);
+      const track = project.timeline.tracks[0];
+      track.clips.push({ ...track.clips[0], id: "following", startTime: 10 });
+      store().loadProject(project);
+      await store().separateAudio("video-clip-1");
+      return store;
+    }
+
+    it("moves mixed selections and all linked streams in one edit even if both sides are selected", async () => {
+      const store = await multiSelection();
+      const before = structuredClone(store().project.timeline.tracks);
+      const audio = before[1].clips[0].id;
+      const updates: Project[] = [];
+      const unsubscribe = useProjectStore.subscribe(({ project }) => updates.push(project));
+      const result = await store().moveClips([
+        { clipId: "video-clip-1", startTime: 10 },
+        { clipId: audio, startTime: 10 },
+        { clipId: "following", startTime: 20 },
+      ]);
+      unsubscribe();
+      expect(result.success).toBe(true);
+      expect(updates).toHaveLength(1);
+      const moved = store().project.timeline.tracks;
+      expect(moved.map(t => t.clips.map(c => c.startTime))).toEqual([[10, 20], [10], [10]]);
+      await store().undo();
+      expect(store().project.timeline.tracks).toEqual(before);
+      await store().redo();
+      expect(store().project.timeline.tracks).toEqual(moved);
+    });
+
+    it("expands separate linked groups when only the sound or picture of each is moved", async () => {
+      const store = await multiSelection();
+      await store().separateAudio("following");
+      const firstAudio = store().project.timeline.tracks[1].clips[0].id;
+      const result = await store().moveClips([
+        { clipId: firstAudio, startTime: 2 },
+        { clipId: "following", startTime: 12 },
+      ]);
+      expect(result.success).toBe(true);
+      expect(store().project.timeline.tracks.map(t => t.clips.map(c => c.startTime)))
+        .toEqual([[2, 12], [2], [2], [12], [12]]);
+    });
+
+    it("rejects conflicting or out-of-range batches without moving any item", async () => {
+      const store = await multiSelection();
+      const before = store().project;
+      const audio = before.timeline.tracks[1].clips[0].id;
+      const historyCount = store().actionHistory.getUndoStackSize();
+      for (const move of [
+        { clipId: "following", startTime: 5 },
+        { clipId: "following", startTime: -1 },
+        { clipId: "following", startTime: 14, trackId: "missing" },
+        { clipId: audio, startTime: 3 },
+        { clipId: audio, startTime: NaN },
+      ]) {
+        expect((await store().moveClips([{ clipId: "video-clip-1", startTime: 2 }, move])).success)
+          .toBe(false);
+        expect(store().project).toBe(before);
+        expect(store().actionHistory.getUndoStackSize()).toBe(historyCount);
+      }
+    });
+
     it("should create one audio clip when media has a single audio track", async () => {
       useProjectStore.getState().loadProject(createProjectWithVideoClip(1));
       const result = await useProjectStore.getState().separateAudio("video-clip-1");
@@ -2214,22 +2356,49 @@ describe("ProjectStore - Subtitles (consolidated into text clips)", () => {
     graphicsEngine?.loadStickerClips([]);
   });
 
-  it.skip("should add a subtitle - skipped: subtitles consolidated into text clips", () => {
-    // Subtitles are now created as text clips on a Captions track
-    // The addSubtitle function creates text clips, but getSubtitle reads from the old subtitles array
-    // This test is skipped until the API is fully migrated
+  const cue = { id: "1", text: "Opening line", startTime: 1.25, endTime: 3.5 };
+
+  it("adds subtitles as editable text without duplicating legacy cues", async () => {
+    const store = useProjectStore.getState();
+    await store.addSubtitle(cue);
+    const project = store.getFullProject();
+    const row = project.timeline.tracks.find(track => track.role === "captions");
+    expect(row).toBeDefined();
+    expect(project.timeline.subtitles).toEqual([]);
+    expect(project.textClips).toEqual([
+      expect.objectContaining({ trackId: row?.id, text: cue.text, startTime: 1.25, duration: 2.25 }),
+    ]);
   });
 
-  it.skip("should remove a subtitle - skipped: subtitles consolidated into text clips", () => {
-    // Subtitles are now created as text clips on a Captions track
+  it("removes a caption and restores it with the same text clip ID on undo", async () => {
+    const store = useProjectStore.getState();
+    await store.addSubtitle(cue);
+    const [original] = store.getAllTextClips();
+    expect(store.deleteTextClip(original.id)).toBe(true);
+    expect(store.getAllTextClips()).toEqual([]);
+    expect((await store.undo()).success).toBe(true);
+    expect(store.getTextClip(original.id)).toEqual(original);
+    await store.redo();
+    expect(store.getTextClip(original.id)).toBeUndefined();
   });
 
-  it.skip("should update a subtitle - skipped: subtitles consolidated into text clips", () => {
-    // Subtitles are now created as text clips on a Captions track
+  it("updates caption text and restores original wording on undo", async () => {
+    const store = useProjectStore.getState();
+    await store.addSubtitle(cue);
+    const [original] = store.getAllTextClips();
+    store.updateTextContent(original.id, "Corrected");
+    expect(store.getTextClip(original.id)).toEqual({ ...original, text: "Corrected" });
+    await store.undo();
+    expect(store.getTextClip(original.id)).toEqual(original);
   });
 
-  it.skip("should export SRT - skipped: subtitles consolidated into text clips", () => {
-    // SRT export now uses text clips from Captions track
+  it("exports SRT from caption rows without including unrelated titles", async () => {
+    const store = useProjectStore.getState();
+    await store.addTrack("text");
+    const titleTrack = store.getFullProject().timeline.tracks[0];
+    expect(store.createTextClip(titleTrack.id, 0, "Opening credits", 2)).toBeTruthy();
+    await store.addSubtitle(cue);
+    expect(await store.exportSRT()).toBe("1\n00:00:01,250 --> 00:00:03,500\nOpening line");
   });
 
   it("should get subtitle style presets", async () => {

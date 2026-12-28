@@ -1,7 +1,8 @@
 import { v4 as uuidv4 } from "uuid";
 import type { StoreApi } from "zustand";
-import type { Action, ActionResult } from "@openreel/core";
+import type { Action } from "@openreel/core";
 import type { ProjectState } from "../project-store";
+import { moveClipsTogether, moveLinkedAudio, separateClipAudio, unlinkClipAudio } from "./linked-audio";
 import { calculateTimelineDuration } from "./index";
 
 type Get = StoreApi<ProjectState>["getState"];
@@ -12,6 +13,7 @@ export type ClipSlice = Pick<
   | "addClip"
   | "addClipToNewTrack"
   | "separateAudio"
+  | "unlinkAudio"
   | "removeClip"
   | "moveClip"
   | "closeGapBeforeClip"
@@ -97,117 +99,8 @@ export function createClipSlice(set: Set, get: Get): ClipSlice {
       return result;
     },
 
-    separateAudio: async (clipId: string) => {
-      const { project, actionExecutor } = get();
-      const videoClip = project.timeline.tracks
-        .flatMap((t) => t.clips)
-        .find((c) => c.id === clipId);
-      if (!videoClip) {
-        return {
-          success: false,
-          error: { code: "CLIP_NOT_FOUND" as const, message: "Clip not found" },
-        };
-      }
-
-      const mediaItem = project.mediaLibrary.items.find(
-        (m) => m.id === videoClip.mediaId,
-      );
-      if (
-        !mediaItem ||
-        mediaItem.type !== "video" ||
-        !mediaItem.metadata?.channels ||
-        mediaItem.metadata.channels === 0
-      ) {
-        return {
-          success: false,
-          error: {
-            code: "MEDIA_NOT_FOUND" as const,
-            message: "Media has no audio to separate",
-          },
-        };
-      }
-
-      const audioTrackCount = mediaItem.metadata.audioTrackCount ?? 1;
-
-      const projectCopy = structuredClone(project);
-      const existingAudioCount = projectCopy.timeline.tracks.filter(
-        (t) => t.type === "audio",
-      ).length;
-
-      const newTrackIds: string[] = [];
-      for (let i = existingAudioCount; i < audioTrackCount; i++) {
-        const newTrackId = uuidv4();
-        newTrackIds.push(newTrackId);
-        const trackAction: Action = {
-          type: "track/add",
-          id: uuidv4(),
-          timestamp: Date.now(),
-          params: { trackType: "audio", trackId: newTrackId },
-        };
-        const trackResult = await actionExecutor.execute(
-          trackAction,
-          projectCopy,
-        );
-        if (!trackResult.success) {
-          return {
-            success: false,
-            error: {
-              code: "TRACK_NOT_FOUND" as const,
-              message: "Failed to create audio track",
-            },
-          };
-        }
-      }
-
-      const audioTimelineTracks = projectCopy.timeline.tracks.filter(
-        (t) => t.type === "audio",
-      );
-      if (audioTimelineTracks.length === 0) {
-        return {
-          success: false,
-          error: {
-            code: "TRACK_NOT_FOUND" as const,
-            message: "Could not find or create audio track",
-          },
-        };
-      }
-
-      let lastResult: ActionResult = { success: true };
-      for (let trackIdx = 0; trackIdx < audioTrackCount; trackIdx++) {
-        const targetTrack = audioTimelineTracks[trackIdx];
-        if (!targetTrack) break;
-        const action: Action = {
-          type: "clip/add",
-          id: uuidv4(),
-          timestamp: Date.now(),
-          params: {
-            trackId: targetTrack.id,
-            mediaId: videoClip.mediaId,
-            startTime: videoClip.startTime,
-            duration: videoClip.duration,
-            inPoint: videoClip.inPoint,
-            outPoint: videoClip.outPoint,
-            speed: videoClip.speed,
-            reversed: videoClip.reversed,
-            audioTrackIndex: trackIdx,
-          },
-        };
-        lastResult = await actionExecutor.execute(action, projectCopy);
-        if (!lastResult.success) break;
-      }
-
-      if (lastResult.success) {
-        for (const track of projectCopy.timeline.tracks) {
-          const clipIndex = track.clips.findIndex((c) => c.id === clipId);
-          if (clipIndex !== -1) {
-            (track.clips[clipIndex] as unknown as { volume: number }).volume = 0;
-            break;
-          }
-        }
-        set({ project: { ...projectCopy, modifiedAt: Date.now() } });
-      }
-      return lastResult;
-    },
+    separateAudio: async clipId => separateClipAudio(get(), clipId),
+    unlinkAudio: async clipId => unlinkClipAudio(get(), clipId),
 
     removeClip: async (clipId: string) => {
       const { project, actionExecutor } = get();
@@ -223,7 +116,10 @@ export function createClipSlice(set: Set, get: Get): ClipSlice {
     },
 
     moveClip: async (clipId: string, startTime: number, trackId?: string) => {
-      const { project, actionExecutor } = get();
+      const { project, actionExecutor, getClip } = get();
+      const clip = getClip(clipId);
+      const linked = clip && moveLinkedAudio(get(), clip, startTime, trackId);
+      if (linked) return linked;
       const action: Action = {
         type: "clip/move",
         id: uuidv4(),
@@ -257,31 +153,7 @@ export function createClipSlice(set: Set, get: Get): ClipSlice {
           moves[0].trackId,
         );
       }
-      const { actionExecutor } = get();
-      const history = actionExecutor.getHistory();
-      history.beginGroup("Move clips");
-      try {
-        let lastResult: ActionResult = { success: true };
-        for (const move of moves) {
-          const { project } = get();
-          const action: Action = {
-            type: "clip/move",
-            id: uuidv4(),
-            timestamp: Date.now(),
-            params: {
-              clipId: move.clipId,
-              startTime: move.startTime,
-              trackId: move.trackId,
-            },
-          };
-          lastResult = await actionExecutor.execute(action, project);
-          if (!lastResult.success) break;
-          set({ project: { ...project } });
-        }
-        return lastResult;
-      } finally {
-        history.endGroup();
-      }
+      return moveClipsTogether(get(), moves);
     },
 
     trimClip: async (clipId: string, inPoint?: number, outPoint?: number) => {

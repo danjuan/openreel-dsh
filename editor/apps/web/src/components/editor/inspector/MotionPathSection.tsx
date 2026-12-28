@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
 import { ToolcraftClickableCard as ClickableCard } from "@openreel/ui";
@@ -6,14 +6,9 @@ import { ToolcraftIconButton as IconButton } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
 import { MockToggle } from "./shell/InspectorControls";
 import { Route, Trash2, Plus, Eye, EyeOff } from "@/icons/lucide-compat";
-import { useProjectStore } from "../../../stores/project-store";
+import { useClipMotionPath } from "./use-clip-motion-path";
 import { useUIStore } from "../../../stores/ui-store";
-import { useEngineStore } from "../../../stores/engine-store";
-import {
-  getGSAPEngine,
-  generateDefaultControlPoints,
-  type GSAPMotionPathPoint,
-} from "@openreel/core";
+import { generateDefaultControlPoints, type ClipMotionPath } from "@openreel/core";
 
 interface MotionPathSectionProps {
   clipId: string;
@@ -22,133 +17,49 @@ interface MotionPathSectionProps {
 export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
   clipId,
 }) => {
-  const { getClip, project } = useProjectStore();
+  const { clip, path: motionPath, update, width, locked } = useClipMotionPath(clipId);
   const { motionPathMode, motionPathClipId, setMotionPathMode } = useUIStore();
-  const getGraphicsEngine = useEngineStore((state) => state.getGraphicsEngine);
-  const getTitleEngine = useEngineStore((state) => state.getTitleEngine);
-  const [forceUpdate, setForceUpdate] = useState(0);
-
-  const clip = useMemo(() => {
-    const timelineClip = getClip(clipId);
-    if (timelineClip) return timelineClip;
-
-    const graphicsEngine = getGraphicsEngine();
-    const svgClip = graphicsEngine?.getSVGClip(clipId);
-    if (svgClip) return svgClip;
-
-    const shapeClip = graphicsEngine?.getShapeClip(clipId);
-    if (shapeClip) return shapeClip;
-
-    const stickerClip = graphicsEngine?.getStickerClip(clipId);
-    if (stickerClip) return stickerClip;
-
-    const titleEngine = getTitleEngine();
-    const textClip = titleEngine?.getTextClip(clipId);
-    if (textClip) return textClip;
-
-    return undefined;
-  }, [clipId, getClip, getGraphicsEngine, getTitleEngine, project.modifiedAt]);
-
-  const gsapEngine = useMemo(() => getGSAPEngine(), []);
-
-  const motionPath = useMemo(() => {
-    return gsapEngine.getMotionPath(clipId);
-  }, [clipId, gsapEngine, forceUpdate]);
-
   const isEditing = motionPathMode && motionPathClipId === clipId;
 
-  const handleEnableToggle = useCallback(
-    (enabled: boolean) => {
-      if (enabled) {
-        const existingPath = gsapEngine.getMotionPath(clipId);
-        if (!existingPath) {
-          const defaultPoints: GSAPMotionPathPoint[] = [
-            { x: 0, y: 0, time: 0 },
-            { x: 100, y: 0, time: 1 },
-          ];
-          gsapEngine.setMotionPath(clipId, {
-            enabled: true,
-            pathType: "bezier",
-            points: generateDefaultControlPoints(defaultPoints),
-            showPath: true,
-            autoOrient: false,
-            alignOrigin: [0.5, 0.5],
-          });
-        } else {
-          gsapEngine.setMotionPath(clipId, { ...existingPath, enabled: true });
-        }
-      } else {
-        const existingPath = gsapEngine.getMotionPath(clipId);
-        if (existingPath) {
-          gsapEngine.setMotionPath(clipId, { ...existingPath, enabled: false });
-        }
-      }
-      setForceUpdate((v) => v + 1);
-    },
-    [clipId, gsapEngine]
-  );
+  function patch(changes: Partial<ClipMotionPath>) {
+    if (motionPath) update({ ...motionPath, ...changes });
+  }
 
-  const handleShowPathToggle = useCallback(
-    (show: boolean) => {
-      const path = gsapEngine.getMotionPath(clipId);
-      if (path) {
-        gsapEngine.setMotionPath(clipId, { ...path, showPath: show });
-        setForceUpdate((v) => v + 1);
-      }
-    },
-    [clipId, gsapEngine]
-  );
-
-  const handleAutoOrientToggle = useCallback(
-    (autoOrient: boolean) => {
-      const path = gsapEngine.getMotionPath(clipId);
-      if (path) {
-        gsapEngine.setMotionPath(clipId, { ...path, autoOrient });
-        setForceUpdate((v) => v + 1);
-      }
-    },
-    [clipId, gsapEngine]
-  );
-
-  const handlePathTypeChange = useCallback(
-    (pathType: "linear" | "bezier" | "catmull-rom") => {
-      const path = gsapEngine.getMotionPath(clipId);
-      if (path) {
-        gsapEngine.setMotionPath(clipId, { ...path, pathType });
-        setForceUpdate((v) => v + 1);
-      }
-    },
-    [clipId, gsapEngine]
-  );
-
-  const handleEditMode = useCallback(() => {
-    if (isEditing) {
-      setMotionPathMode(false);
-    } else {
-      setMotionPathMode(true, clipId);
+  function handleEnableToggle(enabled: boolean) {
+    if (motionPath) patch({ enabled });
+    else if (enabled) {
+      update({
+        enabled, pathType: "bezier", showPath: true, autoOrient: false, alignOrigin: [0.5, 0.5],
+        points: generateDefaultControlPoints([
+          { x: 0, y: 0, time: 0 },
+          { x: 100 / width, y: 0, time: 1 },
+        ]),
+      });
     }
-  }, [isEditing, clipId, setMotionPathMode]);
+    if (!enabled && isEditing) setMotionPathMode(false);
+  }
 
-  const handleAddPoint = useCallback(() => {
-    const path = gsapEngine.getMotionPath(clipId);
-    if (!path) return;
+  function handleAddPoint() {
+    if (!motionPath) return;
+    const points = motionPath.points;
+    const last = points[points.length - 1];
+    // Preserve relative spacing while reserving time for the new final segment.
+    const ratio = (points.length - 1) / points.length;
+    patch({ points: generateDefaultControlPoints([
+      ...points.map(point => ({ ...point, time: point.time * ratio })),
+      { x: last.x + 50 / width, y: last.y, time: 1 },
+    ]) });
+  }
 
-    const lastPoint = path.points[path.points.length - 1];
-    const newPoint: GSAPMotionPathPoint = {
-      x: lastPoint.x + 50,
-      y: lastPoint.y,
-      time: Math.min(1, lastPoint.time + 0.2),
-    };
+  function handleClearPath() {
+    update(undefined);
+    if (isEditing) setMotionPathMode(false);
+  }
 
-    gsapEngine.addGSAPMotionPathPoint(clipId, newPoint);
-    setForceUpdate((v) => v + 1);
-  }, [clipId, gsapEngine]);
-
-  const handleClearPath = useCallback(() => {
-    gsapEngine.removeMotionPath(clipId);
-    setMotionPathMode(false);
-    setForceUpdate((v) => v + 1);
-  }, [clipId, gsapEngine, setMotionPathMode]);
+  function handleEditMode() {
+    if (!isEditing && !motionPath?.showPath) patch({ showPath: true });
+    setMotionPathMode(!isEditing, clipId);
+  }
 
   if (!clip) {
     return (
@@ -165,7 +76,7 @@ export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
   const pointCount = motionPath?.points.length ?? 0;
 
   return (
-    <div className="space-y-4">
+    <fieldset className="space-y-4" disabled={locked}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Route size={14} className="text-primary" />
@@ -193,7 +104,7 @@ export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
                   icon={showPath ? <Eye size={12} /> : <EyeOff size={12} />}
                   variant={showPath ? "primary" : "secondary"}
                   size="sm"
-                  onClick={() => handleShowPathToggle(!showPath)}
+                  onClick={() => patch({ showPath: !showPath })}
                   className={`p-1.5 rounded transition-colors ${
                     showPath
                       ? "bg-primary/20 text-primary"
@@ -210,7 +121,7 @@ export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
               <MockToggle
                 ariaLabel="Auto Orient"
                 checked={autoOrient}
-                onChange={handleAutoOrientToggle}
+                onChange={(value) => patch({ autoOrient: value })}
               />
             </div>
 
@@ -223,7 +134,7 @@ export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
                   <ClickableCard
                     key={type}
                     label={`Set path type to ${type}`}
-                    onClick={() => handlePathTypeChange(type)}
+                    onClick={() => patch({ pathType: type })}
                     className={`py-1.5 rounded text-[9px] capitalize transition-colors ${
                       pathType === type
                         ? "bg-primary text-white"
@@ -303,6 +214,6 @@ export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
           </Card>
         </>
       )}
-    </div>
+    </fieldset>
   );
 };

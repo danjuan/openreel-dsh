@@ -51,6 +51,7 @@ import type {
   CompressionTarget,
   CompressionPlan,
 } from "@openreel/core";
+import { exportLimitNote, exportSummary } from "../../services/quick-export";
 import type { SourceExportMatch } from "../../services/export-source-match";
 import {
   getDeviceProfile,
@@ -320,7 +321,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
       return;
     }
 
-    const settings = effectiveSettings;
+    const settings = webExportAdjustment.settings;
 
     const estimate = estimateExportTime(deviceProfile, {
       width: settings.width,
@@ -331,7 +332,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
     });
 
     setTimeEstimate(estimate);
-  }, [deviceProfile, duration, effectiveSettings]);
+  }, [deviceProfile, duration, webExportAdjustment]);
 
   const handleRunBenchmark = useCallback(async () => {
     if (isBenchmarking) return;
@@ -522,10 +523,8 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                             className="shrink-0"
                             aria-hidden
                           />
-                          Browser limit: exports at{" "}
-                          {matchSourceWebAdjustment.settings.width}×
-                          {matchSourceWebAdjustment.settings.height} ·{" "}
-                          {matchSourceWebAdjustment.settings.frameRate} fps
+                          {exportLimitNote(matchSourceWebAdjustment)} ·{" "}
+                          {exportSummary(matchSourceWebAdjustment.settings)}
                         </div>
                       )}
                     </div>
@@ -1413,10 +1412,8 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                   className="mt-0.5 shrink-0"
                   aria-hidden
                 />
-                Browser safety limits will export this video at{" "}
-                {webExportAdjustment.settings.width}×
-                {webExportAdjustment.settings.height} •{" "}
-                {webExportAdjustment.settings.frameRate}fps.
+                {exportLimitNote(webExportAdjustment)} ·{" "}
+                {exportSummary(webExportAdjustment.settings)}
               </div>
             )}
             {guardrailActive && (

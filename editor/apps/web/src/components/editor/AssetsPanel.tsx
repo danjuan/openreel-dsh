@@ -13,8 +13,10 @@ import type { ShapeType, TextStyle } from "@openreel/core";
 import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
 import { useTimelineStore } from "../../stores/timeline-store";
-import type { MediaItem } from "@openreel/core";
+import { mediaReferences, type MediaItem, type MediaReference, type Project } from "@openreel/core";
+import { usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
 import { AspectRatioMatchDialog } from "./dialogs/AspectRatioMatchDialog";
+import { ProjectCaptionControls } from "./ProjectCaptionControls";
 import { RecipesTab } from "./panels/RecipesTab";
 import {
   EffectsPanel,
@@ -258,12 +260,13 @@ const MediaThumbnail: React.FC<{
     <div className="flex flex-col" data-pi-media-id={item.id}>
       {/* Thumbnail container */}
       <div
-        draggable
+        draggable={!item.isPlaceholder}
         onDragStart={onDragStart}
         onClick={onSelect}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          onAddToTimeline();
+          if (item.isPlaceholder) onReplace?.();
+          else onAddToTimeline();
         }}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
@@ -344,6 +347,53 @@ const MediaThumbnail: React.FC<{
   );
 };
 
+type MediaRemoval = { item: MediaItem; refs: MediaReference[]; project: Project };
+
+function MediaRemovalDialog({ review, close, remove }: {
+  review: MediaRemoval; close: () => void; remove: () => void;
+}) {
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  React.useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  const { refs, item } = review;
+  const blocked = refs.some(ref => ref.protected);
+  return (
+    <dialog className="dsh-review" ref={dialog} aria-labelledby="source-removal-title" onCancel={close}>
+      <h2 id="source-removal-title">
+        {zh() ? `素材有 ${refs.length} 处引用` : `Source used in ${refs.length} places`}
+      </h2>
+      <strong>{item.name}</strong>
+      <ol className="my-2 max-h-[35vh] overflow-auto">
+        {refs.map((ref, index) => (
+          <li key={index}>
+            {ref.name}{ref.startTime !== undefined && ` · ${ref.startTime.toFixed(2)} s`}
+            {ref.protected && (zh() ? " · 受保护" : " · protected")}
+          </li>
+        ))}
+      </ol>
+      <p>
+        {blocked
+          ? (zh() ? "请先在时间线或合成中处理锁定、分组或关联的内容。" : "Resolve locked, grouped or linked items in the timeline or composition first.")
+          : (zh() ? "将从素材库和时间线同时移除。原始文件会保留。" : "Remove the source and the listed clips together. The original file will be kept.")}
+      </p>
+      <footer className="flex-wrap">
+        <button type="button" onClick={close}>{zh() ? "取消" : "Cancel"}</button>
+        <button type="button" onClick={() => { close(); void replacePiDraftMedia(item.id); }}>
+          {zh() ? "替换素材" : "Replace asset"}
+        </button>
+        {!blocked && (
+          <button type="button" onClick={remove}>
+            {zh() ? `删除素材及 ${refs.length} 个片段` : `Remove source and ${refs.length} clip(s)`}
+          </button>
+        )}
+      </footer>
+    </dialog>
+  );
+}
+
 const EmptyState: React.FC = () => (
   <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
     <Upload size={22} className="text-fg-muted" aria-hidden />
@@ -371,6 +421,7 @@ export const AssetsPanel: React.FC = () => {
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState("");
   const [showOnlyMissing, setShowOnlyMissing] = useState(false);
+  const [removal, setRemoval] = useState<MediaRemoval | null>(null);
   const [showAspectRatioDialog, setShowAspectRatioDialog] = useState(false);
   const [aspectRatioDialogData, setAspectRatioDialogData] = useState<{
     videoWidth: number;
@@ -405,7 +456,7 @@ export const AssetsPanel: React.FC = () => {
 
   // Filter media items by the missing-assets toggle, then optional sort
   const baseFilteredItems = mediaItems.filter((item) =>
-    showOnlyMissing ? item.isPlaceholder : true,
+    showOnlyMissing && missingAssetsCount ? item.isPlaceholder : true,
   );
   const filteredItems =
     sortOrder === "none"
@@ -439,13 +490,21 @@ export const AssetsPanel: React.FC = () => {
     [select],
   );
 
-  // Handle media item deletion
-  const handleDeleteItem = useCallback(
-    async (itemId: string) => {
-      await deleteMedia(itemId);
-    },
-    [deleteMedia],
-  );
+  async function removeSource(review: MediaRemoval) {
+    setRemoval(null);
+    if (review.project === useProjectStore.getState().project) {
+      const result = await deleteMedia(review.item.id, review.refs.map(ref => ref.id));
+      if (result.success) return;
+    }
+    toast.error(zh() ? "草稿已更改，请重新检查素材引用。" : "The draft changed. Review the source again.");
+  }
+
+  function handleDeleteItem(item: MediaItem) {
+    const refs = mediaReferences(project).filter(ref => ref.mediaId === item.id);
+    const review = { item, refs, project };
+    if (refs.length) setRemoval(review);
+    else void removeSource(review);
+  }
 
   const handleRelinkFromFolder = useCallback(async () => {
     if (!("showDirectoryPicker" in window)) {
@@ -488,9 +547,10 @@ export const AssetsPanel: React.FC = () => {
       if (entry) {
         setImportProgress(`Relinking ${item.name}…`);
         try {
-          // Save individual file handle for future auto-restore
+          const result = await replaceMediaAsset(item.id, entry.file, dirHandle.name);
+          if (!result.success) continue;
+          // Only remember files that passed source validation.
           try { await saveFileHandle(entry.file.name, entry.file.size, entry.handle); } catch { /* best-effort */ }
-          await replaceMediaAsset(item.id, entry.file, dirHandle.name);
           linked++;
         } catch (err) {
           console.error(`[AssetsPanel] Failed to relink ${item.name}:`, err);
@@ -612,6 +672,7 @@ export const AssetsPanel: React.FC = () => {
       case "media":
         return (
           <div className="flex min-h-0 flex-1 flex-col">
+            <ProjectCaptionControls />
             {filteredItems.length > 0 && (
               <div className="flex items-center gap-2 shrink-0 px-4 py-2">
                 <span className="text-[13px] font-semibold text-fg-2">Project Media</span>
@@ -689,8 +750,8 @@ export const AssetsPanel: React.FC = () => {
                         item={item}
                         isSelected={isSelected(item.id)}
                         onSelect={() => handleSelectItem(item.id)}
-                        onDelete={() => handleDeleteItem(item.id)}
-                        onReplace={item.type === "video" ? () => void replacePiDraftMedia(item.id) : undefined}
+                        onDelete={() => handleDeleteItem(item)}
+                        onReplace={() => void replacePiDraftMedia(item.id)}
                         onDragStart={(e) => handleItemDragStart(e, item)}
                         onAddToTimeline={() => handleAddToTimeline(item)}
                       />
@@ -1027,6 +1088,14 @@ export const AssetsPanel: React.FC = () => {
           {renderSectionContent(activeTab)}
         </div>
       </div>
+
+      {removal && (
+        <MediaRemovalDialog
+          review={removal}
+          close={() => setRemoval(null)}
+          remove={() => void removeSource(removal)}
+        />
+      )}
 
       {aspectRatioDialogData && (
         <AspectRatioMatchDialog

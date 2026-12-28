@@ -168,3 +168,19 @@ describe("clip fx handlers", () => {
     expect(clipOf(project).pitchCorrection ?? false).toBe(false);
   });
 });
+
+it("persists ramp direction, freeze and length in one undoable step", async () => {
+  const project = makeProjectWithClip({ speed: 1 });
+  const executor = new ActionExecutor();
+  const result = await executor.execute(act("speed/setRampData", {
+    clipId: "c1", speed: 2, reversed: true, keyframes: [],
+    freezeFrames: [{ id: "f", clipId: "c1", startTime: 1, sourceTime: 3, duration: 2 }],
+  }), project);
+  expect(result.success).toBe(true);
+  expect(clipOf(project)).toMatchObject({ speed: 2, reversed: true, duration: 4.5 });
+  await executor.undo(project);
+  expect(clipOf(project).duration).toBe(5);
+  expect(clipOf(project).reversed).toBeFalsy();
+  await executor.redo(project);
+  expect(clipOf(project)).toMatchObject({ speed: 2, reversed: true, duration: 4.5 });
+});

@@ -54,6 +54,8 @@ export interface MediaLibrary {
 
 export interface MediaItem {
   readonly id: string;
+  /** Changes on replacement. Older items use id as their initial revision. */
+  readonly sourceRevision?: string;
   readonly name: string;
   readonly type: "video" | "audio" | "image";
   readonly fileHandle: FileSystemFileHandle | null;

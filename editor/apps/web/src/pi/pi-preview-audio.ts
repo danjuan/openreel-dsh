@@ -1,4 +1,5 @@
-import { getAudioEngine, trackHasAudioItems, type Project } from "@openreel/core";
+import { getAudioEngine, type Project } from "@openreel/core";
+import { trackOverview } from "../components/editor/timeline/track-overview";
 import type { AudioClipSchedule } from "@openreel/core/audio/realtime-audio-graph";
 
 const windowSeconds = 5;
@@ -6,14 +7,20 @@ const windowSeconds = 5;
 /** Keep only the current and upcoming mixed output windows in the editor. */
 export class PiPreviewAudio {
   private readonly trackId: string | undefined;
+  private readonly audioEnd: number;
   private readonly ready = new Map<number, AudioClipSchedule | null>();
   private rendering: { start: number; promise: Promise<void> } | undefined;
   private generation = 0;
 
   constructor(private readonly project: Project) {
-    const tracks = project.timeline.tracks.filter(track => trackHasAudioItems(project, track.id));
+    const tracks = project.timeline.tracks.filter(track => !track.hidden && trackOverview(project, track.id).audio);
     const solo = tracks.some(track => track.solo);
-    this.trackId = tracks.find(track => !track.muted && (!solo || track.solo))?.id;
+    const audible = tracks.filter(track => !track.muted && (!solo || track.solo));
+    this.trackId = audible[0]?.id;
+    // A speed edit can change the last clip independently of the saved duration.
+    this.audioEnd = audible.reduce((end, track) => track.clips.reduce(
+      (last, clip) => Math.max(last, clip.startTime + clip.duration), end,
+    ), 0);
   }
 
   private start(time: number): number {
@@ -22,7 +29,7 @@ export class PiPreviewAudio {
 
   private load(start: number): Promise<void> {
     const trackId = this.trackId;
-    const duration = Math.min(windowSeconds, this.project.timeline.duration - start);
+    const duration = Math.min(windowSeconds, this.audioEnd - start);
     if (!trackId || duration <= 0 || this.ready.has(start)) return Promise.resolve();
     if (this.rendering) return this.rendering.promise;
     const generation = this.generation;

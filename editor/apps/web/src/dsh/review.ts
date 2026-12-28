@@ -10,6 +10,30 @@ export interface Call {
 // The model has no approval field or endpoint. Only a native click on this
 // proposal can accept it. A new proposal always gets fresh DOM and listeners.
 export function confirmRemoval(review: Review, call: Call): Promise<boolean> {
+  return confirmProposal(call, zh() ? "确认从时间线删除片段？" : "Remove clip from the timeline?",
+    zh() ? "确认删除" : "Remove clip", text => {
+    const seconds = (t: number) => t.toFixed(2) + " s";
+    text("strong", review.name);
+    text("p", [review.trackName, seconds(review.startTime) + " – " +
+      seconds(review.startTime + review.duration)].join(" · "));
+    for (const item of review.shifted) {
+      text("p", item.name + "  " + seconds(item.from) + " → " + seconds(item.to));
+    }
+    text("small", zh() ? "原始素材会保留。" : "The source file will be kept.");
+  });
+}
+
+export function confirmSaveForRead(name: string, call: Call): Promise<boolean> {
+  return confirmProposal(call, zh() ? "保存后继续读取草稿？" : "Save before sharing the draft?",
+    zh() ? "保存并继续" : "Save and continue", text => {
+      text("strong", name);
+      text("p", zh() ? "保存本地修改，并允许本次对话读取最新时间线和素材信息。不会发送媒体文件。"
+        : "Save local edits and let this request read timeline and media details. Media files stay here.");
+    }, false);
+}
+
+function confirmProposal(call: Call, title: string, label: string,
+  details: (text: (tag: string, value: string) => HTMLElement) => void, destructive = true): Promise<boolean> {
   return new Promise(resolve => {
     const dialog = document.createElement("dialog");
     dialog.className = "dsh-review";
@@ -19,21 +43,15 @@ export function confirmRemoval(review: Review, call: Call): Promise<boolean> {
       dialog.append(element);
       return element;
     };
-    const seconds = (t: number) => t.toFixed(2) + " s";
-    text("h2", zh() ? "确认从时间线删除片段？" : "Remove clip from the timeline?").id = "review-title";
+    text("h2", title).id = "review-title";
     dialog.setAttribute("aria-labelledby", "review-title");
-    text("strong", review.name);
-    text("p", [review.trackName, seconds(review.startTime) + " – " +
-      seconds(review.startTime + review.duration)].join(" · "));
-    for (const item of review.shifted) {
-      text("p", item.name + "  " + seconds(item.from) + " → " + seconds(item.to));
-    }
-    text("small", zh() ? "原始素材会保留。" : "The source file will be kept.");
+    details(text);
     const actions = text("footer", "");
     const cancel = document.createElement("button");
     cancel.textContent = zh() ? "取消" : "Cancel";
     const approve = document.createElement("button");
-    approve.textContent = zh() ? "确认删除" : "Remove clip";
+    approve.textContent = label;
+    if (!destructive) approve.className = "dsh-save";
     actions.append(cancel, approve);
     const timer = window.setTimeout(() => finish(false), Math.max(0, call.deadline - Date.now()));
     function stop() { finish(false); }

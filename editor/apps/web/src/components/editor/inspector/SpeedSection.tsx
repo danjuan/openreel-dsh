@@ -8,7 +8,7 @@ import { ToolcraftText as Text } from "@openreel/ui";
 import { ToolcraftTextInputControl } from "@openreel/ui";
 import { RotateCcw, Sparkles } from "@/icons/lucide-compat";
 import type { Clip } from "@openreel/core";
-import { getMediaItemCapabilities, getSpeedEngine } from "@openreel/core";
+import { getMediaItemCapabilities, SPEED_MIN, SPEED_MAX } from "@openreel/core";
 import { useProjectStore } from "../../../stores/project-store";
 import { MockToggle } from "./shell/InspectorControls";
 
@@ -29,16 +29,9 @@ const SPEED_PRESETS = [
 ];
 
 export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
-  const speedEngine = getSpeedEngine();
   const { project } = useProjectStore();
-
-  const [currentSpeed, setCurrentSpeed] = useState(
-    speedEngine.getClipSpeed(clip.id) || 1,
-  );
-  const [isReversed, setIsReversed] = useState(() => {
-    const speedData = speedEngine.getClipSpeedData(clip.id);
-    return speedData?.reverse || false;
-  });
+  const currentSpeed = clip.speed ?? 1;
+  const isReversed = clip.reversed ?? false;
 
   const [customSpeed, setCustomSpeed] = useState<string>(
     currentSpeed.toString(),
@@ -47,7 +40,7 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
 
   useEffect(() => {
     setCustomSpeed(currentSpeed.toString());
-  }, [currentSpeed]);
+  }, [clip.id, currentSpeed]);
 
   const hasAudio = () => {
     return project.timeline.tracks.some((track) =>
@@ -98,7 +91,6 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
         timestamp: Date.now(),
         params: { clipId: audioClip.id, speed },
       });
-      speedEngine.setClipSpeed(audioClip.id, speed, audioClip.duration);
     }
   };
 
@@ -118,30 +110,25 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
         timestamp: Date.now(),
         params: { clipId: audioClip.id, reversed },
       });
-      speedEngine.setReverse(audioClip.id, reversed, audioClip.duration);
     }
   };
 
   const handleSpeedPreset = (speed: number) => {
-    speedEngine.setClipSpeed(clip.id, speed, clip.duration);
     updateClipDuration(speed);
-    setCurrentSpeed(speed);
   };
 
   const handleCustomSpeed = () => {
-    const speed = parseFloat(customSpeed);
-    if (!isNaN(speed) && speed >= 0.1 && speed <= 100) {
-      speedEngine.setClipSpeed(clip.id, speed, clip.duration);
-      updateClipDuration(speed);
-      setCurrentSpeed(speed);
+    const speed = Number(customSpeed);
+    if (Number.isFinite(speed) && speed >= SPEED_MIN && speed <= SPEED_MAX) {
+      if (speed !== currentSpeed) updateClipDuration(speed);
+    } else {
+      setCustomSpeed(currentSpeed.toString());
     }
   };
 
   const handleToggleReverse = () => {
     const newReversed = !isReversed;
-    speedEngine.setReverse(clip.id, newReversed, clip.duration);
     updateClipReverse(newReversed);
-    setIsReversed(newReversed);
   };
 
   return (
@@ -183,7 +170,7 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
           </Text>
         </div>
         <Text type="supporting" color="secondary" className="text-xs">
-          Range: 0.1× (slowest) to 100× (fastest)
+          Range: 0.1× (slowest) to 20× (fastest)
         </Text>
       </div>
 

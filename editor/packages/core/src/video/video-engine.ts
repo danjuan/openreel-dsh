@@ -18,6 +18,7 @@ import type { ShapeClip, EmphasisAnimation } from "../graphics/types";
 import { titleEngine } from "../text/title-engine";
 import { graphicsEngine } from "../graphics/graphics-engine";
 import { VideoEffectsEngine } from "./video-effects-engine";
+import { withChromaKey } from "./chroma-key-engine";
 import {
   ColorGradingEngine,
   type ClipColorGrading,
@@ -47,7 +48,7 @@ import type {
   FilterDefinition,
   PreloadRequest,
 } from "./types";
-import { getSpeedEngine } from "./speed-engine";
+import { speedForClip } from "./speed-engine";
 import { getFrameInterpolationEngine } from "./frame-interpolation";
 import {
   getStabilizedTransform,
@@ -59,6 +60,7 @@ import {
 import { GPUCompositor, initializeGPUCompositor } from "./gpu-compositor";
 import { getRendererFactory, type Renderer } from "./renderer-factory";
 import { keyframeEngine } from "./keyframe-engine";
+import { applyMotionPath } from "../animation/gsap-engine";
 import {
   type GifFrameCache,
   createGifFrameCache,
@@ -74,7 +76,7 @@ import { MotionHighQualityRenderer } from "../motion/motion-gpu-render";
 import type { MotionAsset } from "../motion/types";
 import { resolveCanvasFitDimensions } from "./canvas-fit";
 import {
-  getMediaItemCapabilities,
+  getClipMediaCapabilities,
   getVisibleTrackRenderOrder,
 } from "../timeline/timeline-items";
 
@@ -330,7 +332,7 @@ export class VideoEngine {
       if (!source) return null;
       const sourceId = typeof source === "string" ? source : mediaItem.id;
       const frameRate = mediaItem.metadata?.frameRate ?? 30;
-      const speedEngine = getSpeedEngine();
+      const speedEngine = speedForClip(clip);
       const clipLocalTime = _timelineTime - clip.startTime;
       const interpInfo = speedEngine.getInterpolationInfo(
         clip.id,
@@ -672,7 +674,7 @@ export class VideoEngine {
         );
 
         const clips = this.getClipsAtTime(track, time).filter((clip) =>
-          getMediaItemCapabilities(
+          getClipMediaCapabilities(clip,
             mediaLibrary.items.find((item) => item.id === clip.mediaId),
           ).visual,
         );
@@ -1349,7 +1351,7 @@ export class VideoEngine {
     let ownsFrame = false;
     for (const { track } of baseTracks) {
       const clips = this.getClipsAtTime(track, time).filter((candidate) =>
-        getMediaItemCapabilities(
+        getClipMediaCapabilities(candidate,
           mediaLibrary.items.find((item) => item.id === candidate.mediaId),
         ).visual,
       );
@@ -1837,7 +1839,7 @@ export class VideoEngine {
       }
     }
 
-    const speedEngine = getSpeedEngine();
+    const speedEngine = speedForClip(clip);
     const localTime = time - clip.startTime;
     const sourceTime = Math.max(
       clip.inPoint,
@@ -1888,9 +1890,9 @@ export class VideoEngine {
       : undefined;
     if (
       !mediaA || !localMediaSource(mediaA) ||
-      !getMediaItemCapabilities(mediaA).visual ||
+      !getClipMediaCapabilities(clipA, mediaA).visual ||
       (clipB &&
-        (!localMediaSource(mediaB) || !getMediaItemCapabilities(mediaB).visual))
+        (!localMediaSource(mediaB) || !getClipMediaCapabilities(clipB, mediaB).visual))
     ) {
       return rendered;
     }
@@ -1977,12 +1979,17 @@ export class VideoEngine {
   private createClipRenderInfo(clip: Clip, time: number): VideoClipRenderInfo {
     const clipLocalTime = time - clip.startTime;
 
-    const speedEngine = getSpeedEngine();
+    const speedEngine = speedForClip(clip);
     const sourceTime =
       clip.inPoint +
       speedEngine.getSourceTimeAtPlaybackTime(clip.id, clipLocalTime);
 
-    const animatedTransform = this.getAnimatedTransform(clip, clipLocalTime);
+    const animatedTransform = applyMotionPath(
+      this.getAnimatedTransform(clip, clipLocalTime),
+      clip.transform.motionPath,
+      clipLocalTime,
+      clip.duration,
+    );
     const animatedEffects = this.getAnimatedEffects(clip, clipLocalTime);
 
     return {
@@ -2312,7 +2319,7 @@ export class VideoEngine {
 
   private getAnimatedEffects(clip: Clip, localTime: number): Effect[] {
     const keyframes = clip.keyframes || [];
-    const baseEffects = clip.effects || [];
+    const baseEffects = withChromaKey(clip.effects ?? [], clip.chromaKey);
 
     if (keyframes.length === 0) {
       return baseEffects;

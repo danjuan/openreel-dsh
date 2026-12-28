@@ -42,13 +42,14 @@ export default defineConfig({
   assetsInclude: ["**/*.wasm"],
   resolve: {
     dedupe: ["react", "react-dom"],
-    alias: {
-      react: path.resolve(__dirname, "./node_modules/react"),
-      "react-dom": path.resolve(__dirname, "./node_modules/react-dom"),
-      "@": path.resolve(__dirname, "./src"),
-      "@openreel/core": path.resolve(__dirname, "../../packages/core/src"),
-      "@openreel/ui": path.resolve(__dirname, "../../packages/ui/src"),
-    },
+    alias: [
+      { find: "react", replacement: path.resolve(__dirname, "./node_modules/react") },
+      { find: "react-dom", replacement: path.resolve(__dirname, "./node_modules/react-dom") },
+      { find: "@", replacement: path.resolve(__dirname, "./src") },
+      { find: "@openreel/core", replacement: path.resolve(__dirname, "../../packages/core/src") },
+      { find: /^@openreel\/ui$/, replacement: path.resolve(__dirname, "../../packages/ui/src/editor.ts") },
+      { find: "@openreel/ui", replacement: path.resolve(__dirname, "../../packages/ui/src") },
+    ],
   },
   worker: { format: "es" },
   build: {

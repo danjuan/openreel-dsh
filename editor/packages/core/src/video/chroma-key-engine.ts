@@ -4,8 +4,17 @@ export interface RGB {
   b: number;
 }
 
-import type { ChromaKeySettings } from "../types/timeline";
+import type { ChromaKeySettings, Effect } from "../types/timeline";
 export type { ChromaKeySettings };
+
+/** Derive the inspector key as a render-only effect. Never add it to the editable stack. */
+export function withChromaKey(
+  effects: Effect[],
+  settings?: ChromaKeySettings,
+): Effect[] {
+  if (!settings?.enabled) return effects;
+  return [{ id: "inspector-chroma-key", type: "chromaKey", enabled: true, params: { ...settings } }, ...effects];
+}
 
 export interface ChromaKeyResult {
   image: ImageBitmap;

@@ -127,7 +127,8 @@ const useEngineInitialization = () => {
 
         setInitStatus("Initializing transition bridge...");
         try {
-          initializeTransitionBridge(width, height);
+          const { project } = useProjectStore.getState();
+          initializeTransitionBridge(project.settings.width, project.settings.height, project.timeline.tracks);
         } catch (transitionError) {
           console.error(
             "[EditorInterface] TransitionBridge initialization failed:",

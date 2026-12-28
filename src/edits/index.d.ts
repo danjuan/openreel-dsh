@@ -11,5 +11,5 @@ export type Review = {
 export function planEdit(project: Project, revision: number, command: unknown): {
   project?: Project;
   review?: Review;
-  result: { revision: number };
+  result: { revision: number; action?: string };
 };

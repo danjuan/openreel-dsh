@@ -7,13 +7,15 @@ import {
 } from "@openreel/ui";
 import { Pencil, RefreshCw } from "@/icons/lucide-compat";
 import { useProjectStore } from "../../stores/project-store";
+import { usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
 
 interface DraftMenuProps {
   disabled: boolean;
   reload: () => void;
+  saveLegacy?: () => void;
 }
 
-export function DraftMenu({ disabled, reload }: DraftMenuProps) {
+export function DraftMenu({ disabled, reload, saveLegacy }: DraftMenuProps) {
   const { project, renameProject } = useProjectStore();
   const [editName, setEditName] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -47,6 +49,11 @@ export function DraftMenu({ disabled, reload }: DraftMenuProps) {
             isDisabled: disabled,
             onClick: reload,
           },
+          ...(saveLegacy ? [{
+            label: zh() ? "保存为旧版草稿格式" : "Save in previous draft format",
+            isDisabled: disabled,
+            onClick: saveLegacy,
+          }] : []),
         ]}
       />
       <Dialog isOpen={editName !== null} onOpenChange={() => setEditName(null)} width={360}>

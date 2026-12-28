@@ -1286,6 +1286,7 @@ export class VideoEffectsEngine {
           keyColor || { r: 0, g: 1, b: 0 },
           tolerance,
           softness,
+          readEffectNumber(params.spillSuppression, 0),
         );
         break;
       }
@@ -1420,12 +1421,16 @@ export class VideoEffectsEngine {
     keyColor: { r: number; g: number; b: number },
     tolerance: number,
     softness: number,
+    spillSuppression: number,
   ): void {
     const keyR = keyColor.r * 255;
     const keyG = keyColor.g * 255;
     const keyB = keyColor.b * 255;
     const tolDist = tolerance * 441.67; // sqrt(255^2 * 3)
     const softDist = softness * 441.67;
+    const keyChannel = keyG >= keyR && keyG >= keyB ? 1 : keyB >= keyR ? 2 : 0;
+    const other1 = (keyChannel + 1) % 3;
+    const other2 = (keyChannel + 2) % 3;
 
     for (let i = 0; i < data.length; i += 4) {
       const dr = data[i] - keyR;
@@ -1433,11 +1438,14 @@ export class VideoEffectsEngine {
       const db = data[i + 2] - keyB;
       const dist = Math.sqrt(dr * dr + dg * dg + db * db);
 
-      const alpha = this.smoothstep(
-        tolDist - softDist,
-        tolDist + softDist,
-        dist,
-      );
+      const alpha = softDist > 0
+        ? this.smoothstep(tolDist - softDist, tolDist + softDist, dist)
+        : Number(dist > tolDist);
+      if (spillSuppression > 0 && alpha > 0 && alpha < 1) {
+        const average = (data[i + other1] + data[i + other2]) / 2;
+        const excess = Math.max(0, data[i + keyChannel] - average);
+        data[i + keyChannel] -= excess * spillSuppression * (1 - alpha);
+      }
       data[i + 3] = Math.round(data[i + 3] * alpha);
     }
   }

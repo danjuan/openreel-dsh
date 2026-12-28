@@ -1,4 +1,5 @@
 import type {
+  Clip,
   EasingType,
   SpeedKeyframe,
   FreezeFrame,
@@ -23,6 +24,7 @@ export const SPEED_MAX = 20;
 export class SpeedEngine {
   private clipSpeedData: Map<string, ClipSpeedData> = new Map();
   private animationEngine: AnimationEngine;
+  private readonly curves = new WeakMap<ClipSpeedData, Float64Array>();
 
   constructor(animationEngine?: AnimationEngine) {
     this.animationEngine = animationEngine || new AnimationEngine();
@@ -43,33 +45,38 @@ export class SpeedEngine {
   getEffectiveDuration(clipId: string): number {
     const data = this.clipSpeedData.get(clipId);
     if (!data) return 0;
-    if (data.keyframes.length > 0) {
-      return this.calculateVariableSpeedDuration(data);
-    }
-
-    return data.originalDuration / data.baseSpeed;
+    const moving = data.keyframes.length
+      ? this.playbackTable(data).at(-1)!
+      : data.originalDuration / data.baseSpeed;
+    return data.freezeFrames.reduce((end, frame) => end + frame.duration, moving);
   }
 
-  private calculateVariableSpeedDuration(data: ClipSpeedData): number {
-    const keyframes = [...data.keyframes].sort((a, b) => a.time - b.time);
-
-    if (keyframes.length === 0) {
-      return data.originalDuration / data.baseSpeed;
-    }
-
-    // Integrate 1/speed over the original duration to get effective duration
-    // We use numerical integration with small time steps
-    const steps = 1000;
+  // Integrate inverse speed over SOURCE time once per edited curve. The
+  // monotonically increasing table can also be queried by the audio sampler.
+  private playbackTable(data: ClipSpeedData): Float64Array {
+    const existing = this.curves.get(data);
+    if (existing) return existing;
+    const steps = Math.min(100000, Math.max(1000, Math.ceil(data.originalDuration * 200)));
     const dt = data.originalDuration / steps;
-    let effectiveDuration = 0;
-
+    const table = new Float64Array(steps + 1);
     for (let i = 0; i < steps; i++) {
-      const t = i * dt;
-      const speed = this.getSpeedAtSourceTime(data, t);
-      effectiveDuration += dt / speed;
+      const speed = this.getSpeedAtSourceTime(data, (i + 0.5) * dt);
+      table[i + 1] = table[i] + dt / this.clampSpeed(speed);
     }
+    this.curves.set(data, table);
+    return table;
+  }
 
-    return effectiveDuration;
+  loadClip(clip: ClipTiming): void {
+    this.clipSpeedData.set(clip.id, {
+      clipId: clip.id,
+      baseSpeed: this.clampSpeed(clip.speed ?? 1),
+      reverse: clip.reversed ?? false,
+      originalDuration: Math.max(0, clip.outPoint - clip.inPoint),
+      pitchCorrection: clip.pitchCorrection ?? true,
+      keyframes: [...(clip.speedKeyframes ?? [])].sort((a, b) => a.time - b.time),
+      freezeFrames: [...(clip.freezeFrames ?? [])].sort((a, b) => a.startTime - b.startTime),
+    });
   }
 
   private clampSpeed(speed: number): number {
@@ -138,6 +145,7 @@ export class SpeedEngine {
     const id = `speed-kf-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 11)}`;
+    this.curves.delete(data);
     const keyframe: SpeedKeyframe = {
       id,
       time,
@@ -161,6 +169,7 @@ export class SpeedEngine {
   removeSpeedKeyframe(clipId: string, keyframeId: string): void {
     const data = this.clipSpeedData.get(clipId);
     if (data) {
+      this.curves.delete(data);
       data.keyframes = data.keyframes.filter((kf) => kf.id !== keyframeId);
     }
   }
@@ -192,6 +201,7 @@ export class SpeedEngine {
           : current.speed,
       easing: updates.easing ?? current.easing,
     };
+    this.curves.delete(data);
     data.keyframes[idx] = next;
     data.keyframes.sort((a, b) => a.time - b.time);
   }
@@ -218,7 +228,7 @@ export class SpeedEngine {
       return data.baseSpeed;
     }
 
-    const sorted = [...keyframes].sort((a, b) => a.time - b.time);
+    const sorted = keyframes;
 
     if (sourceTime <= sorted[0].time) {
       return sorted[0].speed;
@@ -338,52 +348,19 @@ export class SpeedEngine {
     data: ClipSpeedData,
     playbackTime: number,
   ): number {
-    // Use numerical integration to find source time
-    // We use binary search with numerical integration
-
-    const effectiveDuration = this.calculateVariableSpeedDuration(data);
-
-    if (playbackTime <= 0) return 0;
-    if (playbackTime >= effectiveDuration) return data.originalDuration;
-
+    const table = this.playbackTable(data);
     let low = 0;
-    let high = data.originalDuration;
-    const tolerance = 0.0001;
-
-    while (high - low > tolerance) {
-      const mid = (low + high) / 2;
-      const calculatedPlaybackTime = this.integratePlaybackTime(data, mid);
-
-      if (calculatedPlaybackTime < playbackTime) {
-        low = mid;
-      } else {
-        high = mid;
-      }
+    let high = table.length - 1;
+    if (playbackTime <= 0) return data.reverse ? data.originalDuration : 0;
+    if (playbackTime >= table[high]) return data.reverse ? 0 : data.originalDuration;
+    while (high - low > 1) {
+      const mid = (low + high) >>> 1;
+      if (table[mid] <= playbackTime) low = mid;
+      else high = mid;
     }
-
-    let sourceTime = (low + high) / 2;
-    if (data.reverse) {
-      sourceTime = data.originalDuration - sourceTime;
-    }
-
-    return Math.max(0, Math.min(data.originalDuration, sourceTime));
-  }
-
-  private integratePlaybackTime(
-    data: ClipSpeedData,
-    sourceTime: number,
-  ): number {
-    const steps = Math.max(100, Math.ceil(sourceTime * 100));
-    const dt = sourceTime / steps;
-    let playbackTime = 0;
-
-    for (let i = 0; i < steps; i++) {
-      const t = i * dt;
-      const speed = this.getSpeedAtSourceTime(data, t);
-      playbackTime += dt / speed;
-    }
-
-    return playbackTime;
+    const fraction = (playbackTime - table[low]) / (table[high] - table[low]);
+    const source = data.originalDuration * (low + fraction) / (table.length - 1);
+    return data.reverse ? data.originalDuration - source : source;
   }
   // Pitch Correction
   setPitchCorrection(clipId: string, enabled: boolean): void {
@@ -471,4 +448,20 @@ export function getSpeedEngine(): SpeedEngine {
     speedEngineInstance = new SpeedEngine();
   }
   return speedEngineInstance;
+}
+
+// Clip instances are immutable snapshots. A project switch, undo, trim or
+// reload may reuse an ID but must never pick up the previous snapshot's clock.
+type ClipTiming = Pick<Clip, "id" | "inPoint" | "outPoint" | "speed" | "reversed" |
+  "speedKeyframes" | "freezeFrames" | "pitchCorrection">;
+const clipClocks = new WeakMap<ClipTiming, SpeedEngine>();
+
+export function speedForClip(clip: ClipTiming): SpeedEngine {
+  let clock = clipClocks.get(clip);
+  if (!clock) {
+    clock = new SpeedEngine();
+    clock.loadClip(clip);
+    clipClocks.set(clip, clock);
+  }
+  return clock;
 }

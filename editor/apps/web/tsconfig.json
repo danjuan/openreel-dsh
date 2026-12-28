@@ -11,7 +11,7 @@
       "@/*": ["./src/*"],
       "@openreel/core": ["../../packages/core/src/index.ts"],
       "@openreel/core/*": ["../../packages/core/src/*"],
-      "@openreel/ui": ["../../packages/ui/src/index.ts"],
+      "@openreel/ui": ["../../packages/ui/src/editor.ts"],
       "@openreel/ui/*": ["../../packages/ui/src/*"]
     }
   },

@@ -20,7 +20,7 @@ function Workbench({ editor }: { editor: Editor }) {
   const { dirty, busy, revision } = useSyncExternalStore(editor.subscribe, editor.getState);
   return <div className="pi-draft-app" data-pi-draft-revision={revision} data-pi-draft-dirty={dirty}>
     <main className="pi-draft-editor" inert={busy || undefined} aria-busy={busy}>
-      <EditorInterface draft={{ dirty, busy, revision, pickFiles: editor.pickFiles, save: editor.save, reload: editor.reload }} />
+      <EditorInterface draft={{ dirty, busy, revision, pickFiles: editor.pickFiles, save: editor.save, saveLegacy: editor.saveLegacy, reload: editor.reload }} />
     </main>
     <ToastContainer />
   </div>;

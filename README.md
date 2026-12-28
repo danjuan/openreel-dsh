@@ -20,7 +20,8 @@ Each conversation has its own local draft. No separate editor account is require
    Export availability depends on the client codecs.
 4. For chat edits, use **Standard mode** with a tool-capable model, leave the
    video tab visible and send a request such as “Append the second video and
-   trim it to five seconds.” Save manual changes before making a request.
+   trim it to five seconds.” If a read finds unsaved edits, choose **Save
+   and continue** to share that revision or cancel to keep editing locally.
    Harness chat-only mode restricts tool use.
 
 Picking the expert again in the same conversation reveals the original tab.
@@ -31,6 +32,10 @@ workspace and conversation. Clearing site data removes the saved draft.
 Keep original media and export important results.
 Drafts made with earlier project templates keep their timeline contents.
 The editor no longer offers templates that replace the entire timeline.
+Import SRT or VTT in the media panel for project timecodes. Use the selected
+clip's inspector for clip-relative captions. A batch import or style change
+can be undone in one step. The media panel offers relinking for a missing
+source. Restore all missing sources before saving.
 
 ## Chat editing
 
@@ -38,7 +43,9 @@ The native `openreel` tool reads a saved timeline and applies one edit per
 revision. Insert, trim, split and move apply directly. Delete and ripple delete
 require a click in the editor. Ripple delete closes a gap on the same track.
 The plugin rejects stale revisions, conflicts, locked tracks and unsupported
-linked or retimed edits. Use the manual controls for complex edits.
+linked or retimed edits. Audio separated from a clip stays linked for moves
+until you explicitly unlink it. Chat edits share manual undo and redo history.
+Save after undoing a chat edit to keep the restored timeline across restarts.
 
 Tool responses include project, clip, track and asset metadata such as names,
 IDs and timings. These can reach the model configured in Harness. Media bytes
@@ -74,13 +81,23 @@ Keep these archives for future reinstallation and rollback. The updater
 checks installed files, the lockfile, the bundle list and activation settings.
 If installation or verification fails, it restores the previous package and
 package metadata. An interrupted update or conflicting write can leave a
-recovery directory named `.openreel-update` in the profile. Preserve that
-directory and investigate the error before retrying.
+recovery directory named `.openreel-update` in the profile. If activation
+settings changed during recovery, compare the current `cordis.patch.yml`
+with the backup there. The updater preserves concurrent edits. Keep the local
+editor dependencies for offline rollback, including the YAML lockfile reader.
 
 Saved drafts, their media, and Harness sessions are outside the installation.
 Open the same conversation in the original workspace to resume. The updater
 leaves IndexedDB untouched. A plugin rollback restores code only. It cannot
 recover unsaved changes, undo an edit, or recover cleared application data.
+
+**Before downgrading** to a build that only reads inline media, save each
+important draft, open its name menu and choose **Save in previous draft
+format**. This rewrites the media once. Wait for success before downgrading.
+Older renderers may display newer effects differently. Opening an old draft
+keeps it intact. The next normal save or committed chat edit stores sources
+separately in the same IndexedDB transaction as the timeline. Older builds
+cannot read this format. Reopen with the newer build to convert it back.
 
 ## Build from source
 
@@ -88,13 +105,14 @@ Use Node.js 24 (minimum 22.18) and pnpm 11.7.0. From the repository root run
 
 ```sh
 (cd editor && pnpm install --frozen-lockfile --ignore-scripts)
-npm run typecheck
-npm test
+npm run check
 npm run build
 mkdir -p output
 (cd dist && npm pack --ignore-scripts --pack-destination ../output)
 ```
 
+`npm run check` runs plugin, Core and Web tests, checks types in Core, UI and
+Web and lints the Web source. The integration checks below are separate.
 The build bundles the editor, fonts, styles, WASM, host tool and client into
 `dist/`. For the first standalone installation only, copy the resulting package
 from `output/` into `~/.dsh/profiles/desktop/plugin-archives/` (create it if
@@ -111,6 +129,7 @@ The browser test also requires Playwright resolvable from Node (or via
 ```sh
 node --test test/host-runtime.mjs
 node test/harness-browser.mjs
+node test/webgl-browser.mjs
 node test/upgrade-desktop.mjs dist
 node test/upgrade-browser.mjs /path/to/previous/unpacked/package dist
 ```

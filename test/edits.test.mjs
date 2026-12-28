@@ -182,3 +182,27 @@ test("a response exceeding the transport limit cannot hand the caller a commit c
   }), { code: "RESULT_TOO_LARGE" });
   assert.equal(clip.duration, 12);
 });
+
+test("default video append respects grouped main footage without editing caption or music tracks", () => {
+  const p = withClips();
+  const main = p.timeline.tracks[0];
+  main.groupId = 'g';
+  const captions = { ...main, id: 'cc', role: 'captions', clips: [] };
+  p.timeline.tracks.unshift(captions);
+  p.textClips = [{ id: 'words', trackId: 'cc', startTime: 1, duration: 3 }];
+  const request = { action: "insert", mediaId: "red", duration: 3, expectedRevision: 2 };
+  const plan = planEdit(p, 2, request);
+  assert.equal(plan.result.duration, 25);
+  assert.equal(plan.result.tracks.at(-1).clips.at(-1).startTime, 22);
+  const cc = plan.result.tracks[0];
+  assert.equal(cc.role, "captions");
+  assert.equal(cc.groupId, 'g');
+  assert.equal(cc.editable, false);
+  assert.equal(cc.occupiedUntil, 4);
+  assert.deepEqual(plan.project.timeline.tracks[1], main);
+  assert.throws(() => planEdit(p, 2, { ...request, trackId: main.id }), {code:"UNSUPPORTED"});
+  const separateTrack = { ...main, id: "overlay", groupId: undefined, clips: [] };
+  p.timeline.tracks.push(separateTrack);
+  assert.equal(planEdit(p, 2, request).result.duration, 25);
+  assert.equal(planEdit(p, 2, { ...request, trackId: separateTrack.id }).result.tracks.at(-1).clips[0].startTime, 0);
+});

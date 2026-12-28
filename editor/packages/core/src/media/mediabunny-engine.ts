@@ -136,10 +136,10 @@ export class ExportFrameDecoder {
   private async getSequentialFrame(timestamp: number): Promise<OffscreenCanvas | null> {
     if (!this.sink) return null;
 
-    // Start a new sequential decode for the first request or whenever the
-    // timeline moves backwards (reverse playback, a loop, or a later clip
-    // reusing the same media from an earlier in-point).
-    if (!this.canvasIterator || (this.currentFrame && timestamp < this.currentFrame.timestamp - 1e-8)) {
+    // Seek across distant cuts rather than decoding every discarded frame.
+    // Keep the iterator for nearby frames, including ordinary high-speed playback.
+    const delta = this.currentFrame ? timestamp - this.currentFrame.timestamp : 0;
+    if (!this.canvasIterator || delta < -1e-8 || delta > 2) {
       await this.resetCanvasIterator(timestamp);
     }
 
@@ -220,6 +220,8 @@ export class MediaBunnyEngine {
   private mediabunny: typeof import("mediabunny") | null = null;
   private frameCache: Map<string, FrameCacheEntry> = new Map();
   private readonly MAX_CACHE_SIZE = 5;
+  private readonly frameSourceIds = new WeakMap<Blob, number>();
+  private nextFrameSourceId = 0;
   private exportDecoders: Map<string, ExportFrameDecoder> = new Map();
 
   async initialize(): Promise<void> {
@@ -634,7 +636,19 @@ export class MediaBunnyEngine {
   ): Promise<VideoFrameResult | null> {
     this.ensureInitialized();
     const { CanvasSink } = this.mediabunny!;
-    const identity = typeof file === "string" ? file : `${"name" in file ? file.name : "blob"}-${file.size}`;
+    // Different layers and replacements can have the same filename and size.
+    // Blob identity is stable across reads and does not retain removed media.
+    let identity: string;
+    if (typeof file === "string") {
+      identity = `url:${file}`;
+    } else {
+      let id = this.frameSourceIds.get(file);
+      if (id === undefined) {
+        id = ++this.nextFrameSourceId;
+        this.frameSourceIds.set(file, id);
+      }
+      identity = `blob:${id}`;
+    }
     const cacheKey = `${identity}-${timestamp}-${width || "auto"}`;
     const cached = this.frameCache.get(cacheKey);
     if (cached) {

@@ -9,8 +9,8 @@ import { useUIStore } from "../../stores/ui-store";
 import { useEngineStore } from "../../stores/engine-store";
 import type { Transform, EditingTemplatePrimitive } from "@openreel/core";
 import {
-  ChromaKeyEngine,
   getClipMediaCapabilities,
+  hasAudioLink,
   type CaptionAnimationStyle,
   CAPTION_ANIMATION_STYLES,
   getAnimationStyleDisplayName,
@@ -52,12 +52,10 @@ import { SpeedTab } from "./inspector/tabs/SpeedTab";
 import { AnimateTab } from "./inspector/tabs/AnimateTab";
 import { StyleTab } from "./inspector/tabs/StyleTab";
 import { EffectsTab } from "./inspector/tabs/EffectsTab";
+import { importCaptionFile } from "./caption-file";
 import { CaptionsTab } from "./inspector/tabs/CaptionsTab";
 import { TransitionInspector } from "./inspector/TransitionInspector";
 import { MultiClipInspector } from "./inspector/MultiClipInspector";
-
-// Initialize engines as singletons
-const chromaKeyEngine = new ChromaKeyEngine({ width: 1920, height: 1080 });
 
 const Section = InspectorSection;
 
@@ -124,7 +122,6 @@ export const InspectorPanel: React.FC = () => {
     getClipTransition,
     updateClipTransition,
     removeClipTransition,
-    importSRT,
     updateSubtitle,
     getSubtitle,
     getEditingTemplate,
@@ -301,15 +298,10 @@ export const InspectorPanel: React.FC = () => {
   ]);
 
   // Force re-render trigger - increment to force recalculation of engine values
-  const [updateCounter, forceUpdate] = React.useReducer((x) => x + 1, 0);
+  const [, forceUpdate] = React.useReducer((x) => x + 1, 0);
 
   // Get current values from engines - recalculate when updateCounter changes
   const clipId = selectedClip?.id || "";
-
-  const chromaKeySettings = useMemo(() => {
-    return clipId ? chromaKeyEngine.getSettings(clipId) : null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clipId, updateCounter]);
 
   // Get updateClipTransform from store
   const updateClipTransform = useProjectStore(
@@ -350,42 +342,6 @@ export const InspectorPanel: React.FC = () => {
       updateShapeTransform,
       updateTextTransform,
     ],
-  );
-
-  // Chroma Key handlers using ChromaKeyEngine
-  const handleChromaKeyToggle = useCallback(
-    (enabled: boolean) => {
-      if (!selectedClip) return;
-      if (enabled) {
-        chromaKeyEngine.enableChromaKey(selectedClip.id);
-      } else {
-        chromaKeyEngine.disableChromaKey(selectedClip.id);
-      }
-      forceUpdate();
-    },
-    [selectedClip],
-  );
-
-  const handleKeyColorChange = useCallback(
-    (hexColor: string) => {
-      if (!selectedClip) return;
-      const hex = hexColor.replace("#", "");
-      const r = parseInt(hex.substring(0, 2), 16) / 255;
-      const g = parseInt(hex.substring(2, 4), 16) / 255;
-      const b = parseInt(hex.substring(4, 6), 16) / 255;
-      chromaKeyEngine.setKeyColor(selectedClip.id, { r, g, b });
-      forceUpdate();
-    },
-    [selectedClip],
-  );
-
-  const handleToleranceChange = useCallback(
-    (tolerance: number) => {
-      if (!selectedClip) return;
-      chromaKeyEngine.setTolerance(selectedClip.id, tolerance / 100);
-      forceUpdate();
-    },
-    [selectedClip],
   );
 
   const {
@@ -548,42 +504,6 @@ export const InspectorPanel: React.FC = () => {
     updateVideoEffect,
   ]);
 
-  const handleSRTImport = useCallback(
-    async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      if (!file) return;
-
-      try {
-        const srtContent = await file.text();
-        const result = await importSRT(srtContent, {
-          sourceClipId: selectedTimelineClip?.id,
-          maxWordsPerLine: captionWordsPerLine,
-        });
-
-        if (result.success) {
-          if (result.errors.length > 0) {
-            toast.warning(
-              "Captions imported with warnings",
-              `${result.errors.length} subtitle segment(s) were skipped.`,
-            );
-          } else {
-            toast.success(
-              "Captions imported",
-              "Each cue is now an editable text clip on the Captions track.",
-            );
-          }
-        } else {
-          toast.error("Caption import failed", result.errors[0] || "No valid captions found.");
-        }
-      } catch {
-        toast.error("Caption import failed", "Could not read the selected subtitle file.");
-      } finally {
-        event.target.value = "";
-      }
-    },
-    [captionWordsPerLine, importSRT, selectedTimelineClip?.id],
-  );
-
   const handleSubtitleFontUpload = useCallback(
     async (file: File) => {
       if (!file || !selectedSubtitle) return;
@@ -615,19 +535,6 @@ export const InspectorPanel: React.FC = () => {
   };
   const transform = selectedClip?.transform || defaultTransform;
 
-  // Derive UI state from engines
-  const chromaKeyEnabled = chromaKeySettings?.enabled || false;
-  const keyColor = chromaKeySettings
-    ? `#${Math.round(chromaKeySettings.keyColor.r * 255)
-        .toString(16)
-        .padStart(2, "0")}${Math.round(chromaKeySettings.keyColor.g * 255)
-        .toString(16)
-        .padStart(2, "0")}${Math.round(chromaKeySettings.keyColor.b * 255)
-        .toString(16)
-        .padStart(2, "0")}`
-    : "#00ff00";
-  const tolerance = (chromaKeySettings?.tolerance || 0.3) * 100;
-
   /** Detect clip type from the selected item itself, not its owning track. */
   const clipType = useMemo(() => {
     if (!selectedClip) return null;
@@ -656,7 +563,8 @@ export const InspectorPanel: React.FC = () => {
       (item) => item.id === selectedClip.mediaId,
     );
 
-    if (mediaItem?.type === "audio") {
+    if (mediaItem?.type === "audio" || selectedTimelineClip?.metadata?.audioOnly ||
+        selectedTimelineClip?.metadata?.separatedFromClipId) {
       return "audio";
     }
 
@@ -665,7 +573,7 @@ export const InspectorPanel: React.FC = () => {
     }
 
     return "video";
-  }, [selectedClip, project.mediaLibrary.items]);
+  }, [selectedClip, selectedTimelineClip, project.mediaLibrary.items]);
 
   /**
    * Determine which sections to show based on clip type
@@ -826,6 +734,11 @@ export const InspectorPanel: React.FC = () => {
         />
       )}
 
+      {selectedTimelineClip && hasAudioLink(selectedTimelineClip) && (
+        <p className="px-3 pt-2 text-xs text-fg-2">
+          {piEditorLabel("Audio and video move together. Right-click either clip to unlink.")}
+        </p>
+      )}
       {isPiEmbedded && selectedTimelineClip?.metadata?.audioDetached && (
         <p className="px-3 pt-2 text-xs text-fg-2">{piEditorLabel("The original video audio has been disabled.")}</p>
       )}
@@ -901,12 +814,6 @@ export const InspectorPanel: React.FC = () => {
                   handleToggleRecipeControls={handleToggleRecipeControls}
                   handleResetRecipeControls={handleResetRecipeControls}
                   handleUpdateRecipeControls={handleUpdateRecipeControls}
-                  chromaKeyEnabled={chromaKeyEnabled}
-                  keyColor={keyColor}
-                  tolerance={tolerance}
-                  handleChromaKeyToggle={handleChromaKeyToggle}
-                  handleKeyColorChange={handleKeyColorChange}
-                  handleToleranceChange={handleToleranceChange}
                 />
               )}
 
@@ -940,7 +847,9 @@ export const InspectorPanel: React.FC = () => {
 
               {tabIds.includes("captions") && (
                 <CaptionsTab
-                  onImport={handleSRTImport}
+                  onImport={event => importCaptionFile(event.currentTarget, {
+                    sourceClipId: selectedTimelineClip?.id, maxWordsPerLine: captionWordsPerLine,
+                  })}
                   captionWordsPerLine={captionWordsPerLine}
                   onCaptionWordsPerLineChange={setCaptionWordsPerLine}
                 />

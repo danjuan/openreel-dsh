@@ -10,6 +10,8 @@ import type {
   LoudnessMetrics,
   TimeRange,
 } from "./types";
+import { mappedSourceRange, needsAudioRemap, remapClipAudio } from "./clip-audio-time";
+import { SourceAudioCache } from "./source-audio-cache";
 import { DEFAULT_AUDIO_CONFIG } from "./types";
 import { AudioEffectsEngine } from "./audio-effects-engine";
 import {
@@ -126,9 +128,8 @@ export class AudioEngine {
   private initialized = false;
   private config: AudioEngineConfig;
   private trackNodes: Map<string, AudioTrackNodes> = new Map();
-  private mediaBuffers: Map<string, AudioBuffer> = new Map();
-  private noAudioMedia: Set<string> = new Set();
-  private segmentedAudioDecoders: Map<string, SegmentedAudioDecoder> = new Map();
+  private mediaBuffers = new SourceAudioCache();
+  private segmentedAudioDecoders = new Map<LocalMediaSource, Map<number, SegmentedAudioDecoder>>();
   private effectsEngine: AudioEffectsEngine | null = null;
 
   /**
@@ -221,19 +222,33 @@ export class AudioEngine {
       frameCount,
       sampleRate,
     );
+    const mediaById = new Map(mediaLibrary.items.map(item => [item.id, item]));
+    if (this.segmentedAudioDecoders.size) {
+      const live = new Set(mediaLibrary.items.map(localMediaSource));
+      for (const [source, decoders] of this.segmentedAudioDecoders) {
+        if (live.has(source)) continue;
+        for (const decoder of decoders.values()) decoder.dispose();
+        this.segmentedAudioDecoders.delete(source);
+      }
+    }
+
+    // Solo is project-wide. An empty render window on a solo track must stay silent.
+    const hasSoloTracks = project.timeline.tracks.some(track =>
+      track.solo && !track.hidden && track.clips.some(clip =>
+        getClipMediaCapabilities(clip, mediaById.get(clip.mediaId)).audio,
+      ),
+    );
     const audioTracks = this.getAudioTracksAtTime(
       project,
       startTime,
       duration,
+      mediaById,
     );
-    const hasSoloTracks = audioTracks.some((t) => t.solo);
     for (const trackInfo of audioTracks) {
       if (this.isTrackMuted(trackInfo, hasSoloTracks)) continue;
 
       for (const clipInfo of trackInfo.clips) {
-        const mediaItem = mediaLibrary.items.find(
-          (m) => m.id === clipInfo.mediaId,
-        );
+        const mediaItem = mediaById.get(clipInfo.mediaId);
         if (!mediaItem) continue;
         await this.renderClipToContext(
           offlineContext,
@@ -280,13 +295,10 @@ export class AudioEngine {
    */
   getEffectiveTrackAudibility(tracks: Track[]): Map<string, boolean> {
     const audibility = new Map<string, boolean>();
-    const hasSoloTracks = tracks.some((t) => t.solo);
+    const hasSoloTracks = tracks.some((t) => !t.hidden && t.solo);
 
     for (const track of tracks) {
-      // Track is audible if:
-      // 1. Not muted AND
-      // 2. Either no tracks are soloed OR this track is soloed
-      const isAudible = !track.muted && (!hasSoloTracks || track.solo);
+      const isAudible = !track.hidden && !track.muted && (!hasSoloTracks || track.solo);
       audibility.set(track.id, isAudible);
     }
 
@@ -297,18 +309,17 @@ export class AudioEngine {
     project: Project,
     startTime: number,
     duration: number,
+    mediaById: ReadonlyMap<string, MediaItem>,
   ): AudioTrackRenderInfo[] {
     const result: AudioTrackRenderInfo[] = [];
     const endTime = startTime + duration;
-    const { timeline, mediaLibrary } = project;
+    const { timeline } = project;
 
     timeline.tracks.forEach((track, index) => {
+      if (track.hidden) return;
       const clips = this.getClipsInRange(track, startTime, endTime).filter(
         (clip) =>
-          getClipMediaCapabilities(
-            clip,
-            mediaLibrary.items.find((item) => item.id === clip.mediaId),
-          ).audio,
+          getClipMediaCapabilities(clip, mediaById.get(clip.mediaId)).audio,
       );
       if (clips.length === 0) return;
 
@@ -347,7 +358,8 @@ export class AudioEngine {
     const clipStart = Math.max(clip.startTime, rangeStart);
     const clipEnd = Math.min(clip.startTime + clip.duration, rangeEnd);
     const offsetInClip = clipStart - clip.startTime;
-    const sourceTime = clip.inPoint + offsetInClip;
+    const speed = clip.speed ?? 1;
+    const sourceTime = clip.inPoint + offsetInClip * speed;
     const clipAudioEffects = resolveClipAudioEffects(clip, timeline);
     const pan = getPanFromAudioEffects(
       clipAudioEffects.length > 0 ? clipAudioEffects : clip.effects,
@@ -368,78 +380,11 @@ export class AudioEngine {
       effects: clipAudioEffects,
       fadeIn: Math.max(clip.fade?.fadeIn ?? 0, transitionFades.fadeIn),
       fadeOut: Math.max(clip.fade?.fadeOut ?? 0, transitionFades.fadeOut),
-      speed: (clip as any).speed || 1,
-      reversed: (clip as any).reversed || false,
+      speed,
+      reversed: clip.reversed,
+      timingClip: needsAudioRemap(clip) ? clip : undefined,
       audioTrackIndex: clip.audioTrackIndex,
     };
-  }
-
-  private async getAudioBuffer(
-    mediaItem: MediaItem,
-    context: BaseAudioContext,
-    audioTrackIndex: number = 0,
-  ): Promise<AudioBuffer | null> {
-    const cacheKey = `${mediaItem.id}:${audioTrackIndex}`;
-    const cached = this.mediaBuffers.get(cacheKey);
-    if (cached) return cached;
-    if (this.noAudioMedia.has(cacheKey)) return null;
-
-    if (!mediaItem.blob) {
-      console.warn(`No blob available for media item ${mediaItem.id}`);
-      return null;
-    }
-
-    try {
-      const audioBuffer = await this.extractAudioFromVideo(
-        mediaItem,
-        context,
-        audioTrackIndex,
-      );
-      if (audioBuffer) {
-        this.mediaBuffers.set(cacheKey, audioBuffer);
-        return audioBuffer;
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === "NoAudioStreamError") {
-        this.noAudioMedia.add(cacheKey);
-        return null;
-      }
-    }
-
-    if (audioTrackIndex === 0) {
-      try {
-        const arrayBuffer = await mediaItem.blob.arrayBuffer();
-        const audioBuffer = await context.decodeAudioData(arrayBuffer);
-        this.mediaBuffers.set(cacheKey, audioBuffer);
-        return audioBuffer;
-      } catch {
-        this.noAudioMedia.add(cacheKey);
-        return null;
-      }
-    }
-
-    this.noAudioMedia.add(cacheKey);
-    return null;
-  }
-
-  private async extractAudioFromVideo(
-    mediaItem: MediaItem,
-    context: BaseAudioContext,
-    audioTrackIndex: number = 0,
-  ): Promise<AudioBuffer | null> {
-    if (!mediaItem.blob) return null;
-
-    try {
-      const { extractAudioWav } = await import("../media/extract-audio");
-      const wavBlob = await extractAudioWav(mediaItem.blob, audioTrackIndex);
-      const arrayBuffer = await wavBlob.arrayBuffer();
-      return await context.decodeAudioData(arrayBuffer);
-    } catch (error) {
-      if (error instanceof Error && error.name === "NoAudioStreamError") {
-        throw error;
-      }
-      return null;
-    }
   }
 
   private async renderClipToContext(
@@ -460,15 +405,21 @@ export class AudioEngine {
       }
     }
 
-    const speed = clipInfo.speed || 1;
-    const reversed = clipInfo.reversed || false;
+    const { timingClip, clipOffset, duration, audioTrackIndex } = clipInfo;
+    const speed = timingClip ? 1 : clipInfo.speed ?? 1;
+    const range = timingClip
+      ? mappedSourceRange(timingClip, clipOffset, duration)
+      : { start: clipInfo.sourceTime, duration: duration * speed };
+    if (range.duration <= 0) return;
+
     const scoped = mediaItem.openReelMediaUrl !== undefined;
-    const audioBuffer = scoped
-      ? await this.readScopedClipAudio(context, mediaItem, clipInfo, speed, reversed)
-      : await this.getAudioBuffer(mediaItem, context, clipInfo.audioTrackIndex ?? 0);
-    if (!audioBuffer) {
-      return;
-    }
+    const decoded = scoped
+      ? await this.readScopedClipAudio(context, mediaItem, audioTrackIndex, range)
+      : mediaItem.blob && await this.mediaBuffers.load(context, mediaItem.blob, audioTrackIndex);
+    if (!decoded) return;
+    const audioBuffer = timingClip
+      ? remapClipAudio(context, decoded, scoped ? range.start : 0, timingClip, clipOffset, duration)
+      : decoded;
 
     const { volumeGainNode, fadeGainNode } = this.createClipOutputNodes(
       context,
@@ -476,12 +427,13 @@ export class AudioEngine {
     );
     const source = context.createBufferSource();
 
-    const processedClip = await this.processClipBuffer(audioBuffer, scoped ? { ...clipInfo, sourceTime: 0 } : clipInfo);
-
+    const processedClip = await this.processClipBuffer(audioBuffer, {
+      ...clipInfo,
+      sourceTime: timingClip || scoped ? 0 : range.start,
+      speed,
+    });
     source.buffer = processedClip.buffer;
-
-    source.playbackRate.value = reversed && !scoped ? -speed : speed;
-
+    source.playbackRate.value = speed;
     source.connect(volumeGainNode);
     const contextStartTime = Math.max(
       0,
@@ -490,14 +442,11 @@ export class AudioEngine {
     this.applyVolumeAutomation(volumeGainNode, clipInfo, contextStartTime);
     this.applyFades(fadeGainNode, clipInfo, contextStartTime);
 
-    const startOffset = reversed && !scoped
-      ? processedClip.buffer.duration - processedClip.startOffset
-      : processedClip.startOffset;
-
+    // Offsets and lengths passed to Web Audio are in source seconds.
     source.start(
       contextStartTime,
-      Math.max(0, startOffset),
-      scoped ? Math.min(audioBuffer.duration, clipInfo.duration * speed) : Math.min(clipInfo.duration, processedClip.renderDuration),
+      Math.max(0, processedClip.startOffset),
+      Math.min(clipInfo.duration * speed, processedClip.renderDuration),
     );
   }
 
@@ -508,20 +457,19 @@ export class AudioEngine {
     return (
       (mediaItem.openReelMediaUrl !== undefined || mediaItem.metadata.duration >= SEGMENTED_AUDIO_DECODE_THRESHOLD_SECONDS) &&
       (clipInfo.speed || 1) === 1 &&
-      !clipInfo.reversed &&
+      !clipInfo.timingClip &&
       !clipInfo.effects.some((effect) => effect.enabled)
     );
   }
 
   private async readScopedClipAudio(
-    context: BaseAudioContext, mediaItem: MediaItem, clipInfo: AudioClipRenderInfo, speed: number, reversed: boolean,
+    context: BaseAudioContext,
+    mediaItem: MediaItem,
+    audioTrackIndex: number | undefined,
+    { start, duration }: { start: number; duration: number },
   ): Promise<AudioBuffer | null> {
-    const decoder = await this.getSegmentedAudioDecoder(mediaItem, clipInfo.audioTrackIndex ?? 0);
+    const decoder = await this.getSegmentedAudioDecoder(mediaItem, audioTrackIndex);
     if (!decoder) throw new Error("Could not decode the audio track of the scoped OpenReel video.");
-    const base = clipInfo.sourceTime - clipInfo.clipOffset;
-    const offset = reversed ? clipInfo.clipDuration - clipInfo.clipOffset - clipInfo.duration : clipInfo.clipOffset;
-    const start = Math.max(0, base + offset * speed);
-    const duration = clipInfo.duration * speed;
     let result: AudioBuffer | null = null;
     for await (const { buffer, timestamp } of decoder.buffers(start, start + duration)) {
       const frameCount = Math.ceil(duration * buffer.sampleRate);
@@ -537,9 +485,6 @@ export class AudioEngine {
       for (let channel = 0; channel < result.numberOfChannels; channel++) {
         result.getChannelData(channel).set(buffer.getChannelData(channel).subarray(sourceOffset, sourceOffset + frames), targetOffset);
       }
-    }
-    if (reversed && result) {
-      for (let channel = 0; channel < result.numberOfChannels; channel++) result.getChannelData(channel).reverse();
     }
     return result;
   }
@@ -560,13 +505,12 @@ export class AudioEngine {
     if (
       enabledEffects.length === 0 ||
       (clipInfo.speed ?? 1) !== 1 ||
-      clipInfo.reversed ||
       !this.effectsEngine
     ) {
       return {
         buffer: audioBuffer,
         startOffset: clipInfo.sourceTime,
-        renderDuration: clipInfo.duration,
+        renderDuration: clipInfo.duration * (clipInfo.speed ?? 1),
       };
     }
 
@@ -735,8 +679,12 @@ export class AudioEngine {
     const source = localMediaSource(mediaItem);
     if (!source) return null;
 
-    const cacheKey = `${mediaItem.openReelMediaUrl ?? mediaItem.id}:${audioTrackIndex}`;
-    const cached = this.segmentedAudioDecoders.get(cacheKey);
+    let decoders = this.segmentedAudioDecoders.get(source);
+    if (!decoders) {
+      decoders = new Map();
+      this.segmentedAudioDecoders.set(source, decoders);
+    }
+    const cached = decoders.get(audioTrackIndex);
     if (cached) {
       return cached;
     }
@@ -747,7 +695,11 @@ export class AudioEngine {
       return null;
     }
 
-    this.segmentedAudioDecoders.set(cacheKey, decoder);
+    if (this.segmentedAudioDecoders.get(source) !== decoders) {
+      decoder.dispose();
+      return null;
+    }
+    decoders.set(audioTrackIndex, decoder);
     return decoder;
   }
 
@@ -991,8 +943,8 @@ export class AudioEngine {
   clearCache(): void {
     this.mediaBuffers.clear();
 
-    for (const decoder of this.segmentedAudioDecoders.values()) {
-      decoder.dispose();
+    for (const decoders of this.segmentedAudioDecoders.values()) {
+      for (const decoder of decoders.values()) decoder.dispose();
     }
     this.segmentedAudioDecoders.clear();
   }

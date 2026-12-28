@@ -54,7 +54,8 @@ import { isPiEmbedded } from "../../pi/environment";
 import { observePiBox, useObservedWidth } from "../../pi/responsive-layout";
 import { useEngineStore } from "../../stores/engine-store";
 import { getPlaybackBridge } from "../../bridges/playback-bridge";
-import { trackHasAudioItems, trackHasVisualItems } from "@openreel/core";
+import { hasAudioLink } from "@openreel/core";
+import { trackOverview } from "./timeline/track-overview";
 import {
   deleteTimelineItem,
   duplicateTimelineItem,
@@ -779,6 +780,8 @@ export const Timeline: React.FC = () => {
           : await store.moveClip(clipId, newStartTime);
       if (result.success && sourceClip) {
         moveLinkedCaptions(useProjectStore.getState(), sourceClip, newStartTime);
+      } else if (!result.success && sourceClip && hasAudioLink(sourceClip)) {
+        toast.warning(piEditorLabel("Could not move linked clips"), "error" in result ? result.error?.message : undefined);
       }
     },
     [],
@@ -981,14 +984,14 @@ export const Timeline: React.FC = () => {
     >
       {/* ── Timeline toolbar (mock: 48px line-icon tools + emerald zoom slider) ── */}
       <div className="pi-timeline-controls flex items-center h-12 px-4 gap-4 bg-bg-1 border-b border-border shrink-0 relative z-50">
-        <TLTool onClick={undo} disabled={!canUndo()} title="Undo (⌘Z)">
+        <TLTool className="pi-timeline-history" onClick={undo} disabled={!canUndo()} title="Undo (⌘Z)">
           <Undo2 size={16} aria-hidden />
         </TLTool>
-        <TLTool onClick={redo} disabled={!canRedo()} title="Redo (⇧⌘Z)">
+        <TLTool className="pi-timeline-history" onClick={redo} disabled={!canRedo()} title="Redo (⇧⌘Z)">
           <Redo2 size={16} aria-hidden />
         </TLTool>
 
-        <div className="pi-timeline-tool-divider w-px h-[18px] bg-border" />
+        <div className="pi-timeline-history pi-timeline-tool-divider w-px h-[18px] bg-border" />
 
         <TLTool
           onClick={handleSplit}
@@ -1165,8 +1168,7 @@ export const Timeline: React.FC = () => {
                     {filteredTrackEntries.map(({ track, index }) => {
                       const info = getTrackInfo(track, index);
                       const name = track.name || info.label;
-                      const isVisual = trackHasVisualItems(project, track.id);
-                      const isAudio = trackHasAudioItems(project, track.id);
+                      const { visual: isVisual, audio: isAudio } = trackOverview(project, track.id);
                       return (
                         <div
                           key={track.id}

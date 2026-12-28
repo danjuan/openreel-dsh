@@ -1,3 +1,4 @@
+import { applyMotionPath } from "../animation/gsap-engine";
 import type {
   GraphicClip,
   ShapeClip,
@@ -972,6 +973,7 @@ export class GraphicsEngine {
       opacity = transform.opacity;
     }
 
+    transform = applyMotionPath(transform, graphic.transform.motionPath, time, graphic.duration);
     let isInEntryPhase = false;
     let isInExitPhase = false;
 

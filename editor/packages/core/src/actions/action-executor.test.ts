@@ -117,6 +117,93 @@ describe("ActionExecutor media/import undo", () => {
   });
 });
 
+describe("split and confirmed source deletion", () => {
+  async function prepared() {
+    const executor = new ActionExecutor();
+    const project = makeProjectWithClip();
+    expect((await executor.execute(importAction(), project)).success).toBe(true);
+    const mediaId = project.mediaLibrary.items[0].id;
+    const clips = () => project.timeline.tracks[0].clips;
+    clips()[0] = { ...clips()[0], mediaId };
+    executor.getHistory().clear();
+    const execute = (type: string, params: Action["params"]) =>
+      executor.execute({ id: crypto.randomUUID(), type, timestamp: Date.now(), params }, project);
+    return { executor, project, mediaId, clips, execute };
+  }
+
+  it("reuses the approved clip IDs after undoing and redoing split and removal", async () => {
+    const { executor, project, mediaId, clips, execute } = await prepared();
+    expect((await execute("clip/split", { clipId: "c1", time: 2 })).success).toBe(true);
+    const confirmedClipIds = clips().map(c => c.id);
+    expect((await execute("media/delete", { mediaId, confirmedClipIds })).success).toBe(true);
+    for (let i = 0; i < 2; i++) {
+      expect((await executor.undo(project)).success).toBe(true);
+      expect(project.mediaLibrary.items).toHaveLength(1);
+      expect(clips().map(c => c.id)).toEqual(confirmedClipIds);
+      expect((await executor.undo(project)).success).toBe(true);
+      expect(clips()).toHaveLength(1);
+      expect((await executor.redo(project)).success).toBe(true);
+      expect(clips().map(c => c.id)).toEqual(confirmedClipIds);
+      expect((await executor.redo(project)).success).toBe(true);
+      expect(clips()).toHaveLength(0);
+      expect(project.mediaLibrary.items).toHaveLength(0);
+    }
+  });
+
+  it("keeps the deletion on the redo stack when a new reference blocks it", async () => {
+    const { executor, project, mediaId, clips, execute } = await prepared();
+    expect((await execute("media/delete", { mediaId, confirmedClipIds: ["c1"] })).success).toBe(true);
+    await executor.undo(project);
+    clips().push({ ...clips()[0], id: "other", startTime: 5 });
+    expect((await executor.redo(project)).success).toBe(false);
+    expect(executor.getHistory().canRedo()).toBe(true);
+    expect((await executor.undo(project)).success).toBe(false);
+    expect(project.mediaLibrary.items).toHaveLength(1);
+    expect(clips().map(c => c.id)).toEqual(["c1", "other"]);
+    clips().pop();
+    expect((await executor.redo(project)).success).toBe(true);
+    expect(project.mediaLibrary.items).toHaveLength(0);
+  });
+
+  it("does not apply the first half of a group when deletion is rejected on redo", async () => {
+    const { executor, project, mediaId, clips, execute } = await prepared();
+    const history = executor.getHistory();
+    history.beginGroup();
+    await execute("clip/split", { clipId: "c1", time: 2 });
+    const confirmedClipIds = clips().map(c => c.id);
+    await execute("media/delete", { mediaId, confirmedClipIds });
+    history.endGroup();
+    expect((await executor.undo(project)).success).toBe(true);
+    clips().push({ ...clips()[0], id: "other", startTime: 5 });
+    expect((await executor.redo(project)).success).toBe(false);
+    expect(clips().map(c => [c.id, c.duration])).toEqual([["c1", 5], ["other", 5]]);
+    expect(history.canUndo()).toBe(false);
+    clips().pop();
+    expect((await executor.redo(project)).success).toBe(true);
+    expect(project.mediaLibrary.items).toHaveLength(0);
+  });
+
+  it("merges just the two split halves, preserving another use of the same source", async () => {
+    const { executor, project, clips, execute } = await prepared();
+    clips().push({ ...clips()[0], id: "other", startTime: 1, duration: 1 });
+    await execute("clip/split", { clipId: "c1", time: 2 });
+    await executor.undo(project);
+    expect(clips().map(c => c.id)).toEqual(["c1", "other"]);
+  });
+
+  it.each([
+    [false, [[3, 7], [7, 13]]],
+    [true, [[9, 13], [3, 9]]],
+  ] as const)("cuts the source range at constant 2x, reversed=%s", async (reversed, ranges) => {
+    const project = makeProjectWithClip({ speed: 2, reversed, inPoint: 3, outPoint: 13 });
+    const executor = new ActionExecutor();
+    await executor.execute({
+      type: "clip/split", id: "split", timestamp: 0, params: { clipId: "c1", time: 2 },
+    }, project);
+    expect(project.timeline.tracks[0].clips.map(c => [c.inPoint, c.outPoint])).toEqual(ranges);
+  });
+});
+
 describe("ActionExecutor grouped generated IDs", () => {
   it("undoes every rapidly-added track in one history group", async () => {
     const executor = new ActionExecutor();

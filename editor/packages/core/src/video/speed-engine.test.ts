@@ -172,3 +172,36 @@ describe("SpeedEngine - Playback Time vs Media Time", () => {
     }
   });
 });
+
+describe("Persisted clip timing", () => {
+  it("uses the snapshot's source span, even after reloading the same clip ID", async () => {
+    const { speedForClip } = await import("./speed-engine");
+    const clip = { id: "source", inPoint: 5, outPoint: 65, speed: 2 };
+    const restored = JSON.parse(JSON.stringify(clip));
+    expect(speedForClip(restored).getSourceTimeAtPlaybackTime(clip.id, 23)).toBe(46);
+    const reversed = { ...restored, speed: 0.5, reversed: true };
+    expect(speedForClip(reversed).getSourceTimeAtPlaybackTime(clip.id, 10)).toBe(55);
+    expect(speedForClip(restored).getSourceTimeAtPlaybackTime(clip.id, 10)).toBe(20);
+  });
+
+  it("integrates a ramp once, respects reverse endpoints and holds a frozen frame", async () => {
+    const { speedForClip } = await import("./speed-engine");
+    const clip = { id: "r", inPoint: 0, outPoint: 10, reversed: true,
+      speedKeyframes: [
+        { id: "a", time: 0, speed: 1, easing: "linear" as const },
+        { id: "b", time: 10, speed: 2, easing: "linear" as const },
+      ], freezeFrames: [{ id: "f", clipId: "r", startTime: 1, sourceTime: 8, duration: 2 }] };
+    const speed = speedForClip(clip);
+    expect(speed.getEffectiveDuration("r")).toBeCloseTo(10 * Math.log(2) + 2, 4);
+    expect(speed.getSourceTimeAtPlaybackTime("r", 0)).toBe(10);
+    expect(speed.getSourceTimeAtPlaybackTime("r", 2)).toBe(8);
+    expect(speed.getSourceTimeAtPlaybackTime("r", 2 + 10 * Math.log(1.5))).toBeCloseTo(5, 4);
+    expect(speed.getSourceTimeAtPlaybackTime("r", 9)).toBe(0);
+    const edit = new SpeedEngine();
+    edit.initializeClip("r", 10);
+    const id = edit.addSpeedKeyframe("r", 0, 2);
+    expect(edit.getEffectiveDuration("r")).toBeCloseTo(5);
+    edit.updateSpeedKeyframe("r", id, { speed: 0.5 });
+    expect(edit.getEffectiveDuration("r")).toBeCloseTo(20);
+  });
+});

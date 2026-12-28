@@ -14,12 +14,8 @@ describe("PlaybackBridge scrubbing", () => {
   it("moves the UI immediately and synchronizes the core once on release", () => {
     const controller = {
       startScrubbing: vi.fn(),
-      scrubTo: vi.fn(async () => ({
-        frame: null,
-        renderTime: 0,
-        fromCache: false,
-        timedOut: false,
-      })),
+      scrubTo: vi.fn(),
+      syncScrubPosition: vi.fn(),
       endScrubbing: vi.fn(),
       seek: vi.fn(),
     };
@@ -31,12 +27,14 @@ describe("PlaybackBridge scrubbing", () => {
 
     expect(useTimelineStore.getState().playheadPosition).toBe(4.25);
     expect(controller.seek).not.toHaveBeenCalled();
+    expect(controller.syncScrubPosition).not.toHaveBeenCalled();
     expect(controller.scrubTo).not.toHaveBeenCalled();
 
     bridge.endScrubbing();
 
-    expect(controller.scrubTo).toHaveBeenCalledTimes(1);
-    expect(controller.scrubTo).toHaveBeenCalledWith(4.25);
+    expect(controller.syncScrubPosition).toHaveBeenCalledTimes(1);
+    expect(controller.syncScrubPosition).toHaveBeenCalledWith(4.25);
+    expect(controller.scrubTo).not.toHaveBeenCalled();
     expect(controller.endScrubbing).toHaveBeenCalledTimes(1);
     expect(useTimelineStore.getState().isScrubbing).toBe(false);
   });

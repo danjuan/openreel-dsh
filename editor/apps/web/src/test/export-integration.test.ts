@@ -283,17 +283,41 @@ describe("Export Readiness - Subtitle Handling (consolidated into text clips)", 
     useProjectStore.getState().createNewProject();
   });
 
-  it.skip("should add and retrieve subtitle with correct timing - skipped: subtitles consolidated into text clips", () => {
-    // Subtitles are now created as text clips on a Captions track
-    // The addSubtitle function creates text clips, but getSubtitle reads from the old subtitles array
+  it("includes imported WebVTT timecodes and full caption duration in the export project", async () => {
+    const store = useProjectStore.getState();
+    await store.importSRT("WEBVTT\n\n00:01.125 --> 00:03.875\n对白\n");
+    const project = store.getFullProject();
+    expect(project.textClips).toEqual([
+      expect.objectContaining({
+        text: "对白", startTime: 1.125, duration: 2.75, metadata: expect.objectContaining({ captionSource: "vtt" }),
+      }),
+    ]);
+    expect(project.timeline.duration).toBe(3.875);
   });
 
-  it.skip("should update subtitle and preserve changes - skipped: subtitles consolidated into text clips", () => {
-    // Subtitles are now created as text clips on a Captions track
+  it("preserves edited text, timing and style through a project round trip before export", async () => {
+    const store = useProjectStore.getState();
+    await store.importSRT("1\n00:00:01,000 --> 00:00:04,000\nOriginal");
+    const [cue] = store.getAllTextClips();
+    store.updateTextContent(cue.id, "Corrected");
+    store.updateTextStyle(cue.id, { fontSize: 52 });
+    store.updateOverlayClipTiming(cue.id, { startTime: 2.5, duration: 1.25 });
+    const saved = structuredClone(store.getFullProject());
+    store.createNewProject();
+    store.loadProject(saved);
+    expect(store.getTextClip(cue.id)?.style.fontSize).toBe(52);
+    expect(await store.exportSRT()).toBe("1\n00:00:02,500 --> 00:00:03,750\nCorrected");
   });
 
-  it.skip("should export valid SRT format - skipped: subtitles consolidated into text clips", () => {
-    // SRT export now uses text clips from Captions track
+  it("numbers exported captions chronologically and preserves multiline content on reimport", async () => {
+    const store = useProjectStore.getState();
+    await store.addSubtitle({ id: "late", startTime: 61, endTime: 62, text: "Last" });
+    await store.addSubtitle({ id: "early", startTime: 1, endTime: 2, text: "第一行\n第二行" });
+    const srt = await store.exportSRT();
+    expect(srt).toBe("1\n00:00:01,000 --> 00:00:02,000\n第一行\n第二行\n\n2\n00:01:01,000 --> 00:01:02,000\nLast");
+    store.createNewProject();
+    expect(await store.importSRT(srt)).toEqual({ success: true, errors: [] });
+    expect(store.getAllTextClips().map(cue => cue.text)).toEqual(["第一行\n第二行", "Last"]);
   });
 });
 

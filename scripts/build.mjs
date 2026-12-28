@@ -37,10 +37,27 @@ const css = (await readFile(join(assets, 'fonts/google-fonts.css'), 'utf8'))
       const bytes = readFileSync(join(assets, 'fonts', basename(font)))
       fonts.set(font, { index: fonts.size, data: bytes.toString('base64') })
     }
-    return 'url(data:font/woff2;base64,__FONT_' + fonts.get(font).index + '__)'
+    return 'url(__FONT_' + fonts.get(font).index + '__)'
   })
+// Run inside the editor, so the containing Harness page never has to
+// expand the same font bytes once per @font-face rule. The iframe owns
+// the blob URLs and the browser releases them when its document unloads.
+function installFonts(files, rules) {
+  const urls = files.map(data => {
+    const raw = atob(data)
+    const bytes = new Uint8Array(raw.length)
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+    return URL.createObjectURL(new Blob([bytes], { type: 'font/woff2' }))
+  })
+  const style = document.createElement('style')
+  style.textContent = rules.replace(/__FONT_(\d+)__/g, (_, i) => urls[i])
+  document.head.appendChild(style)
+}
+const data = JSON.stringify(Array.from(fonts.values(), font => font.data))
+const rules = JSON.stringify(css).replace(/</g, '\\u003c')
+const fontScript = '<script>(' + installFonts.toString() + ')(' + data + ',' + rules + ')</script>'
 const html = index.replace(script[0], '')
-  .replace('<link rel="stylesheet" href="./fonts/google-fonts.css" />', () => '<style>' + css + '</style>')
+  .replace('<link rel="stylesheet" href="./fonts/google-fonts.css" />', () => fontScript)
   .replace('</body>', () => '<script>' + js.replace(/<\/script/gi, '<\\/script') + '</script></body>')
 await mkdir(out, { recursive: true })
 await Promise.all([
@@ -50,10 +67,7 @@ await Promise.all([
       name: 'editor-document',
       setup(api) {
         api.onResolve({ filter: /^\.\/editor\.html$/ }, () => ({ path: 'editor', namespace: 'inline' }))
-        // Many weights share a font file. Store its bytes just once per package.
-        const data = JSON.stringify(Array.from(fonts.values(), font => font.data))
-        const contents = 'const fonts = ' + data + '; export default ' + JSON.stringify(html) +
-          '.replace(/__FONT_([0-9]+)__/g, (_, i) => fonts[i])'
+        const contents = 'export default ' + JSON.stringify(html)
         api.onLoad({ filter: /.*/, namespace: 'inline' }, () => ({ contents, loader: 'js' }))
       },
     }] }),

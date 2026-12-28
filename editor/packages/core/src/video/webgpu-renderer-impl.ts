@@ -50,8 +50,7 @@ export class WebGPURenderer implements Renderer {
 
   // Uniform buffers
   private layerUniformBuffer: GPUBuffer | null = null;
-  private transformUniformBuffer: GPUBuffer | null = null;
-  private borderRadiusUniformBuffer: GPUBuffer | null = null;
+  private readonly layerTransformBuffers: GPUBuffer[] = [];
 
   // Sampler for texture sampling
   private textureSampler: GPUSampler | null = null;
@@ -310,18 +309,6 @@ export class WebGPURenderer implements Renderer {
       size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    this.transformUniformBuffer = this.device.createBuffer({
-      label: "Transform Uniform Buffer",
-      size: 96,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-
-    // Border radius uniform buffer (80 bytes: 64 for matrix + 16 for params)
-    this.borderRadiusUniformBuffer = this.device.createBuffer({
-      label: "Border Radius Uniform Buffer",
-      size: 80,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
   }
 
   private createTextureSampler(): void {
@@ -544,11 +531,9 @@ export class WebGPURenderer implements Renderer {
 
     // Destroy uniform buffers
     this.layerUniformBuffer?.destroy();
-    this.transformUniformBuffer?.destroy();
-    this.borderRadiusUniformBuffer?.destroy();
+    for (const buffer of this.layerTransformBuffers) buffer.destroy();
+    this.layerTransformBuffers.length = 0;
     this.layerUniformBuffer = null;
-    this.transformUniformBuffer = null;
-    this.borderRadiusUniformBuffer = null;
     this.compositePipeline = null;
     this.transformPipeline = null;
     this.borderRadiusPipeline = null;
@@ -683,7 +668,7 @@ export class WebGPURenderer implements Renderer {
   private renderLayersToPass(renderPass: GPURenderPassEncoder): void {
     if (!this.device || !this.textureSampler) return;
 
-    for (const layer of this.layers) {
+    for (const [index, layer] of this.layers.entries()) {
       // Skip if texture is not a GPUTexture
       if (!layer.texture || !("createView" in layer.texture)) {
         continue;
@@ -699,11 +684,19 @@ export class WebGPURenderer implements Renderer {
         );
       }
 
+      // All writes precede queue.submit. Each draw must bind independent
+      // uniforms until this pass is submitted. Both pipelines fit in 96 bytes.
+      const uniforms = this.layerTransformBuffers[index] ??= this.device.createBuffer({
+        label: "Layer Transform Uniform Buffer",
+        size: 96,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+
       // Choose pipeline based on whether border radius is needed
       if (hasBorderRadius && this.borderRadiusPipeline) {
-        this.renderLayerWithBorderRadius(renderPass, processedTexture, layer);
+        this.renderLayerWithBorderRadius(renderPass, processedTexture, layer, uniforms);
       } else if (this.transformPipeline) {
-        this.renderLayerWithTransform(renderPass, processedTexture, layer);
+        this.renderLayerWithTransform(renderPass, processedTexture, layer, uniforms);
       }
     }
   }
@@ -712,11 +705,11 @@ export class WebGPURenderer implements Renderer {
     renderPass: GPURenderPassEncoder,
     texture: GPUTexture,
     layer: RenderLayer,
+    uniforms: GPUBuffer,
   ): void {
     if (
       !this.device ||
       !this.transformPipeline ||
-      !this.transformUniformBuffer ||
       !this.transformUniformLayout ||
       !this.transformTextureLayout ||
       !this.textureSampler
@@ -738,7 +731,7 @@ export class WebGPURenderer implements Renderer {
       layer.transform.crop,
     );
     this.device.queue.writeBuffer(
-      this.transformUniformBuffer,
+      uniforms,
       0,
       uniformData.buffer as ArrayBuffer,
     );
@@ -746,7 +739,7 @@ export class WebGPURenderer implements Renderer {
       label: "Transform Uniform Bind Group",
       layout: this.transformUniformLayout,
       entries: [
-        { binding: 0, resource: { buffer: this.transformUniformBuffer } },
+        { binding: 0, resource: { buffer: uniforms } },
       ],
     });
 
@@ -770,11 +763,11 @@ export class WebGPURenderer implements Renderer {
     renderPass: GPURenderPassEncoder,
     texture: GPUTexture,
     layer: RenderLayer,
+    uniforms: GPUBuffer,
   ): void {
     if (
       !this.device ||
       !this.borderRadiusPipeline ||
-      !this.borderRadiusUniformBuffer ||
       !this.borderRadiusUniformLayout ||
       !this.borderRadiusTextureLayout ||
       !this.textureSampler
@@ -798,7 +791,7 @@ export class WebGPURenderer implements Renderer {
     uniformData[19] = 0.01; // smoothness for anti-aliasing
 
     this.device.queue.writeBuffer(
-      this.borderRadiusUniformBuffer,
+      uniforms,
       0,
       uniformData.buffer as ArrayBuffer,
     );
@@ -806,7 +799,7 @@ export class WebGPURenderer implements Renderer {
       label: "Border Radius Uniform Bind Group",
       layout: this.borderRadiusUniformLayout,
       entries: [
-        { binding: 0, resource: { buffer: this.borderRadiusUniformBuffer } },
+        { binding: 0, resource: { buffer: uniforms } },
       ],
     });
 

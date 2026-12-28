@@ -309,7 +309,8 @@ export class PlaybackController {
   }
 
   async scrubTo(time: number): Promise<FrameRenderResult> {
-    if (!this.project || !this.videoEngine) {
+    const clampedTime = this.syncScrubPosition(time);
+    if (clampedTime === null) {
       return {
         frame: null,
         renderTime: 0,
@@ -318,6 +319,11 @@ export class PlaybackController {
       };
     }
 
+    return this.renderFrameWithTimeout(clampedTime);
+  }
+
+  syncScrubPosition(time: number): number | null {
+    if (!this.project || !this.videoEngine) return null;
     const duration = this.project.timeline.duration;
     const clampedTime = Math.max(0, Math.min(time, duration));
 
@@ -330,7 +336,7 @@ export class PlaybackController {
       state: this.state,
     });
 
-    return this.renderFrameWithTimeout(clampedTime);
+    return clampedTime;
   }
 
   endScrubbing(): void {

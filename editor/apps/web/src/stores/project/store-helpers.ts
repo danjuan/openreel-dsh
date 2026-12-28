@@ -10,7 +10,6 @@ import type {
 } from "@openreel/core";
 import {
   calculateProjectDuration,
-  getSpeedEngine,
   getAdjustmentLayerEngine,
   getNestedSequenceEngine,
   withUniversalTracksCapability,
@@ -235,27 +234,6 @@ export function createProjectStoreHelpers(
       graphicsEngine.loadShapeClips(project.shapeClips ?? []);
       graphicsEngine.loadSVGClips(project.svgClips ?? []);
       graphicsEngine.loadStickerClips(project.stickerClips ?? []);
-    }
-    const speedEngine = getSpeedEngine();
-    for (const track of project.timeline.tracks) {
-      for (const c of track.clips) {
-        const sourceSpan = c.outPoint - c.inPoint;
-        speedEngine.setClipSpeed(c.id, c.speed ?? 1, sourceSpan);
-        speedEngine.setReverse(c.id, c.reversed ?? false, sourceSpan);
-      }
-    }
-    const chromaClips = project.timeline.tracks
-      .flatMap((t) => t.clips)
-      .filter((c) => c.chromaKey);
-    if (chromaClips.length > 0) {
-      void useEngineStore
-        .getState()
-        .getChromaKeyEngine()
-        .then((engine) => {
-          for (const c of chromaClips) {
-            if (c.chromaKey) engine.setSettings(c.id, c.chromaKey);
-          }
-        });
     }
     getAdjustmentLayerEngine().loadLayers(project.adjustmentLayers ?? []);
     if (project.masks) {

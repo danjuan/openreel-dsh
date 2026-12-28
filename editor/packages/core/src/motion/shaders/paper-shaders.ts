@@ -204,6 +204,8 @@ function sizingUniforms(sizing: Sizing, imageAspectRatio: number): Readonly<Reco
   };
 }
 
+// Preserve WebGL’s transparent default for optional colors without editor controls.
+const TRANSPARENT = [0, 0, 0, 0] as const;
 const PATTERN_STATIC = sizingUniforms(defaultPatternSizing, 1);
 const OBJECT_STATIC = sizingUniforms(defaultObjectSizing, 1);
 const IMAGE_STATIC: Readonly<Record<string, number>> = {
@@ -241,7 +243,7 @@ interface PaperEntry {
   readonly name: string;
   readonly category: "fill" | "effect";
   readonly glsl: string;
-  readonly staticUniforms: Readonly<Record<string, number>>;
+  readonly staticUniforms: NonNullable<MotionShaderDef["staticUniforms"]>;
   readonly params: readonly MotionShaderParamDef[];
   readonly colorArrayParams?: MotionShaderColorArrayParams;
   readonly needsNoiseTexture?: string;
@@ -301,7 +303,8 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Smoke Ring",
     category: "fill",
     glsl: smokeRingFragmentShader,
-    staticUniforms: OBJECT_STATIC,
+    // A zero iteration count disables time-dependent noise in the shader.
+    staticUniforms: { ...OBJECT_STATIC, u_noiseIterations: 4, u_innerShape: 0.5 },
     colorArrayParams: COLORS,
     needsNoiseTexture: NOISE,
     params: [
@@ -347,7 +350,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "God Rays",
     category: "fill",
     glsl: godRaysFragmentShader,
-    staticUniforms: OBJECT_STATIC,
+    staticUniforms: { ...OBJECT_STATIC, u_colorBloom: TRANSPARENT },
     colorArrayParams: colorArray("u_colors", "u_colorsCount", 5),
     needsNoiseTexture: NOISE,
     params: [
@@ -408,7 +411,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Voronoi",
     category: "fill",
     glsl: voronoiFragmentShader,
-    staticUniforms: PATTERN_STATIC,
+    staticUniforms: { ...PATTERN_STATIC, u_colorGlow: TRANSPARENT },
     colorArrayParams: colorArray("u_colors", "u_colorsCount", 5),
     needsNoiseTexture: NOISE,
     params: [
@@ -500,7 +503,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Dot Grid",
     category: "fill",
     glsl: dotGridFragmentShader,
-    staticUniforms: PATTERN_STATIC,
+    staticUniforms: { ...PATTERN_STATIC, u_colorStroke: TRANSPARENT },
     params: [
       color("colorFill", "Fill", "#ffffff"),
       color("colorBack", "Background", "#000000"),
@@ -557,7 +560,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Water",
     category: "effect",
     glsl: waterFragmentShader,
-    staticUniforms: IMAGE_STATIC,
+    staticUniforms: { ...IMAGE_STATIC, u_colorBack: TRANSPARENT },
     inputUniform: IMAGE,
     params: [
       color("colorHighlight", "Highlight", "#ffffff"),
@@ -598,7 +601,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Fluted Glass",
     category: "effect",
     glsl: flutedGlassFragmentShader,
-    staticUniforms: IMAGE_STATIC,
+    staticUniforms: { ...IMAGE_STATIC, u_colorBack: TRANSPARENT, u_colorShadow: TRANSPARENT, u_colorHighlight: TRANSPARENT },
     inputUniform: IMAGE,
     params: [
       num("size", "Size", 0.5, 0, 1, 0.01),
@@ -613,7 +616,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Image Dithering",
     category: "effect",
     glsl: imageDitheringFragmentShader,
-    staticUniforms: IMAGE_STATIC,
+    staticUniforms: { ...IMAGE_STATIC, u_colorHighlight: TRANSPARENT },
     inputUniform: IMAGE,
     params: [
       color("colorFront", "Front", "#94ffaf"),
@@ -678,7 +681,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Heatmap",
     category: "effect",
     glsl: heatmapFragmentShader,
-    staticUniforms: IMAGE_STATIC,
+    staticUniforms: { ...IMAGE_STATIC, u_colorBack: TRANSPARENT },
     inputUniform: IMAGE,
     colorArrayParams: COLORS,
     params: [
@@ -693,7 +696,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Liquid Metal",
     category: "effect",
     glsl: liquidMetalFragmentShader,
-    staticUniforms: IMAGE_STATIC,
+    staticUniforms: { ...IMAGE_STATIC, u_colorBack: TRANSPARENT },
     inputUniform: IMAGE,
     params: [
       color("colorTint", "Tint", "#ffffff"),
@@ -708,7 +711,7 @@ const ENTRIES: readonly PaperEntry[] = [
     name: "Gem Smoke",
     category: "effect",
     glsl: gemSmokeFragmentShader,
-    staticUniforms: IMAGE_STATIC,
+    staticUniforms: { ...IMAGE_STATIC, u_colorBack: TRANSPARENT, u_colorInner: TRANSPARENT },
     inputUniform: IMAGE,
     colorArrayParams: colorArray("u_colors", "u_colorsCount", 6),
     params: [

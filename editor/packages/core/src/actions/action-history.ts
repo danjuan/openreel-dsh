@@ -19,6 +19,7 @@ const ACTION_DESCRIPTIONS: Record<
   string,
   (params: Record<string, unknown>) => string
 > = {
+  "timeline/restoreTracks": params => String(params.label ?? "Timeline edit"),
   "clip/add": () => "Add clip",
   "clip/remove": () => "Delete clip",
   "clip/move": () => "Move clip",
@@ -40,6 +41,7 @@ const ACTION_DESCRIPTIONS: Record<
   "effect/toggle": () => "Toggle effect",
   "effect/setStack": () => "Replace effect stack",
   "transform/update": () => "Transform clip",
+  "clip/setChromaKey": () => "Set chroma key",
   "keyframe/add": (params) => `Add ${params.property} keyframe`,
   "keyframe/remove": () => "Remove keyframe",
   "transition/add": (params) => `Add ${params.transitionType} transition`,
@@ -97,13 +99,25 @@ const AUTO_GROUPABLE_TYPES = new Set<string>([
   "clip/slide",
   "clip/roll",
   "clip/setSpeed",
-  "clip/setChromaKey",
   "clip/setStabilization",
   "keyframe/move",
   "keyframe/update",
   "project/updateSettings",
   "project/setCanvasBackground",
 ]);
+
+function shouldGroupEdits(previous: Action, next: Action): boolean {
+  if (previous.type === "clip/setChromaKey" && next.type === "clip/setChromaKey") {
+    // Toggles, presets, resets and distinct slider gestures undo separately.
+    return !!next.params.slider && previous.params.slider === next.params.slider;
+  }
+  if (next.type === "transform/update") {
+    // Mouse-up submits one path edit. Never combine it with another transform.
+    const hasPath = (action: Action) => Object.hasOwn(action.params.transform ?? {}, "motionPath");
+    if (hasPath(previous) || hasPath(next)) return false;
+  }
+  return AUTO_GROUPABLE_TYPES.has(next.type);
+}
 
 // Param keys that identify the target entity. Two actions of the same
 // type are only grouped if they refer to the same target.
@@ -173,7 +187,7 @@ export class ActionHistory {
       lastEntry &&
       timeSinceLastAction < this.autoGroupWindow &&
       lastEntry.action.type === action.type &&
-      AUTO_GROUPABLE_TYPES.has(action.type)
+      shouldGroupEdits(lastEntry.action, action)
     ) {
       const lastTarget = getActionTargetId(lastEntry.action);
       const currentTarget = getActionTargetId(action);

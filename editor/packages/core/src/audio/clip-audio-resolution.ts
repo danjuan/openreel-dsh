@@ -8,6 +8,9 @@ const getClipAudioTrackIndex = (clip: Clip): number => clip.audioTrackIndex ?? 0
 
 const isAlignedLinkedClip = (clip: Clip, candidate: Clip): boolean =>
   candidate.id !== clip.id &&
+  !clip.metadata?.audioLinkReleased && !candidate.metadata?.audioLinkReleased &&
+  (!clip.metadata?.audioOnly || clip.metadata.separatedFromClipId === candidate.id) &&
+  (!candidate.metadata?.audioOnly || candidate.metadata.separatedFromClipId === clip.id) &&
   candidate.mediaId === clip.mediaId &&
   getClipAudioTrackIndex(candidate) === getClipAudioTrackIndex(clip) &&
   Math.abs(candidate.startTime - clip.startTime) < LINK_TOLERANCE_SECONDS &&

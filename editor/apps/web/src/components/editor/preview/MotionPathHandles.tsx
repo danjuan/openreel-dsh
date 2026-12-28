@@ -19,6 +19,7 @@ interface MotionPathHandlesProps {
   selectedPoint: number | null;
   hoveredPoint: number | null;
   disabled: boolean;
+  onDragEnd: () => void;
   onPointSelect: (index: number) => void;
   onPointHover: (index: number | null) => void;
   onPointMove: (index: number, screenX: number, screenY: number) => void;
@@ -42,8 +43,9 @@ interface DragState {
 
 export const MotionPathHandles: React.FC<MotionPathHandlesProps> = ({
   points,
-  canvasWidth: _canvasWidth,
-  canvasHeight: _canvasHeight,
+  canvasWidth,
+  canvasHeight,
+  onDragEnd,
   selectedPoint,
   hoveredPoint,
   disabled,
@@ -53,8 +55,6 @@ export const MotionPathHandles: React.FC<MotionPathHandlesProps> = ({
   onPointRemove,
   onControlPointMove,
 }) => {
-  void _canvasWidth;
-  void _canvasHeight;
   const [dragState, setDragState] = useState<DragState | null>(null);
   const svgRef = useRef<SVGGElement>(null);
 
@@ -66,7 +66,7 @@ export const MotionPathHandles: React.FC<MotionPathHandlesProps> = ({
       initialX: number,
       initialY: number
     ) => {
-      if (disabled) return;
+      if (disabled || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -90,8 +90,10 @@ export const MotionPathHandles: React.FC<MotionPathHandlesProps> = ({
     (e: MouseEvent) => {
       if (!dragState) return;
 
-      const deltaX = e.clientX - dragState.startX;
-      const deltaY = e.clientY - dragState.startY;
+      const rect = svgRef.current?.ownerSVGElement?.getBoundingClientRect();
+      if (!rect?.width || !rect.height) return;
+      const deltaX = (e.clientX - dragState.startX) * canvasWidth / rect.width;
+      const deltaY = (e.clientY - dragState.startY) * canvasHeight / rect.height;
       const newX = dragState.initialX + deltaX;
       const newY = dragState.initialY + deltaY;
 
@@ -101,12 +103,13 @@ export const MotionPathHandles: React.FC<MotionPathHandlesProps> = ({
         onControlPointMove(dragState.pointIndex, dragState.type, newX, newY);
       }
     },
-    [dragState, onPointMove, onControlPointMove]
+    [dragState, onPointMove, onControlPointMove, canvasWidth, canvasHeight]
   );
 
   const handleMouseUp = useCallback(() => {
     setDragState(null);
-  }, []);
+    onDragEnd();
+  }, [onDragEnd]);
 
   useEffect(() => {
     if (dragState) {
@@ -122,11 +125,11 @@ export const MotionPathHandles: React.FC<MotionPathHandlesProps> = ({
   const handleContextMenu = useCallback(
     (e: React.MouseEvent, index: number) => {
       e.preventDefault();
-      if (points.length > 2) {
+      if (!disabled && points.length > 2) {
         onPointRemove(index);
       }
     },
-    [points.length, onPointRemove]
+    [disabled, points.length, onPointRemove]
   );
 
   return (

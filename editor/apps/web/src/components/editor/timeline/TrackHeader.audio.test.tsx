@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { Track } from "@openreel/core";
 import { createEmptyProject } from "../../../stores/project/project-helpers";
 import { useProjectStore } from "../../../stores/project-store";
+import { trackOverview } from "./track-overview";
 import { TrackHeader } from "./TrackHeader";
 
 function audioTrack(id: string, name: string): Track {
@@ -95,6 +96,44 @@ describe("TrackHeader audio controls", () => {
   afterEach(() => {
     cleanup();
     useProjectStore.setState({ hasOpenProject: false });
+  });
+
+  it("shares one media lookup across headers and refreshes after editing the same project", () => {
+    const { project } = useProjectStore.getState();
+    const [dialogue, music] = project.timeline.tracks;
+    let scans = 0;
+    const mediaLibrary = {
+      get items() {
+        scans++;
+        return project.mediaLibrary.items;
+      },
+    };
+    const solo = { ...dialogue, solo: true };
+    const snapshot = {
+      ...project,
+      mediaLibrary,
+      timeline: { ...project.timeline, tracks: [solo, music] },
+    };
+    for (const track of snapshot.timeline.tracks) {
+      expect(trackOverview(snapshot, track.id)).toMatchObject({
+        audio: true, visual: false, gaps: false, hasSolo: true,
+      });
+    }
+    expect(scans).toBe(1);
+    const edited = {
+      ...snapshot,
+      timeline: {
+        ...snapshot.timeline,
+        tracks: [
+          { ...solo, hidden: true },
+          { ...music, clips: [{ ...music.clips[0], startTime: 2 }] },
+        ],
+      },
+    };
+    expect(trackOverview(edited, music.id)).toMatchObject({ gaps: true, hasSolo: false });
+    expect(scans).toBe(2);
+    expect(trackOverview(snapshot, music.id).hasSolo).toBe(true);
+    expect(scans).toBe(2);
   });
 
   it("exposes solo directly in the timeline and persists it undoably", async () => {

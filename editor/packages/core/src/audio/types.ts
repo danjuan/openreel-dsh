@@ -1,4 +1,4 @@
-import type { AutomationPoint, Effect } from "../types/timeline";
+import type { AutomationPoint, Clip, Effect } from "../types/timeline";
 
 export interface LoudnessMetrics {
   readonly integrated: number; // LUFS
@@ -37,6 +37,7 @@ export interface AudioClipRenderInfo {
   readonly fadeOut?: number;
   readonly speed?: number;
   readonly reversed?: boolean;
+  readonly timingClip?: Clip;
   /** Zero-based index of the audio track within the source media file to use. */
   readonly audioTrackIndex?: number;
 }

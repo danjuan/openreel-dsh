@@ -44,20 +44,23 @@ function syncMain() {
   return true
 }
 
-function build(temp) {
+function ensureDependencies() {
   const editor = join(root, 'editor')
   const lock = join(editor, 'node_modules/.pnpm/lock.yaml')
   if (!existsSync(lock) || !readFileSync(lock).equals(readFileSync(join(editor, 'pnpm-lock.yaml'))) ||
-      !existsSync(join(editor, 'apps/web/node_modules/vite/package.json'))) {
+      !existsSync(join(editor, 'apps/web/node_modules/vite/package.json')) ||
+      !existsSync(join(editor, 'node_modules/yaml/package.json'))) {
     console.log('正在按锁文件准备编辑器依赖…')
     const hasCorepack = spawnSync('corepack', ['--version'], { stdio: 'ignore' }).status === 0
     run(hasCorepack ? 'corepack' : 'pnpm', [
       ...(hasCorepack ? ['pnpm'] : []), 'install', '--frozen-lockfile', '--ignore-scripts',
     ], { cwd: editor })
   }
-  console.log('正在执行类型检查、插件测试和构建…')
-  run('npm', ['run', 'typecheck'])
-  run('npm', ['test'])
+}
+
+function build(temp) {
+  console.log('正在执行类型检查、插件和编辑器测试及构建…')
+  run('npm', ['run', 'check'])
   const stage = join(temp, 'package')
   run(process.execPath, ['scripts/build.mjs'], { env: { ...process.env, OPENREEL_BUILD_DIR: stage } })
   const built = describe(stage)
@@ -103,12 +106,16 @@ async function main() {
     throw new Error('Usage: npm run update:harness [-- --local | --check | --rollback]')
   }
   if (process.platform !== 'darwin' || !existsSync(cli)) throw new Error('找不到 macOS 版 DeepSeek Harness。')
-  const current = installed(profile).archive
   if (!option && syncMain()) {
     // Re-enter after a fast-forward so updater fixes ship with the new build.
     run(process.execPath, ['scripts/update-harness.mjs', '--local'], { stdio: 'inherit' })
     return
   }
+  if (option !== '--rollback') ensureDependencies()
+  else if (!existsSync(join(root, 'editor/node_modules/yaml/package.json'))) {
+    throw new Error('回滚需要本地锁文件解析器，请先在 editor 目录按锁文件安装依赖。')
+  }
+  const current = installed(profile).archive
   const temp = mkdtempSync(join(tmpdir(), 'openreel-build-'))
   let restart = false
   try {

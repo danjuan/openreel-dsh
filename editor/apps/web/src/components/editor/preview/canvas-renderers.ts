@@ -1,5 +1,8 @@
 import {
   textAnimationEngine,
+  applyMotionPath,
+  withChromaKey,
+  type ChromaKeySettings,
   titleEngine,
   type TextClip,
   type ShapeClip,
@@ -461,9 +464,10 @@ export const getAnimatedTransform = (
   baseTransform: ClipTransform,
   keyframes: Keyframe[] | undefined,
   clipLocalTime: number,
+  duration = 0,
 ): ClipTransform => {
   if (!keyframes || keyframes.length === 0) {
-    return baseTransform;
+    return applyMotionPath(baseTransform, baseTransform.motionPath, clipLocalTime, duration);
   }
 
   const result: ClipTransform = { ...baseTransform };
@@ -538,7 +542,7 @@ export const getAnimatedTransform = (
     }
   }
 
-  return result;
+  return applyMotionPath(result, baseTransform.motionPath, clipLocalTime, duration);
 };
 
 export const renderTextClipToCanvas = (
@@ -716,15 +720,8 @@ const renderStickerClip = (
   stickerClip: StickerClip,
   canvasWidth: number,
   canvasHeight: number,
-  currentTime: number,
 ): void => {
-  const { imageUrl, transform, keyframes } = stickerClip;
-
-  const clipLocalTime = currentTime - stickerClip.startTime;
-  const animatedTransform =
-    keyframes && keyframes.length > 0
-      ? getAnimatedTransform(transform, keyframes, clipLocalTime)
-      : transform;
+  const { imageUrl, transform: animatedTransform } = stickerClip;
 
   ctx.save();
 
@@ -800,10 +797,7 @@ const renderSVGClip = (
 
   const clipLocalTime = currentTime - svgClip.startTime;
 
-  let transform = svgClip.transform;
-  if (svgClip.keyframes && svgClip.keyframes.length > 0) {
-    transform = getAnimatedTransform(svgClip.transform, svgClip.keyframes, clipLocalTime);
-  }
+  const transform = svgClip.transform;
 
   ctx.save();
 
@@ -1355,10 +1349,9 @@ export const renderShapeClipToCanvas = (
 ): void => {
   const clipLocalTime = time - clip.startTime;
 
-  let baseTransform = clip.transform;
-  if (clip.keyframes && clip.keyframes.length > 0) {
-    baseTransform = getAnimatedTransform(clip.transform, clip.keyframes, clipLocalTime);
-  }
+  const baseTransform = getAnimatedTransform(
+    clip.transform, clip.keyframes, clipLocalTime, clip.duration,
+  );
 
   let transformedClip = { ...clip, transform: baseTransform } as GraphicClipUnion;
 
@@ -1458,7 +1451,6 @@ export const renderShapeClipToCanvas = (
       transformedClip as StickerClip,
       canvasWidth,
       canvasHeight,
-      time,
     );
   } else {
     renderShapeOnly(
@@ -1760,6 +1752,7 @@ export const drawFrameWithTransform = (
 export const applyEffectsToFrame = async (
   clipId: string,
   frame: ImageBitmap,
+  chromaKey?: ChromaKeySettings,
 ): Promise<ImageBitmap> => {
   try {
     let processedFrame = frame;
@@ -1779,7 +1772,9 @@ export const applyEffectsToFrame = async (
     }
 
     const enabledEffects = effects.filter((e) => e.enabled);
-    if (enabledEffects.length > 0) {
+    if (chromaKey?.enabled) {
+      processedFrame = await effectsBridge.processEffectList(frame, withChromaKey(effects, chromaKey));
+    } else if (enabledEffects.length > 0) {
       try {
         const effectsResult = await effectsBridge.processEffects(
           clipId,
@@ -1884,20 +1879,8 @@ export const applyEffectsToFrameCanvas = async (
 };
 
 export interface TransitionRenderInfo {
-  clipA: {
-    id: string;
-    startTime: number;
-    duration: number;
-    mediaId: string;
-    inPoint?: number;
-  };
-  clipB: {
-    id: string;
-    startTime: number;
-    duration: number;
-    mediaId: string;
-    inPoint?: number;
-  } | null;
+  clipA: Clip;
+  clipB: Clip | null;
   edge?: TransitionEdge;
   transitionId: string;
   progress: number;
@@ -1909,6 +1892,7 @@ export const getTransitionAtTime = (
     id: string;
     type: string;
     clips: Clip[];
+    hidden?: boolean;
   }>,
   isEligibleClip: (clip: Clip) => boolean = () => true,
 ): TransitionRenderInfo | null => {
@@ -1919,6 +1903,7 @@ export const getTransitionAtTime = (
     }
 
     for (const track of tracks) {
+      if (track.hidden) continue;
       const transitions = transitionBridge.getTransitionsForTrack(track.id);
 
       for (const transition of transitions) {
@@ -1948,22 +1933,8 @@ export const getTransitionAtTime = (
             time,
           );
           return {
-            clipA: {
-              id: clipA.id,
-              startTime: clipA.startTime,
-              duration: clipA.duration,
-              mediaId: clipA.mediaId,
-              inPoint: clipA.inPoint,
-            },
-            clipB: clipB
-              ? {
-                  id: clipB.id,
-                  startTime: clipB.startTime,
-                  duration: clipB.duration,
-                  mediaId: clipB.mediaId,
-                  inPoint: clipB.inPoint,
-                }
-              : null,
+            clipA,
+            clipB: clipB ?? null,
             edge: transition.edge,
             transitionId: transition.id,
             progress,
@@ -1975,46 +1946,6 @@ export const getTransitionAtTime = (
     return null;
   } catch {
     return null;
-  }
-};
-
-export const renderTransitionFrame = async (
-  transitionInfo: TransitionRenderInfo,
-  outgoingFrame: ImageBitmap,
-  incomingFrame: ImageBitmap,
-): Promise<ImageBitmap> => {
-  try {
-    const transitionBridge = getTransitionBridge();
-    if (!transitionBridge.isInitialized()) {
-      return transitionInfo.progress < 0.5 ? outgoingFrame : incomingFrame;
-    }
-
-    const transition = transitionBridge.getTransition(
-      transitionInfo.transitionId,
-    );
-    if (!transition) {
-      return transitionInfo.progress < 0.5 ? outgoingFrame : incomingFrame;
-    }
-
-    const result = await transitionBridge.renderTransition(
-      outgoingFrame,
-      incomingFrame,
-      transition,
-      transitionInfo.progress,
-    );
-
-    if (
-      result &&
-      result.frame &&
-      result.frame.width > 0 &&
-      result.frame.height > 0
-    ) {
-      return result.frame;
-    }
-
-    return transitionInfo.progress < 0.5 ? outgoingFrame : incomingFrame;
-  } catch {
-    return transitionInfo.progress < 0.5 ? outgoingFrame : incomingFrame;
   }
 };
 

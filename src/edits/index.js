@@ -1,5 +1,5 @@
 import { calculateProjectDuration } from "../../editor/packages/core/src/timeline/project-duration.ts";
-import { getTrackItems } from "../../editor/packages/core/src/timeline/timeline-items.ts";
+import { getTimelineItems, getTrackItems, hasAudioLink, trackEditRestriction, validSourceRange } from "../../editor/packages/core/src/timeline/timeline-items.ts";
 import { fail, MAX_RESULT_BYTES, validateRequest } from "./request.js";
 
 const EPSILON = 1e-6;
@@ -10,6 +10,10 @@ const newId = () => crypto.randomUUID();
 // paths, project metadata or a full serialized project reach the model.
 function describe(project, revision) {
   if (!project) return { revision, name: null, duration: 0, media: [], tracks: [] };
+  const ends = new Map();
+  for (const item of getTimelineItems(project)) {
+    ends.set(item.trackId, Math.max(ends.get(item.trackId) ?? 0, item.startTime + item.duration));
+  }
   return {
     revision,
     name: project.name,
@@ -17,10 +21,16 @@ function describe(project, revision) {
     media: project.mediaLibrary.items.map(({ id, name, type, metadata }) => ({
       id, name, type, duration: metadata.duration,
     })),
-    tracks: project.timeline.tracks.map(({ id, name, type, locked, clips }) => ({
-      id, name, type, locked,
-      clips: clips.map(({ id, mediaId, startTime, duration, inPoint, outPoint }) => ({
+    tracks: project.timeline.tracks.map(track => ({
+      id: track.id, name: track.name, type: track.type, locked: track.locked,
+      ...(track.role && { role: track.role }),
+      ...(track.groupId && { groupId: track.groupId }),
+      ...(trackEditRestriction(track) && {
+        editable: false, reason: trackEditRestriction(track), occupiedUntil: ends.get(track.id) ?? 0,
+      }),
+      clips: track.clips.map(({ id, mediaId, startTime, duration, inPoint, outPoint, metadata }) => ({
         id, mediaId, startTime, duration, inPoint, outPoint,
+        ...(hasAudioLink({ metadata }) && { linkedAudio: true }),
       })).sort(ordered),
     })),
   };
@@ -40,7 +50,7 @@ function resultFor(project, revision, action) {
 function editableTrack(track) {
   if (!track) fail("TRACK_NOT_FOUND", "Read the draft and choose a current track.");
   if (track.locked) fail("TRACK_LOCKED", "Choose an unlocked track.");
-  if (track.groupId || track.role === "captions") {
+  if (trackEditRestriction(track)) {
     fail("UNSUPPORTED", "Use the editor for grouped or caption tracks.");
   }
   return track;
@@ -59,7 +69,7 @@ function checkLinks(project, clip) {
     track.transitions?.some(t => t.clipAId === clip.id || t.clipBId === clip.id) ||
     track.clips.some(c => c.metadata?.separatedFromClipId === clip.id));
   const metadata = clip.metadata;
-  if (linked || metadata?.separatedFromClipId || metadata?.audioDetached ||
+  if (linked || hasAudioLink(clip) ||
       metadata?.templateManaged || metadata?.templateSource || metadata?.appliedTemplates?.length ||
       project.textClips?.some(text => text.metadata?.captionSourceClipId === clip.id) ||
       project.masks?.some(mask => mask.clipId === clip.id) ||
@@ -97,7 +107,7 @@ function sourceRange(media, request, clip) {
     ? request.outPoint ?? clip?.outPoint ?? (still ? 5 : maximum)
     : inPoint + request.duration;
   const outPoint = Math.min(end, maximum);
-  if (!Number.isFinite(outPoint) || outPoint - inPoint <= EPSILON || end > maximum + EPSILON) {
+  if (!validSourceRange(inPoint, end, maximum) || outPoint - inPoint <= EPSILON) {
     fail("INVALID_EDIT", "Choose a non-empty source range within the media duration.");
   }
   return { inPoint, outPoint, duration: outPoint - inPoint };
@@ -110,7 +120,7 @@ function insert(project, request, id) {
   if (request.trackId !== undefined) {
     track = editableTrack(tracks.find(t => t.id === request.trackId));
   } else {
-    track = tracks.find(t => t.type === media.type && !t.locked && !t.groupId && t.role !== "captions");
+    track = tracks.find(t => t.type === media.type && !t.hidden && !trackEditRestriction(t));
     if (!track) {
       const count = tracks.filter(t => t.type === media.type).length + 1;
       track = {
@@ -121,8 +131,20 @@ function insert(project, request, id) {
       else tracks.push(track);
     }
   }
-  const startTime = request.startTime ?? getTrackItems(project, track.id)
-    .reduce((last, item) => Math.max(last, item.startTime + item.duration), 0);
+  // An implicit video append follows the picture, even when the main track
+  // is grouped with captions and the only editable row is new or empty.
+  // Independent audio beds and explicit track placements retain track-local time.
+  let startTime = request.startTime;
+  if (startTime === undefined) {
+    const appendPicture = !request.trackId && media.type === "video";
+    const visible = new Set(tracks.filter(t => !t.hidden && t.role !== "captions").map(t => t.id));
+    const videoIds = new Set(project.mediaLibrary.items.filter(m => m.type === "video").map(m => m.id));
+    startTime = getTimelineItems(project).reduce((end, item) => {
+      const picture = appendPicture && item.kind === "media" && visible.has(item.trackId) &&
+        videoIds.has(item.item.mediaId) && !item.item.metadata?.audioOnly && !item.item.metadata?.separatedFromClipId;
+      return picture || item.trackId === track.id ? Math.max(end, item.startTime + item.duration) : end;
+    }, 0);
+  }
   const clip = {
     id: id(), mediaId: media.id, trackId: track.id, startTime,
     ...sourceRange(media, request),
@@ -235,7 +257,13 @@ export function planEdit(project, revision, request, { id = newId, now = Date.no
   const tracks = project.timeline.tracks.map(track => ({ ...track, clips: [...track.clips] }));
   const next = { ...project, timeline: { ...project.timeline, tracks } };
   const review = edit(next, request, id);
-  for (const track of tracks) track.clips.sort(ordered);
+  for (const [index, track] of tracks.entries()) {
+    const original = project.timeline.tracks.find(row => row.id === track.id);
+    if (original && original.clips.length === track.clips.length &&
+        original.clips.every((clip, i) => clip === track.clips[i])) {
+      tracks[index] = original;
+    } else track.clips.sort(ordered);
+  }
   next.timeline.duration = calculateProjectDuration(next);
   next.modifiedAt = now();
   const result = resultFor(next, revision + 1, request.action);

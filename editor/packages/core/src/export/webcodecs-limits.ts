@@ -3,6 +3,7 @@ import type { VideoExportSettings } from "./types";
 export interface WebCodecsExportAdjustment {
   settings: VideoExportSettings;
   wasAdjusted: boolean;
+  limitReason?: "duration" | "codec" | "dimensions";
   resolutionAdjusted: boolean;
   frameRateAdjusted: boolean;
 }
@@ -40,6 +41,8 @@ export function resolveWebCodecsExportLimits(
     width !== settings.width || height !== settings.height;
   const frameRateAdjusted = frameRate !== settings.frameRate;
 
+  const wasAdjusted = resolutionAdjusted || frameRateAdjusted;
+  const hdLimitApplies = requestedLongEdge > 1920 || requestedShortEdge > 1080;
   return {
     settings: {
       ...settings,
@@ -47,7 +50,11 @@ export function resolveWebCodecsExportLimits(
       height,
       frameRate,
     },
-    wasAdjusted: resolutionAdjusted || frameRateAdjusted,
+    wasAdjusted,
+    limitReason: !wasAdjusted ? undefined
+      : isLongVideo && (hdLimitApplies || frameRateAdjusted) ? "duration"
+      : isMemoryIntensiveCodec && hdLimitApplies ? "codec"
+      : "dimensions",
     resolutionAdjusted,
     frameRateAdjusted,
   };

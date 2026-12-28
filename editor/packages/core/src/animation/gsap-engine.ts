@@ -1,8 +1,6 @@
 import gsap from "gsap";
 import { MotionPathPlugin } from "gsap/MotionPathPlugin";
 
-gsap.registerPlugin(MotionPathPlugin);
-
 export interface GSAPMotionPathPoint {
   x: number;
   y: number;
@@ -21,6 +19,49 @@ export interface MotionPathConfig {
   showPath: boolean;
   autoOrient: boolean;
   alignOrigin: [number, number];
+}
+
+export type ClipMotionPath = Omit<MotionPathConfig, "clipId">;
+
+// Express all path types as cubic segments for identical canvas and render geometry.
+export function motionPathGeometry(path: ClipMotionPath): GSAPMotionPathPoint[] {
+  const { points, pathType } = path;
+  if (pathType === "bezier") return points;
+  return points.map(({ x, y, time }, index) => {
+    if (pathType === "linear") return { x, y, time };
+    const prev = points[Math.max(0, index - 1)];
+    const next = points[Math.min(points.length - 1, index + 1)];
+    const dx = (next.x - prev.x) / 6;
+    const dy = (next.y - prev.y) / 6;
+    return {
+      x, y, time,
+      controlPoints: { cp1: { x: x - dx, y: y - dy }, cp2: { x: x + dx, y: y + dy } },
+    };
+  });
+}
+
+export function applyMotionPath<T extends { position: { x: number; y: number }; rotation: number }>(
+  transform: T,
+  path: ClipMotionPath | undefined,
+  localTime: number,
+  duration: number,
+): T {
+  if (!path?.enabled || !path.points.length || duration <= 0) return transform;
+  const time = Math.max(0, Math.min(1, localTime / duration));
+  const points = motionPathGeometry(path);
+  const offset = sampleMotionPath(points, time);
+  if (!offset) return transform;
+  let rotation = transform.rotation;
+  if (path.autoOrient) {
+    const from = sampleMotionPath(points, time - 0.0001)!;
+    const to = sampleMotionPath(points, time + 0.0001)!;
+    rotation += Math.atan2(to.y - from.y, to.x - from.x) * (180 / Math.PI);
+  }
+  return {
+    ...transform,
+    position: { x: transform.position.x + offset.x, y: transform.position.y + offset.y },
+    rotation,
+  };
 }
 
 export interface GSAPAnimationConfig {
@@ -133,7 +174,7 @@ export function catmullRomInterpolate(
 
   const numSegments = points.length - 1;
   const segment = Math.min(Math.floor(t * numSegments), numSegments - 1);
-  const localT = (t * numSegments) % 1;
+  const localT = t * numSegments - segment;
 
   const p0 = points[Math.max(0, segment - 1)];
   const p1 = points[segment];
@@ -226,6 +267,8 @@ class GSAPAnimationEngine {
   private motionPaths: Map<string, MotionPathConfig> = new Map();
 
   createTimeline(clipId: string, config?: GSAPAnimationConfig): gsap.core.Timeline {
+    // Keep timeline registration out of the editor's pure motion-path helpers.
+    gsap.registerPlugin(MotionPathPlugin);
     if (this.timelines.has(clipId)) {
       this.timelines.get(clipId)!.kill();
     }

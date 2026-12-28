@@ -15,6 +15,8 @@ export {
   GSAPAnimationEngine,
   getGSAPEngine,
   sampleMotionPath,
+  motionPathGeometry,
+  applyMotionPath,
   catmullRomInterpolate,
   generateBezierPath,
   generateDefaultControlPoints,
@@ -23,6 +25,7 @@ export {
 export type {
   GSAPMotionPathPoint,
   MotionPathConfig,
+  ClipMotionPath,
   GSAPAnimationConfig,
 } from "./gsap-engine";
 

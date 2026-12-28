@@ -1,184 +1,90 @@
-import React, { useCallback, useMemo, useState } from "react";
-import type { GSAPMotionPathPoint, MotionPathConfig } from "@openreel/core";
-import { generateBezierPath } from "@openreel/core";
+import React, { useMemo, useState } from "react";
+import type { ClipMotionPath } from "@openreel/core";
+import {
+  generateBezierPath, generateDefaultControlPoints, motionPathGeometry, sampleMotionPath,
+} from "@openreel/core";
 import { MotionPathHandles } from "./MotionPathHandles";
 
 interface MotionPathOverlayProps {
-  config: MotionPathConfig;
+  config: ClipMotionPath;
   canvasWidth: number;
   canvasHeight: number;
   currentTime: number;
   clipDuration: number;
-  onPointMove: (index: number, x: number, y: number) => void;
-  onPointAdd: (point: GSAPMotionPathPoint) => void;
-  onPointRemove: (index: number) => void;
-  onControlPointMove: (
-    pointIndex: number,
-    handleType: "cp1" | "cp2",
-    x: number,
-    y: number
-  ) => void;
+  unitWidth: number;
+  unitHeight: number;
+  origin: { x: number; y: number };
+  onChange: (path: ClipMotionPath) => void;
   disabled?: boolean;
 }
 
 export const MotionPathOverlay: React.FC<MotionPathOverlayProps> = ({
-  config,
-  canvasWidth,
-  canvasHeight,
-  currentTime,
-  clipDuration,
-  onPointMove,
-  onPointAdd,
-  onPointRemove,
-  onControlPointMove,
-  disabled = false,
+  config, canvasWidth, canvasHeight, currentTime, clipDuration,
+  unitWidth, unitHeight, origin, onChange, disabled = false,
 }) => {
   const [selectedPoint, setSelectedPoint] = useState<number | null>(null);
   const [hoveredPoint, setHoveredPoint] = useState<number | null>(null);
-
+  // Drag a temporary path and commit exactly once on release. Never mutate history.
+  const [draft, setDraft] = useState<{ base: ClipMotionPath; value: ClipMotionPath } | null>(null);
+  const path = draft?.base === config ? draft.value : config;
+  const left = unitWidth === 1 ? canvasWidth / 2 + origin.x : origin.x * unitWidth;
+  const top = unitHeight === 1 ? canvasHeight / 2 + origin.y : origin.y * unitHeight;
   const screenPoints = useMemo(() => {
-    return config.points.map((point) => ({
-      ...point,
-      screenX: canvasWidth / 2 + point.x,
-      screenY: canvasHeight / 2 + point.y,
-      controlPoints: point.controlPoints
-        ? {
-            cp1: {
-              x: canvasWidth / 2 + point.controlPoints.cp1.x,
-              y: canvasHeight / 2 + point.controlPoints.cp1.y,
-            },
-            cp2: {
-              x: canvasWidth / 2 + point.controlPoints.cp2.x,
-              y: canvasHeight / 2 + point.controlPoints.cp2.y,
-            },
-          }
-        : undefined,
-    }));
-  }, [config.points, canvasWidth, canvasHeight]);
+    const position = ({ x, y }: { x: number; y: number }) => ({
+      x: left + x * unitWidth, y: top + y * unitHeight,
+    });
+    return motionPathGeometry(path).map(point => {
+      const screen = position(point);
+      return {
+        ...screen, time: point.time, screenX: screen.x, screenY: screen.y,
+        controlPoints: point.controlPoints && {
+          cp1: position(point.controlPoints.cp1), cp2: position(point.controlPoints.cp2),
+        },
+      };
+    });
+  }, [path, left, top, unitWidth, unitHeight]);
+  const svgPath = generateBezierPath(screenPoints);
+  const currentPosition = sampleMotionPath(screenPoints, clipDuration > 0 ? currentTime / clipDuration : 0);
 
-  const svgPath = useMemo(() => {
-    if (screenPoints.length < 2) return "";
-
-    const pathPoints: GSAPMotionPathPoint[] = screenPoints.map((p) => ({
-      x: p.screenX,
-      y: p.screenY,
-      time: p.time,
-      controlPoints: p.controlPoints,
-    }));
-
-    return generateBezierPath(pathPoints);
-  }, [screenPoints]);
-
-  const currentPosition = useMemo(() => {
-    if (config.points.length === 0 || clipDuration <= 0) return null;
-
-    const normalizedTime = currentTime / clipDuration;
-    const sortedPoints = [...screenPoints].sort((a, b) => a.time - b.time);
-
-    if (normalizedTime <= sortedPoints[0].time) {
-      return { x: sortedPoints[0].screenX, y: sortedPoints[0].screenY };
-    }
-
-    if (normalizedTime >= sortedPoints[sortedPoints.length - 1].time) {
-      const last = sortedPoints[sortedPoints.length - 1];
-      return { x: last.screenX, y: last.screenY };
-    }
-
-    for (let i = 0; i < sortedPoints.length - 1; i++) {
-      if (
-        normalizedTime >= sortedPoints[i].time &&
-        normalizedTime <= sortedPoints[i + 1].time
-      ) {
-        const p0 = sortedPoints[i];
-        const p1 = sortedPoints[i + 1];
-        const segmentDuration = p1.time - p0.time;
-        const t =
-          segmentDuration > 0
-            ? (normalizedTime - p0.time) / segmentDuration
-            : 0;
-
-        if (p0.controlPoints && p1.controlPoints) {
-          return cubicBezierPoint(
-            { x: p0.screenX, y: p0.screenY },
-            p0.controlPoints.cp2,
-            p1.controlPoints.cp1,
-            { x: p1.screenX, y: p1.screenY },
-            t
-          );
-        }
-
-        return {
-          x: p0.screenX + (p1.screenX - p0.screenX) * t,
-          y: p0.screenY + (p1.screenY - p0.screenY) * t,
-        };
-      }
-    }
-
-    return null;
-  }, [screenPoints, currentTime, clipDuration, config.points.length]);
-
-  const handlePathClick = useCallback(
-    (e: React.MouseEvent<SVGPathElement>) => {
-      if (disabled) return;
-
-      const svg = e.currentTarget.closest("svg");
-      if (!svg) return;
-
-      const rect = svg.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-
-      const worldX = x - canvasWidth / 2;
-      const worldY = y - canvasHeight / 2;
-
-      let insertTime = 0.5;
-      if (screenPoints.length >= 2) {
-        let minDist = Infinity;
-        let bestTime = 0.5;
-
-        for (let i = 0; i < screenPoints.length - 1; i++) {
-          const p0 = screenPoints[i];
-          const p1 = screenPoints[i + 1];
-
-          const dx = p1.screenX - p0.screenX;
-          const dy = p1.screenY - p0.screenY;
-          const len = Math.sqrt(dx * dx + dy * dy);
-
-          if (len === 0) continue;
-
-          const t = Math.max(
-            0,
-            Math.min(
-              1,
-              ((x - p0.screenX) * dx + (y - p0.screenY) * dy) / (len * len)
-            )
-          );
-
-          const projX = p0.screenX + t * dx;
-          const projY = p0.screenY + t * dy;
-          const dist = Math.sqrt((x - projX) ** 2 + (y - projY) ** 2);
-
-          if (dist < minDist) {
-            minDist = dist;
-            bestTime = p0.time + t * (p1.time - p0.time);
-          }
-        }
-
-        insertTime = bestTime;
-      }
-
-      onPointAdd({
-        x: worldX,
-        y: worldY,
-        time: insertTime,
+  function move(index: number, x: number, y: number, handle?: "cp1" | "cp2") {
+    const next = { x: (x - left) / unitWidth, y: (y - top) / unitHeight };
+    const points = config.points.map((point, i) => {
+      if (i !== index) return point;
+      const { controlPoints } = point;
+      if (!controlPoints) return { ...point, ...next };
+      if (handle) return { ...point, controlPoints: { ...controlPoints, [handle]: next } };
+      const shift = (p: { x: number; y: number }) => ({
+        x: p.x + next.x - point.x, y: p.y + next.y - point.y,
       });
-    },
-    [canvasWidth, canvasHeight, screenPoints, onPointAdd, disabled]
-  );
+      return {
+        ...point, ...next,
+        controlPoints: { cp1: shift(controlPoints.cp1), cp2: shift(controlPoints.cp2) },
+      };
+    });
+    setDraft({ base: config, value: { ...config, points } });
+  }
 
-  const handlePointSelect = useCallback((index: number) => {
-    setSelectedPoint((prev) => (prev === index ? null : index));
-  }, []);
+  function handlePathClick(event: React.MouseEvent<SVGPathElement>) {
+    const svg = event.currentTarget.ownerSVGElement;
+    if (disabled || !svg) return;
+    const rect = svg.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * canvasWidth / rect.width;
+    const y = (event.clientY - rect.top) * canvasHeight / rect.height;
+    let distance = Infinity;
+    let time = 0;
+    // Find the nearest point on the actual curve, including bent segments.
+    for (let i = 0; i < screenPoints.length - 1; i++) {
+      const a = screenPoints[i], b = screenPoints[i + 1];
+      for (let step = 1; step < 64; step++) {
+        const t = a.time + (b.time - a.time) * step / 64;
+        const p = sampleMotionPath([a, b], t)!;
+        const d = Math.hypot(x - p.x, y - p.y);
+        if (d < distance) { distance = d; time = t; }
+      }
+    }
+    const point = { x: (x - left) / unitWidth, y: (y - top) / unitHeight, time };
+    onChange({ ...config, points: generateDefaultControlPoints([...config.points, point]) });
+  }
 
   if (!config.enabled || !config.showPath) {
     return null;
@@ -187,8 +93,10 @@ export const MotionPathOverlay: React.FC<MotionPathOverlayProps> = ({
   return (
     <svg
       className="absolute inset-0 pointer-events-none"
-      width={canvasWidth}
-      height={canvasHeight}
+      width="100%"
+      height="100%"
+      viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
+      preserveAspectRatio="none"
       style={{ overflow: "visible" }}
     >
       <defs>
@@ -230,24 +138,26 @@ export const MotionPathOverlay: React.FC<MotionPathOverlayProps> = ({
       )}
 
       <MotionPathHandles
-        points={screenPoints}
+        points={config.pathType === "bezier" ? screenPoints :
+          screenPoints.map(p => ({ ...p, controlPoints: undefined }))}
         canvasWidth={canvasWidth}
         canvasHeight={canvasHeight}
         selectedPoint={selectedPoint}
         hoveredPoint={hoveredPoint}
         disabled={disabled}
-        onPointSelect={handlePointSelect}
+        onPointSelect={index => setSelectedPoint(prev => prev === index ? null : index)}
         onPointHover={setHoveredPoint}
-        onPointMove={(index: number, screenX: number, screenY: number) => {
-          const worldX = screenX - canvasWidth / 2;
-          const worldY = screenY - canvasHeight / 2;
-          onPointMove(index, worldX, worldY);
+        onPointMove={(index, x, y) => move(index, x, y)}
+        onPointRemove={index => {
+          const points = config.points.filter((_, i) => i !== index);
+          points[0] = { ...points[0], time: 0 };
+          points[points.length - 1] = { ...points[points.length - 1], time: 1 };
+          onChange({ ...config, points });
         }}
-        onPointRemove={onPointRemove}
-        onControlPointMove={(pointIndex: number, handleType: "cp1" | "cp2", screenX: number, screenY: number) => {
-          const worldX = screenX - canvasWidth / 2;
-          const worldY = screenY - canvasHeight / 2;
-          onControlPointMove(pointIndex, handleType, worldX, worldY);
+        onControlPointMove={(index, handle, x, y) => move(index, x, y, handle)}
+        onDragEnd={() => {
+          if (!disabled && draft?.base === config) onChange(draft.value);
+          setDraft(null);
         }}
       />
 
@@ -275,30 +185,3 @@ export const MotionPathOverlay: React.FC<MotionPathOverlayProps> = ({
     </svg>
   );
 };
-
-function cubicBezierPoint(
-  p0: { x: number; y: number },
-  cp1: { x: number; y: number },
-  cp2: { x: number; y: number },
-  p1: { x: number; y: number },
-  t: number
-): { x: number; y: number } {
-  const oneMinusT = 1 - t;
-  const oneMinusT2 = oneMinusT * oneMinusT;
-  const oneMinusT3 = oneMinusT2 * oneMinusT;
-  const t2 = t * t;
-  const t3 = t2 * t;
-
-  return {
-    x:
-      oneMinusT3 * p0.x +
-      3 * oneMinusT2 * t * cp1.x +
-      3 * oneMinusT * t2 * cp2.x +
-      t3 * p1.x,
-    y:
-      oneMinusT3 * p0.y +
-      3 * oneMinusT2 * t * cp1.y +
-      3 * oneMinusT * t2 * cp2.y +
-      t3 * p1.y,
-  };
-}

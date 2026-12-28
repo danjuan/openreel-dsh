@@ -3,10 +3,20 @@ import { v4 as uuidv4 } from "uuid";
 import type { StoreApi } from "zustand";
 import type { ProjectState } from "../project-store";
 import { useEngineStore } from "../engine-store";
-import { splitCaptionIntoSingleLineCues } from "@openreel/core";
+import {
+  calculateProjectDuration,
+  recordTrackEdit,
+  splitCaptionIntoSingleLineCues,
+  withUniversalTracksCapability,
+  type ClipMetadata,
+  type Subtitle,
+  type Track,
+} from "@openreel/core";
+import { groupTrackPair } from "./track-slice";
 
 type Get = StoreApi<ProjectState>["getState"];
 type Set = StoreApi<ProjectState>["setState"];
+export const isCaptionsTrack = (track: Track) => track.role === "captions" || track.name === "Captions";
 
 export type SubtitleSlice = Pick<
   ProjectState,
@@ -20,60 +30,69 @@ export type SubtitleSlice = Pick<
   | "getSubtitleStylePresets"
 >;
 
-export function createSubtitleSlice(_set: Set, get: Get): SubtitleSlice {
+export function createSubtitleSlice(set: Set, get: Get): SubtitleSlice {
+  function addCaptions(cues: Subtitle[], metadata?: ClipMetadata) {
+    const { project, actionHistory } = get();
+    const titleEngine = useEngineStore.getState().getTitleEngine();
+    if (!titleEngine || !cues.length) return false;
+    // Include edits that have not yet been mirrored into the project snapshot.
+    const previous = titleEngine.getAllTextClips();
+    let tracks = project.timeline.tracks;
+    // Keep whole-project imports off clip groups, even when the two entry
+    // points are used in reverse order. Reuse manually positioned empty rows.
+    const bound = typeof metadata?.captionSourceClipId === "string";
+    const globalRows = new Set(previous.filter(clip =>
+      clip.metadata?.captionSource && !clip.metadata.captionSourceClipId,
+    ).map(clip => clip.trackId));
+    const existing = tracks.find(track => isCaptionsTrack(track) &&
+      (bound ? !globalRows.has(track.id) : !track.groupId));
+    if (existing?.locked) return false;
+    const captions: Track = existing ?? {
+      id: `track-${uuidv4()}`, name: piEditorLabel("Captions"),
+      type: "video", mode: "standard", role: "captions",
+      clips: [], transitions: [], locked: false, hidden: false, muted: false, solo: false,
+    };
+    if (!existing) tracks = [captions, ...tracks];
+    if (bound) {
+      const source = tracks.find(track =>
+        track.clips.some(clip => clip.id === metadata.captionSourceClipId),
+      );
+      if (!source) return false;
+      tracks = groupTrackPair(tracks, source, captions);
+    }
+
+    try {
+      const added = cues.map(({ startTime, endTime, text, style }) => titleEngine.createTextClip({
+        id: `text-${uuidv4()}`, trackId: captions.id, startTime, duration: endTime - startTime, text,
+        style: style ? {
+          fontFamily: style.fontFamily,
+          fontSize: style.fontSize,
+          color: style.color,
+          backgroundColor: style.backgroundColor || undefined,
+        } : undefined,
+        metadata: metadata && { ...metadata },
+      }));
+      const next = withUniversalTracksCapability({
+        ...project, modifiedAt: Date.now(), timeline: { ...project.timeline, tracks },
+        textClips: titleEngine.getAllTextClips(),
+      });
+      recordTrackEdit(actionHistory, project.timeline.tracks, tracks, piEditorLabel("Captions"), {
+        added, before: project, after: next,
+      });
+      set({
+        project: { ...next, timeline: { ...next.timeline, duration: calculateProjectDuration(next) } },
+        clipRedoStack: [], templateRedoStack: [], redoJournal: [],
+      });
+      return true;
+    } catch (error) {
+      titleEngine.loadTextClips(previous);
+      throw error;
+    }
+  }
+
   return {
     addSubtitle: async (subtitle, metadata) => {
-      const { project, addTrack, createTextClip } = get();
-
-      let captionsTrack = project.timeline.tracks.find(
-        (track) =>
-          track.role === "captions" || track.name === "Captions",
-      );
-
-      if (!captionsTrack) {
-        const existingTrackIds = new Set(
-          project.timeline.tracks.map((track) => track.id),
-        );
-        const result = await addTrack("video", undefined, {
-          mode: "standard",
-          role: "captions",
-          name: piEditorLabel("Captions"),
-        });
-        if (!result?.success) return;
-
-        const updatedProject = get().project;
-        captionsTrack = updatedProject.timeline.tracks.find(
-          (track) =>
-            track.role === "captions" && !existingTrackIds.has(track.id),
-        );
-      }
-
-      if (!captionsTrack) return;
-
-      const duration = subtitle.endTime - subtitle.startTime;
-      const style = subtitle.style;
-
-      createTextClip(
-        captionsTrack.id,
-        subtitle.startTime,
-        subtitle.text,
-        duration,
-        style
-          ? {
-              fontFamily: style.fontFamily,
-              fontSize: style.fontSize,
-              color: style.color,
-              backgroundColor: style.backgroundColor || undefined,
-            }
-          : undefined,
-        metadata,
-      );
-      if (typeof metadata?.captionSourceClipId === "string") {
-        const sourceTrack = get().project.timeline.tracks.find((track) =>
-          track.clips.some((clip) => clip.id === metadata.captionSourceClipId),
-        );
-        if (sourceTrack) get().groupTracks(sourceTrack.id, captionsTrack.id);
-      }
+      addCaptions([subtitle], metadata);
     },
 
     removeSubtitle: (subtitleId) => {
@@ -105,10 +124,12 @@ export function createSubtitleSlice(_set: Set, get: Get): SubtitleSlice {
       srtContent: string,
       options?: { sourceClipId?: string; maxWordsPerLine?: number },
     ) => {
-      const subtitleEngine = await useEngineStore
-        .getState()
-        .getSubtitleEngine();
-      const { project, addSubtitle } = get();
+      const { actionExecutor } = get();
+      const subtitleEngine = await useEngineStore.getState().getSubtitleEngine();
+      const { project } = get();
+      if (get().actionExecutor !== actionExecutor) {
+        return { success: false, errors: ["Project changed during caption import."] };
+      }
       const { result } = subtitleEngine.importSRT(project.timeline, srtContent);
       const errorMessages = result.errors.map(
         (err: { line: number; message: string }) =>
@@ -125,34 +146,19 @@ export function createSubtitleSlice(_set: Set, get: Get): SubtitleSlice {
         };
       }
 
-      for (const subtitle of result.subtitles) {
-        const maxWordsPerLine = options?.maxWordsPerLine;
-        const cues = maxWordsPerLine
-          ? splitCaptionIntoSingleLineCues(
-              subtitle.text,
-              subtitle.startTime,
-              subtitle.endTime,
-              maxWordsPerLine,
-            )
-          : [subtitle];
-        for (const cue of cues) {
-          await addSubtitle(
-            {
-              ...subtitle,
-              text: cue.text,
-              startTime: cue.startTime,
-              endTime: cue.endTime,
-            },
-            {
-              captionSource: normalizedCaptionSource(srtContent),
-              captionSourceClipId: options?.sourceClipId,
-              captionMaxWordsPerLine: maxWordsPerLine,
-            },
-          );
-        }
-      }
-
-      return { success: true, errors: errorMessages };
+      const maxWordsPerLine = options?.maxWordsPerLine;
+      const cues = maxWordsPerLine
+        ? result.subtitles.flatMap(subtitle => splitCaptionIntoSingleLineCues(
+            subtitle.text, subtitle.startTime, subtitle.endTime, maxWordsPerLine,
+          ).map(cue => ({ ...subtitle, text: cue.text, startTime: cue.startTime, endTime: cue.endTime })))
+        : result.subtitles;
+      const success = addCaptions(cues, {
+        captionSource: normalizedCaptionSource(srtContent),
+        captionSourceClipId: options?.sourceClipId,
+        captionMaxWordsPerLine: maxWordsPerLine,
+      });
+      if (!success) errorMessages.push("The captions track is locked or unavailable.");
+      return { success, errors: errorMessages };
     },
 
     exportSRT: async () => {
@@ -162,10 +168,7 @@ export function createSubtitleSlice(_set: Set, get: Get): SubtitleSlice {
       const { project } = get();
       const captionsTrackIds = new Set(
         project.timeline.tracks
-          .filter(
-            (track) =>
-              track.role === "captions" || track.name === "Captions",
-          )
+          .filter(isCaptionsTrack)
           .map((track) => track.id),
       );
       const subtitles = get()
@@ -192,32 +195,33 @@ export function createSubtitleSlice(_set: Set, get: Get): SubtitleSlice {
     },
 
     applySubtitleStylePreset: async (presetName: string) => {
-      const subtitleEngine = await useEngineStore
-        .getState()
-        .getSubtitleEngine();
-
+      const { actionExecutor } = get();
+      const subtitleEngine = await useEngineStore.getState().getSubtitleEngine();
+      const titleEngine = useEngineStore.getState().getTitleEngine();
       const preset = subtitleEngine.getStylePreset(presetName);
-      if (!preset) {
-        console.error(`Unknown style preset: ${presetName}`);
-        return false;
-      }
-      const captionsTrackIds = new Set(
-        get().project.timeline.tracks
-          .filter(
-            (track) =>
-              track.role === "captions" || track.name === "Captions",
-          )
-          .map((track) => track.id),
-      );
-      for (const clip of get().getAllTextClips()) {
-        if (!captionsTrackIds.has(clip.trackId)) continue;
-        get().updateTextStyle(clip.id, {
-          fontFamily: preset.fontFamily,
-          fontSize: preset.fontSize,
-          color: preset.color,
-          backgroundColor: preset.backgroundColor,
-        });
-      }
+      if (!titleEngine || !preset || actionExecutor !== get().actionExecutor) return false;
+
+      const { project, actionHistory } = get();
+      const tracks = project.timeline.tracks;
+      const editable = new Set(tracks.filter(row => isCaptionsTrack(row) && !row.locked).map(row => row.id));
+      const previous = titleEngine.getAllTextClips();
+      const styled = new Set<string>();
+      const { fontFamily, fontSize, color, backgroundColor } = preset;
+      const textClips = previous.map(clip => {
+        if (!editable.has(clip.trackId)) return clip;
+        const style = clip.style;
+        if (style.fontFamily === fontFamily && style.fontSize === fontSize &&
+            style.color === color && style.backgroundColor === backgroundColor) return clip;
+        styled.add(clip.id);
+        return { ...clip, style: { ...style, fontFamily, fontSize, color, backgroundColor } };
+      });
+      if (!styled.size) return previous.some(clip => editable.has(clip.trackId));
+      const next = { ...project, modifiedAt: Date.now(), textClips };
+      recordTrackEdit(actionHistory, tracks, tracks, piEditorLabel("Captions"), {
+        styled, before: { ...project, textClips: previous }, after: next,
+      });
+      titleEngine.loadTextClips(textClips);
+      set({ project: next, clipRedoStack: [], templateRedoStack: [], redoJournal: [] });
       return true;
     },
 

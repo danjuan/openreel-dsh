@@ -42,7 +42,8 @@ function compatibleManifest(original, current) {
 // Only the package and package-manager metadata are in this transaction.
 // Session files, IndexedDB, media and the user's Cordis patches are never written.
 function backup(profile, temp) {
-  for (const name of metadata) {
+  // Keep an original for manual comparison only. Never roll back a user edit.
+  for (const name of [...metadata, 'cordis.patch.yml']) {
     const file = join(profile, name)
     if (existsSync(file) && realpathSync(file) !== join(realpathSync(profile), name)) {
       throw new Error('Refusing to replace metadata outside this profile.')
@@ -122,6 +123,9 @@ export async function installUpdate({ profile, archive, rollback = false, cli, e
       try {
         assertStopped()
         restore(profile, temp, before)
+        if (fingerprint(profile, 'cordis.patch.yml') !== patch) {
+          throw new Error('Package restored. Activation settings changed. Compare cordis.patch.yml with the backup before restarting.')
+        }
       } catch (failure) {
         keepBackup = true
         throw new Error(error.message + ' Recovery stopped: ' + failure.message + ' Backup retained in ' + temp)

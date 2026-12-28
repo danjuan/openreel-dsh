@@ -8,6 +8,7 @@ import {
   Trash2,
   Scissors,
   Music,
+  Unlink,
   Sparkles,
   Volume2,
   Film,
@@ -15,7 +16,8 @@ import {
   ArrowLeftToLine,
   ListChecks,
 } from "@/icons/lucide-compat";
-import type { Clip, Track } from "@openreel/core";
+import { getClipMediaCapabilities, hasAudioLink, trackEditRestriction, type Clip, type Track } from "@openreel/core";
+import { toast } from "../../../stores/notification-store";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { useUIStore } from "../../../stores/ui-store";
@@ -39,6 +41,7 @@ export function useClipContextMenuItems({
     rippleDeleteClip,
     splitClip,
     separateAudio,
+    unlinkAudio,
     getMediaItem,
     copyEffects,
     pasteEffects,
@@ -62,15 +65,13 @@ export function useClipContextMenuItems({
   }, [track.clips, clip.id, clip.startTime]);
 
   const mediaItem = getMediaItem(clip.mediaId);
-  const clipMediaType = mediaItem?.type ?? track.type;
+  const clipMediaType = clip.metadata?.audioOnly || clip.metadata?.separatedFromClipId
+    ? "audio" : mediaItem?.type ?? track.type;
   const isVideo = clipMediaType === "video";
   const isAudio = clipMediaType === "audio";
   const isImage = clipMediaType === "image";
-  const isVideoWithAudio =
-    isVideo &&
-    mediaItem?.type === "video" &&
-    mediaItem?.metadata?.channels &&
-    mediaItem.metadata.channels > 0;
+  const isVideoWithAudio = isVideo && mediaItem?.type === "video" &&
+    getClipMediaCapabilities(clip, mediaItem).audio;
 
   const hasEffects = clip.effects && clip.effects.length > 0;
   const hasCopiedEffects = copiedEffects && copiedEffects.length > 0;
@@ -211,10 +212,23 @@ export function useClipContextMenuItems({
     });
   }
 
-  if (isVideoWithAudio && (!isPiEmbedded || !clip.metadata?.audioDetached)) {
+  if (hasAudioLink(clip)) {
+    items.push({
+      label: piEditorLabel("Unlink Audio and Video"),
+      isDisabled: Boolean(trackEditRestriction(track)),
+      icon: <Unlink size={14} aria-hidden />,
+      onClick: async () => {
+        onClose?.();
+        const result = await unlinkAudio(clip.id);
+        if (!result.success) toast.error(piEditorLabel("Could not unlink audio"), result.error?.message);
+      },
+    });
+  }
+
+  if (isVideoWithAudio) {
     items.push({
       label: piEditorLabel("Separate Audio"),
-      isDisabled: isPiEmbedded && track.locked,
+      isDisabled: Boolean(trackEditRestriction(track)),
       icon: <Music size={14} aria-hidden />,
       onClick: handleSeparateAudio,
     });

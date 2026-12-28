@@ -214,12 +214,24 @@ export class InverseActionGenerator {
         });
 
       case "media/delete": {
-        const deletedMedia = projectBefore.mediaLibrary.items.find(
+        const index = projectBefore.mediaLibrary.items.findIndex(
           (item) => item.id === action.params.mediaId,
         );
-        if (!deletedMedia) return null;
+        if (index < 0) return null;
         return this.createInverseAction(action, "media/restore", {
-          mediaItem: this.cloneMediaItem(deletedMedia),
+          mediaItem: this.cloneMediaItem(projectBefore.mediaLibrary.items[index]),
+          index,
+          removed: projectBefore.timeline.tracks.flatMap(track =>
+            track.clips.flatMap((clip, position) =>
+              clip.mediaId === action.params.mediaId ? [{ clip, position }] : [])),
+        });
+      }
+
+      case "media/replace": {
+        const media = projectBefore.mediaLibrary.items.find(item => item.id === action.params.mediaId);
+        if (!media) return null;
+        return this.createInverseAction(action, "media/replace", {
+          mediaId: media.id, mediaItem: this.cloneMediaItem(media),
         });
       }
 
@@ -435,6 +447,7 @@ export class InverseActionGenerator {
 
         return this.createInverseAction(action, "clip/merge", {
           clipId: action.params.clipId,
+          rightClipId: action.params.rightClipId,
           originalClip: this.cloneClip(clip),
         });
       }
@@ -600,7 +613,7 @@ export class InverseActionGenerator {
 
     return this.createInverseAction(action, "transform/update", {
       clipId: action.params.clipId,
-      transform: { ...clip.transform },
+      transform: { ...clip.transform, motionPath: clip.transform.motionPath },
     });
   }
 
@@ -863,13 +876,8 @@ export class InverseActionGenerator {
 
   private cloneMediaItem(item: MediaItem): Record<string, unknown> {
     return {
-      id: item.id,
-      name: item.name,
-      type: item.type,
-      fileHandle: item.fileHandle,
-      blob: item.blob,
+      ...item,
       metadata: { ...item.metadata },
-      thumbnailUrl: item.thumbnailUrl,
       waveformData: item.waveformData
         ? new Float32Array(item.waveformData)
         : null,

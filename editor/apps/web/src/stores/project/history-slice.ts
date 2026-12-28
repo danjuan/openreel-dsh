@@ -254,13 +254,15 @@ export function createHistorySlice(
 
       const result = await actionExecutor.undo(project);
       if (result.success) {
+        // The executor updates this project in place. Subscribers read the
+        // overlay engines synchronously when the project is published.
+        syncOverlayEnginesFromProject();
         set({
           project: { ...project, modifiedAt: Date.now() },
           redoJournal: [...get().redoJournal, "action"],
         });
         syncProjectEffectsBridge(get().project, get().project);
         syncProjectTransitionsBridge(get().project, get().project);
-        syncOverlayEnginesFromProject();
       }
       return result;
     },
@@ -466,13 +468,13 @@ export function createHistorySlice(
 
       const result = await actionExecutor.redo(project);
       if (result.success) {
+        syncOverlayEnginesFromProject();
         set({
           project: { ...project, modifiedAt: Date.now() },
           redoJournal: nextJournal,
         });
         syncProjectEffectsBridge(get().project, get().project);
         syncProjectTransitionsBridge(get().project, get().project);
-        syncOverlayEnginesFromProject();
       }
       return result;
     },

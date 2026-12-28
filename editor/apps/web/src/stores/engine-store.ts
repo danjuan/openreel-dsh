@@ -353,11 +353,7 @@ export const useEngineStore = create<EngineState>()(
       getOrCreateEngine("speechToText", () => new SpeechToTextEngine()),
     getSoundLibraryEngine: () =>
       getOrCreateEngine("soundLibrary", () => new SoundLibraryEngine()),
-    getChromaKeyEngine: () =>
-      getOrCreateEngine(
-        "chromaKey",
-        () => new ChromaKeyEngine({ width: 1920, height: 1080 })
-      ),
+    getChromaKeyEngine: async () => ensureChromaKeyEngine(),
     getMaskEngine: () =>
       getOrCreateEngine(
         "mask",
@@ -369,3 +365,11 @@ export const useEngineStore = create<EngineState>()(
       getOrCreateEngine("adjustmentLayer", () => new AdjustmentLayerEngine()),
   })),
 );
+
+export function ensureChromaKeyEngine(): ChromaKeyEngine {
+  const { chromaKeyEngine } = useEngineStore.getState();
+  if (chromaKeyEngine) return chromaKeyEngine;
+  const engine = new ChromaKeyEngine({ width: 1, height: 1 });
+  useEngineStore.setState({ chromaKeyEngine: engine });
+  return engine;
+}

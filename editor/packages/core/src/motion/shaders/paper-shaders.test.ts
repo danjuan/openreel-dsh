@@ -191,6 +191,19 @@ describe("paper shader defs", () => {
     }
   });
 
+  it("binds every declared vec4 color uniform in every def", () => {
+    const AUTO = new Set(["u_resolution", "u_time", "u_progress", "u_pixelRatio", "u_imageAspectRatio"]);
+    for (const def of PAPER_SHADER_DEFS) {
+      const declared = [...def.glsl.matchAll(/uniform\s+vec4\s+(u_[A-Za-z0-9_]+)/g)].map((m) => m[1]);
+      const bound = new Set<string>();
+      for (const p of def.params) bound.add(`u_${p.name}`);
+      for (const key of Object.keys(def.staticUniforms ?? {})) bound.add(key);
+      if (def.colorArrayParams) bound.add(def.colorArrayParams.uniform);
+      const unbound = declared.filter((u) => !bound.has(u) && !AUTO.has(u));
+      expect(unbound, `${def.id} has unbound vec4 color uniforms: ${unbound.join(", ")}`).toEqual([]);
+    }
+  });
+
   it("excludes no def that is also present (smoke-exclusion list stays consistent)", () => {
     const ids = new Set(PAPER_SHADER_DEFS.map((d) => d.id));
     for (const excluded of PAPER_SMOKE_EXCLUSIONS) {
@@ -213,7 +226,8 @@ describe.skipIf(!webgl2)("paper shader defs render", () => {
     const def = requireDef("paper-dot-grid");
     const r = new MotionShaderRenderer();
     const params = Object.fromEntries(def.params.map((p) => [p.name, p.default]));
-    const out = r.render(def, { width: 16, height: 16, time: 0, params });
+    // A 16px sample can fit entirely between the default 32px grid points.
+    const out = r.render(def, { width: 64, height: 64, time: 0, params });
     expect(isConstant(readPixels(requireCanvas(out, def.id)))).toBe(false);
     r.dispose();
   });
@@ -224,25 +238,14 @@ describe.skipIf(!webgl2)("paper shader defs render", () => {
       const def = requireDef(id);
       const params = Object.fromEntries(def.params.map((p) => [p.name, p.default]));
       const a = r.render(def, { width: 16, height: 16, time: 0, params });
+      // The renderer reuses one canvas. Capture the first frame before repainting.
+      const first = readPixels(requireCanvas(a, id));
       const b = r.render(def, { width: 16, height: 16, time: 1, params });
       expect(
-        pixelsDiffer(readPixels(requireCanvas(a, id)), readPixels(requireCanvas(b, id))),
+        pixelsDiffer(first, readPixels(requireCanvas(b, id))),
         id,
       ).toBe(true);
     }
     r.dispose();
-  });
-
-  it("binds every declared vec4 color uniform in every def", () => {
-    const AUTO = new Set(["u_resolution", "u_time", "u_progress", "u_pixelRatio", "u_imageAspectRatio"]);
-    for (const def of PAPER_SHADER_DEFS) {
-      const declared = [...def.glsl.matchAll(/uniform\s+vec4\s+(u_[A-Za-z0-9_]+)/g)].map((m) => m[1]);
-      const bound = new Set<string>();
-      for (const p of def.params) bound.add(`u_${p.name}`);
-      for (const key of Object.keys(def.staticUniforms ?? {})) bound.add(key);
-      if (def.colorArrayParams) bound.add(def.colorArrayParams.uniform);
-      const unbound = declared.filter((u) => !bound.has(u) && !AUTO.has(u));
-      expect(unbound, `${def.id} has unbound vec4 color uniforms: ${unbound.join(", ")}`).toEqual([]);
-    }
   });
 });

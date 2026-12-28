@@ -8,8 +8,13 @@ import { createEmptyProject } from "../stores/project/project-helpers";
 import { useTimelineStore } from "../stores/timeline-store";
 import { createSession } from "./session";
 import { openStorage } from "./storage";
+import { confirmSaveForRead } from "./review";
 
 vi.mock("./storage", () => ({ openStorage: vi.fn() }));
+vi.mock("./review", async importOriginal => ({
+  ...await importOriginal<typeof import("./review")>(),
+  confirmSaveForRead: vi.fn(),
+}));
 
 const scope = { workspaceId: "workspace", sessionId: "session", locale: "zh-CN" };
 const store = useProjectStore.getState;
@@ -49,6 +54,7 @@ it("uses one manual save path and blocks chat while local changes are unsaved", 
   };
   await store().renameProject("Manual");
   expect(editor.getState()).toEqual({ busy: false, dirty: true, revision: 3 });
+  vi.mocked(confirmSaveForRead).mockResolvedValueOnce(false);
   await expect(editor.execute({ action: "read" }, call)).rejects.toThrow("Save your manual changes");
   expect(storage.commit).not.toHaveBeenCalled();
   await store().forceSave();
@@ -56,6 +62,20 @@ it("uses one manual save path and blocks chat while local changes are unsaved", 
   expect(editor.getState()).toEqual({ busy: false, dirty: false, revision: 4 });
   await expect(editor.execute({ action: "read" }, call)).resolves.toMatchObject({ revision: 4, name: "Manual" });
   expect(storage.commit).toHaveBeenCalledTimes(1);
+});
+
+it("continues only a confirmed, active read after saving exactly the reviewed revision", async () => {
+  const storage = mockStorage();
+  editor = await createSession(scope);
+  const call = { signal: new AbortController().signal, deadline: Date.now() + 30000, isActive: async () => true };
+  await store().renameProject("Manual");
+  vi.mocked(confirmSaveForRead).mockResolvedValue(true);
+  await expect(editor.execute({action:"read"}, {...call, isActive:async () => false})).rejects.toThrow("no longer current");
+  await expect(editor.execute({action:"delete"}, call)).rejects.toThrow("Save your manual changes");
+  expect(storage.commit).not.toHaveBeenCalled();
+  await expect(editor.execute({action:"read"}, call)).resolves.toMatchObject({revision:4, name:"Manual"});
+  expect(storage.commit).toHaveBeenCalledTimes(1);
+  expect(editor.getState()).toMatchObject({dirty:false,revision:4});
 });
 
 it("retains edits and revision on a failed save or cancelled reload, then resets the timeline on reload", async () => {
@@ -127,4 +147,70 @@ it("closes storage on an unsupported draft without rewriting it", async () => {
   await expect(createSession(scope)).rejects.toThrow("Unsupported draft");
   expect(storage.close).toHaveBeenCalledTimes(1);
   expect(storage.commit).not.toHaveBeenCalled();
+});
+
+it("keeps manual and chat history, playhead and scroll after a committed edit", async () => {
+  const storage = mockStorage();
+  const project = createEmptyProject("Original");
+  project.mediaLibrary.items.push({
+    id: "media", name: "take.mp4", type: "video", blob: new File(["x"], "take.mp4"),
+    metadata: {duration: 10, width: 320, height: 180, channels: 2, sampleRate: 48000, frameRate: 30, codec: "h264", fileSize: 1},
+    fileHandle: null, thumbnailUrl: null, waveformData: null,
+  });
+  storage.load.mockResolvedValueOnce({ version: 1, revision: 3, project });
+  editor = await createSession(scope);
+  const call = { signal: new AbortController().signal, deadline: Date.now() + 30000, isActive: async () => true };
+  await store().renameProject("Manual");
+  await editor.save();
+  await editor.execute({ action: "insert", expectedRevision: 4, mediaId: "media", duration: 5 }, call);
+  const clipId = store().project.timeline.tracks[0].clips[0].id;
+  useTimelineStore.setState({playheadPosition: 2, scrollX: 65});
+  await editor.execute({ action: "trim", expectedRevision: 5, clipId, duration: 3 }, call);
+  expect(store().canUndo()).toBe(true);
+  expect(useTimelineStore.getState()).toMatchObject({playheadPosition: 2, scrollX: 65});
+  expect(editor.getState()).toMatchObject({revision: 6, dirty: false});
+  expect((await store().undo()).success).toBe(true);
+  expect(store().getClip(clipId)?.duration).toBe(5);
+  expect(editor.getState().dirty).toBe(true);
+  await store().undo();
+  expect(store().project.timeline.tracks).toHaveLength(0);
+  await store().undo();
+  expect(store().project.name).toBe("Original");
+  await store().redo();
+  await store().redo();
+  await store().redo();
+  expect(store().getClip(clipId)?.duration).toBe(3);
+  expect(store().project.name).toBe("Manual");
+  expect(storage.commit).toHaveBeenCalledTimes(3);
+  storage.commit.mockRejectedValueOnce(new Error("quota"));
+  const before = store().actionHistory.peekUndo();
+  await editor.save();
+  expect(store().actionHistory.peekUndo()).toBe(before);
+});
+
+it("does not overwrite a chat commit that raced with a newer manual edit", async () => {
+  const storage = mockStorage();
+  const project = createEmptyProject("Original");
+  project.mediaLibrary.items.push({
+    id: "media", name: "take.mp4", type: "video", blob: new File(["x"], "take.mp4"),
+    metadata: {duration: 10, width: 320, height: 180, channels: 2, sampleRate: 48000, frameRate: 30, codec: "h264", fileSize: 1},
+    fileHandle: null, thumbnailUrl: null, waveformData: null,
+  });
+  storage.load.mockResolvedValueOnce({ version: 1, revision: 3, project });
+  editor = await createSession(scope);
+  const call = { signal: new AbortController().signal, deadline: Date.now() + 30000, isActive: async () => true };
+  storage.commit.mockImplementationOnce(async () => {
+    await store().renameProject("Manual");
+    return 4;
+  });
+  await editor.execute({ action: "insert", expectedRevision: 3, mediaId: "media", duration: 5 }, call);
+  expect(editor.getState()).toMatchObject({ revision: 4, dirty: true });
+  expect(store().project.name).toBe("Manual");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await editor.save();
+  expect(storage.commit).toHaveBeenCalledTimes(1);
+  await editor.save();
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(storage.commit).toHaveBeenCalledTimes(2);
+  expect(editor.getState()).toMatchObject({ revision: 5, dirty: false });
 });

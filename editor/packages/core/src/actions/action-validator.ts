@@ -1,3 +1,4 @@
+import { validSourceRange } from "../timeline/timeline-items";
 import type {
   Action,
   ValidationResult,
@@ -17,6 +18,7 @@ import type {
 } from "../types/actions";
 import type { Project, Timeline, Track, Clip } from "../types";
 import { getActionHandler } from "./registry";
+import { checkMediaDeletion, checkMediaSource, mediaReferences } from "./media-references";
 
 export class ActionValidator {
   validate(action: Action, project: Project): ValidationResult {
@@ -192,6 +194,7 @@ export class ActionValidator {
         break;
 
       case "media/delete":
+      case "media/replace":
       case "media/rename":
         if (
           !action.params.mediaId ||
@@ -203,15 +206,27 @@ export class ActionValidator {
             path: "params.mediaId",
           });
         } else {
-          const mediaExists = project.mediaLibrary.items.some(
+          const original = project.mediaLibrary.items.find(
             (item) => item.id === action.params.mediaId,
           );
-          if (!mediaExists) {
+          if (!original) {
             errors.push({
               code: "MEDIA_NOT_FOUND",
               message: `Media with ID ${action.params.mediaId} not found`,
               path: "params.mediaId",
             });
+          } else if (action.type === "media/delete") {
+            const problem = checkMediaDeletion(project, original.id, action.params.confirmedClipIds);
+            if (problem) errors.push(problem);
+          } else if (action.type === "media/replace") {
+            const item = action.params.mediaItem;
+            if (item?.id !== original.id || item.type !== original.type || !item.blob?.size || !item.metadata) {
+              errors.push({ code: "INCOMPATIBLE_TYPE", message: "Choose a valid file of the same media type." });
+            } else {
+              const refs = mediaReferences(project).filter(ref => ref.mediaId === original.id);
+              const problem = checkMediaSource(item, refs);
+              if (problem) errors.push(problem);
+            }
           }
         }
 
@@ -659,6 +674,12 @@ export class ActionValidator {
               path: "params.clipId",
             });
           } else {
+            const source = project.mediaLibrary.items.find(item => item.id === clip.mediaId);
+            const max = source && source.type !== "image" && source.metadata.duration > 0
+              ? source.metadata.duration : Infinity;
+            if (!validSourceRange(action.params.inPoint ?? clip.inPoint, action.params.outPoint ?? clip.outPoint, max)) {
+              errors.push({ code: "INVALID_TIME_RANGE", message: "Choose a non-empty range within the source." });
+            }
             const track = this.findTrack(timeline, clip.trackId);
             if (track?.locked) {
               errors.push({

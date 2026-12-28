@@ -320,6 +320,10 @@ body:has(.pi-draft-app) [role="dialog"] {
 }
 
 @container pi-editor (width < 650px) {
+  .pi-draft-editor .pi-timeline-controls .pi-timeline-history {
+    display: none;
+  }
+
   .pi-editor-workspace[data-pi-layout="compact"][data-pi-active-panel] {
     --pi-timeline-height: clamp(122px, 28%, 202px);
     grid-template-rows: minmax(120px, 1fr) minmax(122px, 0.85fr) 8px var(--pi-timeline-height);

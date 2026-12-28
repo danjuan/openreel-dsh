@@ -17,20 +17,22 @@ const RailButton: React.FC<{
   icon: string;
   onClick: () => void;
   active?: boolean;
-}> = ({ label, icon, onClick, active = false }) => (
+  disabled?: boolean;
+}> = ({ label, icon, onClick, disabled, active = false }) => (
   <Tooltip content={label} placement="end">
     <IconButton
       label={label}
       icon={<Icon name={icon} size={16} ariaHidden />}
       size="sm"
       variant={active ? "secondary" : "ghost"}
+      disabled={disabled}
       onClick={onClick}
     />
   </Tooltip>
 );
 
 export const EditorActionRail: React.FC = () => {
-  const { undo, redo } = useProjectStore();
+  const { undo, redo, canUndo, canRedo } = useProjectStore();
   const { openModal, toggleKeyframeEditor, keyframeEditorOpen, activeModal } = useUIStore();
   const { mode: themeMode, toggleTheme } = useThemeStore();
 
@@ -59,11 +61,13 @@ export const EditorActionRail: React.FC = () => {
     >
       <RailButton
         label="Undo"
+        disabled={!canUndo()}
         icon="arrow.uturn.backward"
         onClick={() => void undo()}
       />
       <RailButton
         label="Redo"
+        disabled={!canRedo()}
         icon="arrow.uturn.forward"
         onClick={() => void redo()}
       />

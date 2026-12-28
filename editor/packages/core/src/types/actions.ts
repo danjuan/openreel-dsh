@@ -1,4 +1,4 @@
-import type { ProjectSettings } from "./project";
+import type { MediaItem, ProjectSettings } from "./project";
 import type {
   Transform,
   EasingType,
@@ -115,7 +115,8 @@ export type ProjectAction =
 // Media actions
 export type MediaAction =
   | { type: "media/import"; params: { file: File } }
-  | { type: "media/delete"; params: { mediaId: string } }
+  | { type: "media/delete"; params: { mediaId: string; confirmedClipIds?: readonly string[] } }
+  | { type: "media/replace"; params: { mediaId: string; mediaItem: MediaItem } }
   | { type: "media/rename"; params: { mediaId: string; name: string } };
 
 // Track actions

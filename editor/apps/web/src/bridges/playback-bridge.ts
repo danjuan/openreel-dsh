@@ -282,8 +282,9 @@ export class PlaybackBridge {
     const finalPosition =
       timelineState.scrubPosition ?? timelineState.playheadPosition;
     if (this.playbackController) {
-      // Synchronize the master clock/audio once at the final drag position.
-      void this.playbackController.scrubTo(finalPosition);
+      // Preview already paints the final position. A second render races on
+      // the same compositor and can apply a translucent transition twice.
+      this.playbackController.syncScrubPosition(finalPosition);
       this.playbackController.endScrubbing();
     }
     timelineState.endScrubbing();

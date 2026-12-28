@@ -68,3 +68,4 @@
 .dsh-review p, .dsh-review small { color: var(--fg-2); margin-block: 6px; }
 .dsh-review footer { justify-content: flex-end; margin-top: 18px; }
 .dsh-review button:last-child { background: #be3434; color: white; }
+.dsh-review button.dsh-save { background: var(--accent); color: white; }

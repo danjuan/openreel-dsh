@@ -1,0 +1,54 @@
+import { afterEach, expect, it, vi } from "vitest";
+import type { Clip, Track, Transition } from "@openreel/core";
+import { disposeTransitionBridge, initializeTransitionBridge } from "../../../bridges/transition-bridge";
+import { createEmptyProject } from "../../../stores/project/project-helpers";
+import { getTransitionAtTime } from "./canvas-renderers";
+import { drawTransitionComposition } from "./transition-composition";
+import { DEFAULT_TRANSFORM } from "./types";
+
+afterEach(disposeTransitionBridge);
+
+function clip(id: string, trackId: string, startTime: number, duration: number): Clip {
+  return { id, mediaId: id, trackId, startTime, duration, inPoint: 0, outPoint: duration,
+    transform: DEFAULT_TRANSFORM, volume: 1, effects: [], audioEffects: [], keyframes: [] };
+}
+
+function track(id: string, clips: Clip[], transitions: Transition[] = []): Track {
+  return { id, name: id, type: "video", hidden: false, muted: false, solo: false, locked: false,
+    clips, transitions };
+}
+
+function layeredProject() {
+  const project = createEmptyProject("Transition", { width: 480, height: 270, frameRate: 25 });
+  const pip = clip("green", "overlay", 0, 4);
+  const tracks = [
+    track("overlay", [{ ...pip, transform: { ...pip.transform, scale: { x: 0.25, y: 0.25 } } }]),
+    track("base", [clip("red", "base", 0, 2), clip("blue", "base", 2, 2)], [
+      { id: "cross", type: "crossfade", clipAId: "red", clipBId: "blue", duration: 1, params: {} },
+    ]),
+  ];
+  const subtitles = [{ id: "sub", startTime: 0, endTime: 4, text: "B02 CAPTION" }];
+  return { ...project, timeline: { ...project.timeline, duration: 4, tracks, subtitles } };
+}
+
+it("restores transitions from a draft loaded before bridge initialization", () => {
+  const { tracks } = layeredProject().timeline;
+  initializeTransitionBridge(480, 270, tracks);
+  expect(getTransitionAtTime(1.4, tracks)).toBeNull();
+  expect(getTransitionAtTime(2, tracks)).toMatchObject({ transitionId: "cross", progress: 0.5 });
+  expect(getTransitionAtTime(2, tracks.map(t => ({ ...t, hidden: true })))).toBeNull();
+});
+
+it.each([true, false])("renders a complete project at preview resolution and releases the bitmap (current=%s)", async current => {
+  const project = layeredProject();
+  const drawImage = vi.fn();
+  const context = { canvas: { width: 240, height: 135 }, drawImage } as unknown as CanvasRenderingContext2D;
+  const close = vi.fn();
+  const image = { close } as unknown as ImageBitmap;
+  const engine = { renderFrame: vi.fn(async () => ({ image, timestamp: 2, width: 240, height: 135 })) };
+  await drawTransitionComposition(context, engine, project, 2, () => current);
+  expect(engine.renderFrame).toHaveBeenCalledWith(project, 2, 240, 135);
+  expect(drawImage).toHaveBeenCalledTimes(current ? 1 : 0);
+  if (current) expect(drawImage).toHaveBeenCalledWith(image, 0, 0, 240, 135);
+  expect(close).toHaveBeenCalledOnce();
+});

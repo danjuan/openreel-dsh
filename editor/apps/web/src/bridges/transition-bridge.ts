@@ -782,9 +782,17 @@ export function getTransitionBridge(): TransitionBridge {
 export function initializeTransitionBridge(
   width: number = 1920,
   height: number = 1080,
+  tracks?: readonly Pick<Track, "id" | "transitions">[],
 ): TransitionBridge {
   const bridge = getTransitionBridge();
   bridge.initialize(width, height);
+  // A draft can load before the asynchronous editor startup reaches this bridge.
+  if (tracks) {
+    bridge.clearAllTransitions();
+    for (const track of tracks) {
+      if (track.transitions?.length) bridge.setTransitionsForTrack(track.id, track.transitions);
+    }
+  }
   return bridge;
 }
 

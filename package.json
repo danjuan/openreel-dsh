@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "update:harness": "node scripts/update-harness.mjs",
-    "typecheck": "cd editor/apps/web && node node_modules/typescript/bin/tsc --noEmit",
+    "typecheck": "npm --prefix editor/packages/core run typecheck && npm --prefix editor/packages/ui run typecheck && npm --prefix editor/apps/web run typecheck",
+    "check": "npm test && npm --prefix editor/packages/core run test:run && npm --prefix editor/apps/web run test:run && npm run typecheck && npm --prefix editor/apps/web run lint",
     "test": "node --test test/*.test.mjs"
   },
   "engines": {"node": ">=22.18"}

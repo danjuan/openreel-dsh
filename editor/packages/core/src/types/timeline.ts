@@ -82,6 +82,10 @@ export interface AppliedEditingTemplate {
 export interface ClipMetadata {
   /** Audio from this video is now provided by a separate media clip. */
   readonly audioDetached?: boolean;
+  /** A video container is being used only for its selected audio stream. */
+  readonly audioOnly?: boolean;
+  /** The user explicitly allowed this silent video to be edited independently. */
+  readonly audioLinkReleased?: boolean;
   readonly separatedFromClipId?: string;
   readonly templateSource?: EditingTemplateApplicationSource;
   readonly appliedTemplates?: AppliedEditingTemplate[];
@@ -173,6 +177,8 @@ export interface Effect {
 export type FitMode = "contain" | "cover" | "stretch" | "none";
 
 export interface Transform {
+  /** Time-normalized path keyframes, relative to the ordinary animated position. */
+  readonly motionPath?: import("../animation/gsap-engine").ClipMotionPath;
   readonly position: { x: number; y: number };
   readonly scale: { x: number; y: number };
   readonly rotation: number;

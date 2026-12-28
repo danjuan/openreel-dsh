@@ -133,8 +133,15 @@ async function testEditor(url) {
   // Probe stale, cancelled and destructive edits separately from the ordinary chat flow.
   const execute = command => api.evaluate((editor, command) => editor.execute(command,
     { isActive: async () => true, deadline: Date.now() + 60000, signal: new AbortController().signal }), command)
-  await assert.rejects(execute({ action: 'read' }), /Save your manual/)
-  await tools.getByRole('button', { name: '保存草稿' }).click()
+  await Promise.all([
+    assert.rejects(execute({ action: 'read' }), /Save your manual/),
+    editor.getByRole('dialog', { name: '保存后继续读取草稿？' }).getByRole('button', { name: '取消' }).click(),
+  ])
+  await tools.getByText('未保存').waitFor()
+  await Promise.all([
+    execute({ action: 'read' }),
+    editor.getByRole('button', { name: '保存并继续' }).click(),
+  ])
   await tools.getByText(/已保存/).waitFor()
   await composer.click()
   await page.keyboard.press('End')

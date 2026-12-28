@@ -5,6 +5,7 @@ export type InteractionMode = "none" | "move" | "resize";
 export type FitMode = "contain" | "cover" | "stretch" | "none";
 
 export interface ClipTransform {
+  motionPath?: import("@openreel/core").ClipMotionPath;
   position: { x: number; y: number };
   scale: { x: number; y: number };
   rotation: number;

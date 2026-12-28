@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
 export const plugin = 'dsh-plugin-openreel'
+const editorRequire = createRequire(new URL('../editor/package.json', import.meta.url))
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 export const json = file => JSON.parse(readFileSync(file, 'utf8'))
 
@@ -88,8 +90,13 @@ export function installed(profile) {
   if (realpathSync(dir) !== join(realpathSync(profile), 'node_modules', plugin) || describe(dir).tree !== archive.tree) {
     throw new Error('Installed OpenReel files do not match the standalone package.')
   }
-  const lock = readFileSync(join(profile, 'pnpm-lock.yaml'), 'utf8')
-  if (!lock.includes(archive.integrity) || !lock.includes(basename(path))) {
+  const lock = editorRequire('yaml').parse(readFileSync(join(profile, 'pnpm-lock.yaml'), 'utf8'))
+  const entry = lock?.importers?.['.']?.dependencies?.[plugin]
+  const resolution = lock?.packages?.[plugin + '@' + entry?.version]?.resolution
+  const pointsToArchive = value => typeof value === 'string' && value.startsWith('file:') &&
+    resolve(profile, value.slice(5)) === path
+  if (entry?.specifier !== spec || !pointsToArchive(entry.version) ||
+      !pointsToArchive(resolution?.tarball) || resolution.integrity !== archive.integrity) {
     throw new Error('OpenReel installation and lockfile disagree.')
   }
   return { manifest, archive }

@@ -7,7 +7,6 @@ import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
 import { ToolcraftIconButton as IconButton } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
-import { ToolcraftTextInputControl } from "@openreel/ui";
 import type {
   AppliedEditingTemplate,
   Clip,
@@ -24,8 +23,6 @@ import {
   AdjustmentLayerSection,
 } from "../";
 import { InspectorSection } from "../shell/InspectorSection";
-import { MockToggle } from "../shell/InspectorControls";
-import { PropertySlider } from "../shell/PropertySlider";
 import {
   EditingTemplateControls,
   mergeEditingTemplateControlValues,
@@ -85,12 +82,6 @@ export interface EffectsTabProps {
     templateId: string,
     controlValues?: Record<string, unknown>,
   ) => void;
-  chromaKeyEnabled: boolean;
-  keyColor: string;
-  tolerance: number;
-  handleChromaKeyToggle: (enabled: boolean) => void;
-  handleKeyColorChange: (hexColor: string) => void;
-  handleToleranceChange: (tolerance: number) => void;
 }
 
 export const EffectsTab: React.FC<EffectsTabProps> = ({
@@ -112,12 +103,6 @@ export const EffectsTab: React.FC<EffectsTabProps> = ({
   handleToggleRecipeControls,
   handleResetRecipeControls,
   handleUpdateRecipeControls,
-  chromaKeyEnabled,
-  keyColor,
-  tolerance,
-  handleChromaKeyToggle,
-  handleKeyColorChange,
-  handleToleranceChange,
 }) => {
   const legacySubject = useProjectStore((state) =>
     state.project.textClips?.some(clip => clip.id === clipId && clip.behindSubject),
@@ -312,56 +297,6 @@ export const EffectsTab: React.FC<EffectsTabProps> = ({
             />
           </InspectorSection>
         )}
-
-      {/* Chroma Key - Using ChromaKeyEngine - Only for video/image */}
-      {!isPiEmbedded && showVideoControls && (
-        <InspectorSection title="Chroma Key (Green Screen)">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Text type="supporting" color="secondary" className="text-[10px]">
-                Enable
-              </Text>
-              <MockToggle
-                ariaLabel="Enable chroma key"
-                checked={chromaKeyEnabled}
-                onChange={handleChromaKeyToggle}
-              />
-            </div>
-            {chromaKeyEnabled && (
-              <>
-                <div className="flex items-center justify-between">
-                  <Text type="supporting" color="secondary" className="text-[10px]">
-                    Key Color
-                  </Text>
-                  <ToolcraftTextInputControl
-                    label="Key Color"
-                    isLabelHidden
-                    size="sm"
-                    width={96}
-                    value={keyColor}
-                    onChange={handleKeyColorChange}
-                    startIcon={
-                      <span
-                        aria-hidden
-                        className="block h-4 w-4 rounded-sm border border-border"
-                        style={{ backgroundColor: keyColor }}
-                      />
-                    }
-                  />
-                </div>
-                <PropertySlider
-                  label="Tolerance"
-                  value={tolerance}
-                  onChange={handleToleranceChange}
-                  min={0}
-                  max={100}
-                  formatValue={(value) => `${Math.round(value)}%`}
-                />
-              </>
-            )}
-          </div>
-        </InspectorSection>
-      )}
 
       {/* Motion Tracking - Using MotionTrackingEngine - Only for video/image */}
       {showVideoControls && (

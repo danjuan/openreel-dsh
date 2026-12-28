@@ -1,3 +1,4 @@
+import { applyMotionPath } from "../animation/gsap-engine";
 import type { Transform } from "../types/timeline";
 import type {
   TextClip,
@@ -34,6 +35,13 @@ export class TextAnimationEngine {
   }
 
   getAnimatedState(clip: TextClip, time: number): AnimatedTextState {
+    const state = this.getBaseState(clip, time);
+    const path = clip.transform.motionPath;
+    if (!path?.enabled) return state;
+    return { ...state, transform: applyMotionPath(state.transform, path, time, clip.duration) };
+  }
+
+  private getBaseState(clip: TextClip, time: number): AnimatedTextState {
     const { animation, style, transform, text, keyframes } = clip;
 
     // First check for keyframe-based animations (entry/exit transitions)

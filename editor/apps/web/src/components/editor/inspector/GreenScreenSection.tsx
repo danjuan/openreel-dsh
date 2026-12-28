@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useEffect } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { Video, Pipette, RefreshCw, Eye, EyeOff, Layers } from "@/icons/lucide-compat";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftIconButton as IconButton } from "@openreel/ui";
@@ -6,7 +6,7 @@ import { ToolcraftSelectableCard as SelectableCard } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
 import { MockSlider } from "./shell/InspectorControls";
 import { useProjectStore } from "../../../stores/project-store";
-import { useEngineStore } from "../../../stores/engine-store";
+import { DEFAULT_CHROMA_KEY_SETTINGS } from "@openreel/core";
 import type { RGB, ChromaKeySettings } from "@openreel/core";
 
 interface GreenScreenSectionProps {
@@ -64,7 +64,6 @@ const ColorPresetButton: React.FC<{
   <SelectableCard
     label={label}
     isSelected={isActive}
-    onChange={onClick}
     onClick={onClick}
     padding={1}
     variant={isActive ? "green" : "muted"}
@@ -94,131 +93,60 @@ const COLOR_PRESETS: { color: RGB; label: string }[] = [
 export const GreenScreenSection: React.FC<GreenScreenSectionProps> = ({
   clipId,
 }) => {
-  const project = useProjectStore((state) => state.project);
-  const getChromaKeyEngine = useEngineStore(
-    (state) => state.getChromaKeyEngine,
+  const settings = useProjectStore((state) =>
+    state.getClip(clipId)?.chromaKey ?? DEFAULT_CHROMA_KEY_SETTINGS,
   );
-
+  const execute = useProjectStore((state) => state.executeAction);
   const [isPickingColor, setIsPickingColor] = useState(false);
-  const [chromaKeyEngine, setChromaKeyEngine] =
-    useState<import("@openreel/core").ChromaKeyEngine | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    const loadEngine = async () => {
-      const engine = await getChromaKeyEngine();
-      if (!cancelled) {
-        setChromaKeyEngine(engine);
-      }
-    };
-    loadEngine();
-    return () => {
-      cancelled = true;
-    };
-  }, [getChromaKeyEngine]);
-
-  const settings = useMemo<ChromaKeySettings>(() => {
-    if (!chromaKeyEngine) {
-      return {
-        enabled: false,
-        keyColor: { r: 0, g: 1, b: 0 },
-        tolerance: 0.3,
-        edgeSoftness: 0.1,
-        spillSuppression: 0.5,
-      };
-    }
-    return (
-      chromaKeyEngine.getSettings(clipId) || {
-        enabled: false,
-        keyColor: { r: 0, g: 1, b: 0 },
-        tolerance: 0.3,
-        edgeSoftness: 0.1,
-        spillSuppression: 0.5,
-      }
-    );
-  }, [chromaKeyEngine, clipId, project.modifiedAt]);
-
-  const handleToggleEnabled = useCallback(() => {
-    if (!chromaKeyEngine) return;
-    if (settings.enabled) {
-      chromaKeyEngine.disableChromaKey(clipId);
-    } else {
-      chromaKeyEngine.enableChromaKey(clipId);
-    }
-    useProjectStore.setState((state) => ({
-      project: { ...state.project, modifiedAt: Date.now() },
-    }));
-  }, [chromaKeyEngine, clipId, settings.enabled]);
-
-  const handleSetKeyColor = useCallback(
-    (color: RGB) => {
-      if (!chromaKeyEngine) return;
-      chromaKeyEngine.setKeyColor(clipId, color);
-      void useProjectStore.getState().executeAction({
-        type: "clip/setChromaKey",
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        params: { clipId, chromaKey: chromaKeyEngine.getSettings(clipId) },
-      });
-    },
-    [chromaKeyEngine, clipId],
-  );
-
-  const handleSetTolerance = useCallback(
-    (value: number) => {
-      if (!chromaKeyEngine) return;
-      chromaKeyEngine.setTolerance(clipId, value);
-      void useProjectStore.getState().executeAction({
-        type: "clip/setChromaKey",
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        params: { clipId, chromaKey: chromaKeyEngine.getSettings(clipId) },
-      });
-    },
-    [chromaKeyEngine, clipId],
-  );
-
-  const handleSetEdgeSoftness = useCallback(
-    (value: number) => {
-      if (!chromaKeyEngine) return;
-      chromaKeyEngine.setEdgeSoftness(clipId, value);
-      void useProjectStore.getState().executeAction({
-        type: "clip/setChromaKey",
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        params: { clipId, chromaKey: chromaKeyEngine.getSettings(clipId) },
-      });
-    },
-    [chromaKeyEngine, clipId],
-  );
-
-  const handleSetSpillSuppression = useCallback(
-    (value: number) => {
-      if (!chromaKeyEngine) return;
-      chromaKeyEngine.setSpillSuppression(clipId, value);
-      void useProjectStore.getState().executeAction({
-        type: "clip/setChromaKey",
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        params: { clipId, chromaKey: chromaKeyEngine.getSettings(clipId) },
-      });
-    },
-    [chromaKeyEngine, clipId],
-  );
-
-  const handleResetToDefaults = useCallback(() => {
-    if (!chromaKeyEngine) return;
-    chromaKeyEngine.setSettings(clipId, {
-      enabled: true,
-      keyColor: { r: 0, g: 1, b: 0 },
-      tolerance: 0.3,
-      edgeSoftness: 0.1,
-      spillSuppression: 0.5,
+  const update = useCallback((patch: Partial<ChromaKeySettings>) => {
+    const current = useProjectStore.getState().getClip(clipId)?.chromaKey;
+    const slider = patch.enabled === undefined && !patch.keyColor
+      ? Object.keys(patch)[0] : undefined;
+    void execute({
+      type: "clip/setChromaKey",
+      id: crypto.randomUUID(),
+      timestamp: Date.now(),
+      params: {
+        clipId,
+        slider,
+        chromaKey: { ...(current ?? DEFAULT_CHROMA_KEY_SETTINGS), ...patch },
+      },
     });
-    useProjectStore.setState((state) => ({
-      project: { ...state.project, modifiedAt: Date.now() },
-    }));
-  }, [chromaKeyEngine, clipId]);
+  }, [clipId, execute]);
+
+  const handleToggleEnabled = () => {
+    setIsPickingColor(false);
+    update({ enabled: !settings.enabled });
+  };
+
+  // Sample only the editor canvas. Its display size can differ from the buffer.
+  useEffect(() => {
+    if (!isPickingColor || !settings.enabled) return;
+    const canvas = document.querySelector<HTMLCanvasElement>("[data-pi-preview-frame] canvas");
+    if (!canvas) return;
+    const pick = (event: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor((event.clientX - rect.left) * canvas.width / rect.width);
+      const y = Math.floor((event.clientY - rect.top) * canvas.height / rect.height);
+      if (!(x >= 0 && y >= 0 && x < canvas.width && y < canvas.height)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const color = canvas.getContext("2d")?.getImageData(x, y, 1, 1).data;
+      if (color) update({ keyColor: { r: color[0] / 255, g: color[1] / 255, b: color[2] / 255 } });
+      setIsPickingColor(false);
+    };
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsPickingColor(false);
+    };
+    const frame = canvas.closest("[data-pi-preview-frame]")!;
+    frame.addEventListener("mousedown", pick as EventListener, true);
+    document.addEventListener("keydown", cancel);
+    return () => {
+      frame.removeEventListener("mousedown", pick as EventListener, true);
+      document.removeEventListener("keydown", cancel);
+    };
+  }, [isPickingColor, settings.enabled, update]);
 
   const isActiveColor = (preset: RGB) =>
     Math.abs(settings.keyColor.r - preset.r) < 0.1 &&
@@ -271,7 +199,7 @@ export const GreenScreenSection: React.FC<GreenScreenSectionProps> = ({
                       : "bg-bg-2 text-fg-3 hover:text-fg"
                   }`}
                 />
-                <ColorPreview color={settings.keyColor} />
+                <ColorPreview color={settings.keyColor} onClick={() => setIsPickingColor(!isPickingColor)} />
               </div>
             </div>
 
@@ -290,7 +218,7 @@ export const GreenScreenSection: React.FC<GreenScreenSectionProps> = ({
                   color={preset.color}
                   label={preset.label}
                   isActive={isActiveColor(preset.color)}
-                  onClick={() => handleSetKeyColor(preset.color)}
+                  onClick={() => update({ keyColor: preset.color })}
                 />
               ))}
             </div>
@@ -300,19 +228,19 @@ export const GreenScreenSection: React.FC<GreenScreenSectionProps> = ({
             <ControlSlider
               label="Tolerance"
               value={settings.tolerance}
-              onChange={handleSetTolerance}
+              onChange={(value) => update({ tolerance: value })}
             />
 
             <ControlSlider
               label="Edge Softness"
               value={settings.edgeSoftness}
-              onChange={handleSetEdgeSoftness}
+              onChange={(value) => update({ edgeSoftness: value })}
             />
 
             <ControlSlider
               label="Spill Suppression"
               value={settings.spillSuppression}
-              onChange={handleSetSpillSuppression}
+              onChange={(value) => update({ spillSuppression: value })}
             />
           </div>
 
@@ -321,7 +249,7 @@ export const GreenScreenSection: React.FC<GreenScreenSectionProps> = ({
               label="Reset to Defaults"
               variant="ghost"
               icon={<RefreshCw size={12} />}
-              onClick={handleResetToDefaults}
+              onClick={() => update({ ...DEFAULT_CHROMA_KEY_SETTINGS, enabled: true })}
               className="flex-1 flex items-center justify-center gap-1.5 py-2 text-[10px] text-fg-2 hover:text-fg bg-bg-2 rounded-lg transition-colors"
             />
           </div>

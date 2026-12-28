@@ -33,7 +33,13 @@ function fixture(t) {
   writeFileSync(file('package.json'), JSON.stringify({
     dependencies: { [plugin]: 'file:' + before }, dsh: { profile: { bundles: ['base', plugin] } },
   }))
-  writeFileSync(file('pnpm-lock.yaml'), before + ' ' + one.integrity)
+  const specifier = 'file:' + before
+  const version = 'file:plugin-archives/' + before.split('/').at(-1)
+  writeFileSync(file('pnpm-lock.yaml'), JSON.stringify({
+    lockfileVersion: '9.0',
+    importers: { '.': { dependencies: { [plugin]: { specifier, version } } } },
+    packages: { [plugin + '@' + version]: { resolution: { integrity: one.integrity, tarball: version } } },
+  }))
   writeFileSync(file('cordis.patch.yml'), '# user switches')
   writeFileSync(join(stage, 'host.js'), 'updated')
   const two = pack('second')
@@ -42,6 +48,32 @@ function fixture(t) {
   const options = { archive, env, cli, profile }
   return { file, before, one, two, stage, dir, options, writeCli: code => writeFileSync(cli, '#!/bin/sh\n' + code, { mode: 0o700 }) }
 }
+
+test('the active importer, resolution and integrity must all select the installed archive', t => {
+  const { file, options, two } = fixture(t)
+  const path = file('pnpm-lock.yaml')
+  const original = readFileSync(path, 'utf8')
+  for (const change of ['specifier', 'version', 'integrity', 'tarball']) {
+    const lock = JSON.parse(original)
+    const dep = lock.importers['.'].dependencies[plugin]
+    const stale = 'file:plugin-archives/other.tgz'
+    const old = lock.packages[plugin + '@' + dep.version]
+    lock.packages[plugin + '@' + stale] = structuredClone(old)
+    if (change === 'specifier' || change === 'version') dep[change] = stale
+    else old.resolution[change] = change === 'integrity' ? two.integrity : stale
+    writeFileSync(path, JSON.stringify(lock))
+    assert.throws(() => installed(options.profile), /lockfile disagree/)
+  }
+})
+
+test('recovery keeps both activation settings when another writer changes them', async t => {
+  const { file, options, one, writeCli } = fixture(t)
+  writeCli('echo new-switches > cordis.patch.yml\nexit 1')
+  await assert.rejects(installUpdate(options), /activation.*Backup retained/i)
+  assert.equal(installed(options.profile).archive.hash, one.hash)
+  assert.equal(readFileSync(file('cordis.patch.yml'), 'utf8'), 'new-switches\n')
+  assert.equal(readFileSync(file('.openreel-update/cordis.patch.yml'), 'utf8'), '# user switches')
+})
 
 test('pnpm failure or false success restores the exact package and metadata without touching other data', async t => {
   const { file, options, one, writeCli } = fixture(t)

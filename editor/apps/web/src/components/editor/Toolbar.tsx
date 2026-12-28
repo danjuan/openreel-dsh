@@ -1,5 +1,5 @@
 import { assertPiVisualExportAvailable } from "../../pi/pi-legacy-visuals";
-import React, { useCallback, useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect, useMemo } from "react";
 import {
   X,
   Settings,
@@ -14,6 +14,7 @@ import {
   getExportEngine,
   getDeviceProfile,
   estimateExportTime,
+  resolveWebCodecsExportLimits,
   type VideoExportSettings,
   type AudioExportSettings,
   type ExportResult,
@@ -21,6 +22,7 @@ import {
   type TimeEstimate,
 } from "@openreel/core";
 import { ExportDialog } from "./ExportDialog";
+import { exportLimitNote, exportSummary, quickExportPlans, type QuickVideoPreset } from "../../services/quick-export";
 import { deriveSourceExportMatch } from "../../services/export-source-match";
 import { useExportRunner, extForFormat, exportFilename, writeBlobToWritable } from "../../services/export-runner";
 import { HistoryPanel } from "./inspector/HistoryPanel";
@@ -33,7 +35,7 @@ import {
   ToolcraftText as Text,
 } from "@openreel/ui";
 
-type ExportType = "mp4" | "wav" | "4k" | "1080p-high" | "1080p-60";
+type ExportType = QuickVideoPreset | "wav";
 
 export interface DraftControls {
   dirty: boolean;
@@ -41,6 +43,7 @@ export interface DraftControls {
   revision: number;
   pickFiles: () => void;
   save: () => void;
+  saveLegacy?: () => void;
   reload: () => void;
 }
 
@@ -72,7 +75,11 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
 
   const locked = busy || exportState.isExporting;
   const [deviceProfile, setDeviceProfile] = useState<DeviceProfile | null>(null);
-  const [exportEstimates, setExportEstimates] = useState<Map<string, TimeEstimate>>(new Map());
+  const duration = project.timeline.duration;
+  const plans = useMemo(
+    () => quickExportPlans(project.settings, duration),
+    [project.settings, duration],
+  );
 
   useEffect(() => {
     setGlobalExportState({
@@ -88,34 +95,18 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
     }
   }, [isExportOpen, deviceProfile]);
 
-  useEffect(() => {
-    if (!deviceProfile || !project.timeline?.duration) {
-      return;
-    }
-
-    const duration = project.timeline.duration;
+  const exportEstimates = useMemo(() => {
     const estimates = new Map<string, TimeEstimate>();
-
-    const configs: Array<{ key: string; width: number; height: number; frameRate: number; codec: "h264" | "h265" | "vp9" | "av1" }> = [
-      { key: "mp4", width: project.settings.width, height: project.settings.height, frameRate: 30, codec: "h264" },
-      { key: "4k", width: 3840, height: 2160, frameRate: 30, codec: "h264" },
-      { key: "1080p-high", width: 1920, height: 1080, frameRate: 30, codec: "h264" },
-      { key: "1080p-60", width: 1920, height: 1080, frameRate: 60, codec: "h264" },
-    ];
-
-    for (const config of configs) {
-      const estimate = estimateExportTime(deviceProfile, {
-        width: config.width,
-        height: config.height,
-        frameRate: config.frameRate,
-        duration,
-        codec: config.codec,
-      });
-      estimates.set(config.key, estimate);
+    if (isExportOpen && deviceProfile && duration > 0) {
+      for (const [type, { settings }] of Object.entries(plans)) {
+        const { width, height, frameRate } = settings;
+        estimates.set(type, estimateExportTime(deviceProfile, {
+          width, height, frameRate, duration, codec: "h264",
+        }));
+      }
     }
-
-    setExportEstimates(estimates);
-  }, [deviceProfile, project.timeline?.duration, project.settings.width, project.settings.height]);
+    return estimates;
+  }, [isExportOpen, deviceProfile, plans, duration]);
 
   const handleExport = useCallback(
     async (type: ExportType) => {
@@ -157,23 +148,8 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
             throw new Error(finalResult?.error?.message || "Export failed");
           }
         } else {
-          const base = {
-            width: project.settings.width,
-            height: project.settings.height,
-            frameRate: project.settings.frameRate,
-          };
-
-          const presets: Record<string, { settings: Partial<VideoExportSettings>; ext: string }> = {
-            mp4: { settings: { ...base, format: "mp4", codec: "h264", bitrate: 12000, quality: 85 }, ext: "mp4" },
-            "4k": { settings: { ...base, width: 3840, height: 2160, frameRate: 30, format: "mp4", codec: "h264", bitrate: 50000, quality: 90 }, ext: "mp4" },
-            "1080p-60": { settings: { ...base, width: 1920, height: 1080, frameRate: 60, format: "mp4", codec: "h264", bitrate: 25000, quality: 95 }, ext: "mp4" },
-            "1080p-high": { settings: { ...base, width: 1920, height: 1080, frameRate: 30, format: "mp4", codec: "h264", bitrate: 20000, quality: 95 }, ext: "mp4" },
-          };
-
-          const preset = presets[type] ?? presets.mp4;
-          const writable = await showSavePicker(exportFilename(project.name, preset.ext), preset.ext);
-
-          await runExport(preset.settings, preset.ext, writable);
+          const writable = await showSavePicker(exportFilename(project.name, "mp4"), "mp4");
+          await runExport(plans[type].settings, "mp4", writable);
         }
 
         finishExportSoon();
@@ -181,15 +157,16 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
         failExport(error);
       }
     },
-    [project, runExport, showSavePicker, beginExport, reportProgress, markComplete, finishExportSoon, failExport],
+    [project, plans, runExport, showSavePicker, beginExport, reportProgress, markComplete, finishExportSoon, failExport],
   );
 
   const handleCustomExport = useCallback(
-    async (settings: VideoExportSettings) => {
+    async (requested: VideoExportSettings) => {
       setIsExportDialogOpen(false);
 
       try {
         assertPiVisualExportAvailable(project);
+        const { settings } = resolveWebCodecsExportLimits(requested, duration);
         const ext = extForFormat(settings.format);
         beginExport();
         const writable = await showSavePicker(exportFilename(project.name, ext), ext);
@@ -213,69 +190,23 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
         failExport(error);
       }
     },
-    [project, runExport, showSavePicker, beginExport, finishExportSoon, failExport],
+    [project, duration, runExport, showSavePicker, beginExport, finishExportSoon, failExport],
   );
 
 
-  const projectRes = `${project.settings.width}×${project.settings.height}`;
-  const aspectRatio = project.settings.width / project.settings.height;
-  const isVertical = aspectRatio < 0.9;
-
-  const exportOptions: Array<{
-    label: string;
-    iconName: string;
-    desc: string;
-    type: ExportType;
-    recommended?: boolean;
-    separator?: boolean;
-  }> = [
-    {
-      label: "MP4 Standard",
-      iconName: "bolt",
-      desc: `${projectRes} H.264 - Web & social`,
-      type: "mp4",
-      recommended: true,
-    },
-    {
-      label: "",
-      iconName: "film",
-      desc: "",
-      type: "mp4",
-      separator: true,
-    },
-    ...(isVertical
-      ? []
-      : [
-          {
-            label: "4K Standard",
-            iconName: "film",
-            desc: "3840×2160 - YouTube 4K",
-            type: "4k" as ExportType,
-          },
-        ]),
-    {
-      label: "1080p High Quality",
-      iconName: "film",
-      desc: "1920×1080 30fps - High bitrate",
-      type: "1080p-high",
-    },
-    {
-      label: "1080p 60fps",
-      iconName: "film",
-      desc: "1920×1080 - Smooth playback",
-      type: "1080p-60",
-    },
-    {
-      label: "Audio Only (WAV)",
-      iconName: "music.note",
-      desc: "Uncompressed audio",
-      type: "wav",
-    },
+  const mainSummary = [exportSummary(plans.mp4.settings), exportLimitNote(plans.mp4)]
+    .filter(Boolean).join(" · ");
+  const exportOptions: Array<{ label: string; iconName: string; type: ExportType }> = [
+    { label: "MP4 Standard", iconName: "bolt", type: "mp4" },
+    { label: "4K Standard", iconName: "film", type: "4k" },
+    { label: "1080p High Quality", iconName: "film", type: "1080p-high" },
+    { label: "1080p 60fps", iconName: "film", type: "1080p-60" },
+    { label: "Audio Only (WAV)", iconName: "music.note", type: "wav" },
   ];
 
   return (
     <header className="dsh-tools relative z-30" aria-busy={locked}>
-      <DraftMenu disabled={locked} reload={draft.reload} />
+      <DraftMenu disabled={locked} reload={draft.reload} saveLegacy={!dirty && revision ? draft.saveLegacy : undefined} />
       <span role="status" className="dsh-draft-status">
         {status}
         {revision > 0 && <span> · v{revision}</span>}
@@ -325,7 +256,10 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
             <button
               type="button"
               disabled={busy}
-              onClick={() => handleExport("mp4")}
+              title={mainSummary}
+              aria-description={mainSummary}
+              aria-haspopup={plans.mp4.wasAdjusted ? "menu" : undefined}
+              onClick={() => plans.mp4.wasAdjusted ? setIsExportOpen(true) : handleExport("mp4")}
               className="rounded-l-[8px] rounded-r-none bg-accent px-3 py-2 text-[13px] font-semibold text-white"
             >
               Export
@@ -366,23 +300,20 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
               menuWidth={288}
             >
               <div className="space-y-1 max-h-[400px] overflow-y-auto">
-                {exportOptions.map((option, index) =>
-                  option.separator ? (
-                    <div key={`sep-${index}`} className="my-1 border-t border-border" />
-                  ) : (
+                {exportOptions.map((option) => {
+                  const plan = option.type === "wav" ? undefined : plans[option.type];
+                  const estimate = exportEstimates.get(option.type);
+                  const recommended = option.type === "mp4" && !plan?.wasAdjusted;
+                  return (
                     <DropdownMenuItem
-                      key={option.type + index}
+                      key={option.type}
                       icon={<Icon name={option.iconName} size={18} ariaHidden />}
                       label={
                         <div className="flex items-center gap-2">
-                          <Text
-                            type="label"
-                            weight="bold"
-                            className={option.recommended ? "text-accent" : "text-fg"}
-                          >
+                          <Text type="label" weight="bold" className={recommended ? "text-accent" : "text-fg"}>
                             {option.label}
                           </Text>
-                          {option.recommended && (
+                          {recommended && (
                             <Text type="supporting" className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">
                               Best match
                             </Text>
@@ -392,20 +323,25 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
                       description={
                         <div>
                           <Text type="supporting" color="secondary" display="block">
-                            {option.desc}
+                            {plan ? exportSummary(plan.settings) : "Uncompressed audio"}
                           </Text>
-                          {exportEstimates.get(option.type) && (
+                          {plan?.wasAdjusted && (
+                            <Text type="supporting" display="block" className="whitespace-normal text-status-warning">
+                              {exportLimitNote(plan)}
+                            </Text>
+                          )}
+                          {estimate && (
                             <Text type="supporting" color="secondary" display="block" className="text-[10px]">
-                              Est. {exportEstimates.get(option.type)?.formatted}
+                              Est. {estimate.formatted}
                             </Text>
                           )}
                         </div>
                       }
-                      className={option.recommended ? "bg-accent-soft" : undefined}
+                      className={recommended ? "bg-accent-soft" : undefined}
                       onClick={() => handleExport(option.type)}
                     />
-                  ),
-                )}
+                  );
+                })}
 
                 <div className="my-1 border-t border-border" />
                 <DropdownMenuItem
@@ -417,8 +353,7 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
                 />
               </div>
               <Text type="supporting" color="secondary" display="block" className="border-t border-border bg-bg-2 px-3 py-2.5 text-center text-xs">
-                {project.settings.width}×{project.settings.height} •{" "}
-                {project.settings.frameRate}fps
+                {zh() ? "项目" : "Project"} · {exportSummary(project.settings)}
               </Text>
             </DropdownMenu>
           </div>
@@ -430,7 +365,7 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
         isOpen={!busy && isExportDialogOpen}
         onClose={() => setIsExportDialogOpen(false)}
         onExport={handleCustomExport}
-        duration={project.timeline?.duration ?? 0}
+        duration={duration}
         projectWidth={project.settings?.width ?? 1920}
         projectHeight={project.settings?.height ?? 1080}
         frameRate={project.settings?.frameRate ?? 30}
