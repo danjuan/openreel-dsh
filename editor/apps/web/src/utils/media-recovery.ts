@@ -3,8 +3,9 @@ import type { MediaItem } from "@openreel/core";
 export async function generateThumbnailFromBlob(
   blob: Blob,
   type: "video" | "audio" | "image",
+  signal?: AbortSignal,
 ): Promise<string | null> {
-  if (!(blob instanceof Blob)) {
+  if (signal?.aborted || !(blob instanceof Blob)) {
     return null;
   }
 
@@ -28,6 +29,7 @@ export async function generateThumbnailFromBlob(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
       video.onloadeddata = video.onseeked = video.onerror = null;
       // Even detached video elements can continue requesting byte ranges.
       // Abort the resource selection before revoking the object URL.
@@ -37,11 +39,14 @@ export async function generateThumbnailFromBlob(
       URL.revokeObjectURL(url);
       resolve(thumb ? URL.createObjectURL(thumb) : null);
     };
-    const timer = setTimeout(() => finish(null), 5000);
+    const abort = () => finish(null);
+    const timer = setTimeout(abort, 5000);
+    signal?.addEventListener("abort", abort);
     video.onloadeddata = () => {
       video.currentTime = 0.1;
     };
     video.onseeked = () => {
+      if (settled) return;
       try {
         const canvas = document.createElement("canvas");
         canvas.width = Math.min(video.videoWidth, 320);

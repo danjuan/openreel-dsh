@@ -15,9 +15,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function PreviewSurface({ width, height }: { width: number; height: number }) {
+function PreviewSurface({ width, height, enabled }: { width: number; height: number; enabled?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  usePreviewRenderer(ref, { width, height });
+  usePreviewRenderer(ref, { width, height }, enabled);
   return <canvas ref={ref} width={width} height={height} />;
 }
 
@@ -108,4 +108,17 @@ it("maps landscape and portrait content into the same resized overlay without ze
   });
   expect(previewViewport({ ...box, height: 0 }, 800, 400)).toBeNull();
   expect(previewViewport(box, 0, 400)).toBeNull();
+});
+
+it("does not allocate a device for native playback and releases a superseded compositor", async () => {
+  const { create, renderer, ready } = deferRenderer();
+  const view = render(<PreviewSurface width={320} height={180} enabled={false} />);
+  expect(create).not.toHaveBeenCalled();
+  view.rerender(<PreviewSurface width={320} height={180} enabled />);
+  expect(create).toHaveBeenCalledTimes(1);
+  view.rerender(<PreviewSurface width={320} height={180} enabled={false} />);
+  await ready();
+  expect(renderer.destroy).toHaveBeenCalledTimes(1);
+  view.unmount();
+  expect(renderer.destroy).toHaveBeenCalledTimes(1);
 });

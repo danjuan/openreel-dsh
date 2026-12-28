@@ -74,6 +74,7 @@ export function startPreviewFrameLoop(
 export function createNativeVideoSync() {
   const pendingPlay = new WeakSet<HTMLVideoElement>();
   const correcting = new WeakSet<HTMLVideoElement>();
+  const waitingForClock = new WeakSet<HTMLVideoElement>();
 
   return (video: HTMLVideoElement, target: number, rate: number, held = false): boolean => {
     if (video.error || video.readyState < HTMLMediaElement.HAVE_METADATA) return false;
@@ -82,7 +83,18 @@ export function createNativeVideoSync() {
     // Present the first decoded frame after a correction even if the seek took
     // longer than the drift tolerance. Repeatedly seeking would starve drawing.
     const justCorrected = correcting.has(video);
-    if (!justCorrected && Math.abs(video.currentTime - target) > 0.1) {
+    const lead = video.currentTime - target;
+    // If the audio clock temporarily stops, avoid running ahead until a
+    // backwards seek becomes necessary. Keep the decoded frame drawable.
+    // Hysteresis prevents a play/pause cycle at the drift threshold.
+    if (!held && !justCorrected && lead <= 0.1 &&
+        (waitingForClock.has(video) ? lead > 0.008 : !video.paused && lead > 0.05)) {
+      if (!video.paused) video.pause();
+      waitingForClock.add(video);
+      return video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    }
+    waitingForClock.delete(video);
+    if (!justCorrected && Math.abs(lead) > 0.1) {
       video.currentTime = target;
       correcting.add(video);
     }
@@ -98,5 +110,27 @@ export function createNativeVideoSync() {
     if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return false;
     correcting.delete(video);
     return true;
+  };
+}
+
+// Native playback accepts only sorted, non-overlapping unit-rate cuts.
+// Reuse a hit through the current cut and seek by start time otherwise.
+export function createNativeClipLookup<T extends { clip: { startTime: number; duration: number } }>(
+  clips: readonly T[],
+): (time: number) => T | undefined {
+  let active: T | undefined;
+  return time => {
+    if (active && time >= active.clip.startTime &&
+        time < active.clip.startTime + active.clip.duration) return active;
+    let lo = 0;
+    let hi = clips.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (clips[mid].clip.startTime <= time) lo = mid + 1;
+      else hi = mid;
+    }
+    active = clips[lo - 1];
+    if (active && time < active.clip.startTime + active.clip.duration) return active;
+    return undefined;
   };
 }

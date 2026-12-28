@@ -49,6 +49,7 @@ function resizeRenderer(renderer: Renderer, width: number, height: number) {
 export function usePreviewRenderer(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   { width, height }: Size,
+  enabled = true,
 ) {
   const rendererRef = useRef<Renderer | null>(null);
 
@@ -61,7 +62,7 @@ export function usePreviewRenderer(
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !enabled) return;
     let active = true;
     const initial = { canvas, width: canvas.width, height: canvas.height };
     const initialize = async () => {
@@ -85,7 +86,7 @@ export function usePreviewRenderer(
       rendererRef.current?.destroy();
       rendererRef.current = null;
     };
-  }, [canvasRef]);
+  }, [canvasRef, enabled]);
 
   return rendererRef;
 }

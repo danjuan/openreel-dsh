@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { MediaItem } from "@openreel/core";
 import { createEmptyProject } from "../stores/project/project-helpers";
 import { useProjectStore } from "../stores/project-store";
+import { useTimelineStore } from "../stores/timeline-store";
 import { generateThumbnailFromBlob } from "../utils/media-recovery";
 import { serializeDraft } from "./draft";
 import { hydrateMediaThumbnails, restoreDraftMedia } from "./media-queue";
@@ -23,11 +24,50 @@ function media(index: number): MediaItem {
 }
 
 afterEach(() => {
+  useTimelineStore.getState().stop();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
   useProjectStore.setState({ project: createEmptyProject("Reset") });
+});
+
+it("cancels in-flight decoding, defers pending rows and retries after pause", async () => {
+  vi.useFakeTimers();
+  const items = Array.from({ length: 7 }, (_, i) => media(i));
+  useProjectStore.setState({ project: { ...createEmptyProject(), mediaLibrary: { items } } });
+  const decode = vi.mocked(generateThumbnailFromBlob).mockResolvedValue("blob:ready");
+  const revoke = vi.fn();
+  vi.stubGlobal("URL", class extends URL { static revokeObjectURL = revoke; });
+  const pending = hydrateMediaThumbnails(() => true);
+  expect(decode).toHaveBeenCalledTimes(3);
+  useTimelineStore.getState().play();
+  expect(decode.mock.calls[0][2]?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(decode).toHaveBeenCalledTimes(3);
+  expect(revoke).toHaveBeenCalledTimes(3);
+  expect(store().getMediaItem("0")?.thumbnailUrl).toBeNull();
+  useTimelineStore.getState().pause();
+  await vi.advanceTimersByTimeAsync(500);
+  await pending;
+  expect(decode).toHaveBeenCalledTimes(10);
+  expect(store().getMediaItem("6")?.thumbnailUrl).toBe("blob:ready");
+});
+
+it("expires a deferred session even if playback never pauses", async () => {
+  vi.useFakeTimers();
+  useTimelineStore.getState().play();
+  const decode = vi.mocked(generateThumbnailFromBlob).mockResolvedValue("blob:ready");
+  const items = await restoreDraftMedia([media(0)]);
+  expect(items[0].thumbnailUrl).toBe("blob:ready");
+  useProjectStore.setState({ project: { ...createEmptyProject(), mediaLibrary: { items: [media(1)] } } });
+  let current = true;
+  const pending = hydrateMediaThumbnails(() => current);
+  current = false;
+  await vi.advanceTimersByTimeAsync(500);
+  await pending;
+  expect(decode).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it("restores the first rows only, reuses cached images, tolerates decode failure and leaves the draft clean", async () => {

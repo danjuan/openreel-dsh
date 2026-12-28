@@ -13,6 +13,7 @@ const vitest = dirname(realpathSync(resolve(core, 'node_modules/vitest/package.j
 const { build } = createRequire(realpathSync(resolve(editor, 'apps/web/node_modules/vite/package.json')))('esbuild')
 const suites = [
   'video/video-effects-engine.shader.test.ts',
+  '../../../apps/web/src/bridges/preview-key-sharpen.test.ts',
   'motion/motion-shader-renderer.uniforms.test.ts',
   'motion/shaders/paper-shaders.test.ts',
 ]
@@ -66,7 +67,7 @@ try {
   assert.deepEqual(errors, [])
   assert.deepEqual(results.filter(test => test.failure), [])
   const gpu = results.filter(test => test.gpu).length
-  assert.ok(gpu >= 19, 'Expected all WebGL2-only cases to run')
+  assert.ok(gpu >= 20, 'Expected all WebGL2-only cases to run')
   console.log('Chrome shader tests passed', { total: results.length, webgl2: gpu })
 } finally {
   await browser.close()

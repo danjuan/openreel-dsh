@@ -42,7 +42,10 @@ export class PreviewEffectsWorker {
 
   // Bound transferred frames even if multiple layers or scrub requests overlap.
   // Callers retain the original bitmap for synchronous fallback and cache reuse.
-  process(image: ImageBitmap, effects: Effect[]): Promise<ImageBitmap | null> | null {
+  process(
+    image: ImageBitmap | OffscreenCanvas | HTMLCanvasElement,
+    effects: Effect[],
+  ): Promise<ImageBitmap | null> | null {
     if (this.disabled || this.pending.size >= 3 || image.width * image.height < 640 * 360 ||
         typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" ||
         typeof createImageBitmap !== "function" ||

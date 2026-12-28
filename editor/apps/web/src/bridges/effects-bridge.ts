@@ -1,8 +1,8 @@
 import {
+  type ChromaKeySettings,
+  withChromaKey,
   VideoEffectsEngine,
   ColorGradingEngine,
-  type Renderer,
-  isWebGPUSupported,
   type ColorWheelValues,
   type CpuGradingStages,
   type CurvesValues,
@@ -114,7 +114,6 @@ export interface SerializedColorGrading {
 /**
  * EffectsBridge class for connecting UI to video effects functionality
  *
- * - 1.1: Use WebGPU for video frame rendering when available
  * - 1.2: Apply video effects within 200ms
  * - 1.3: Reset effects to restore original state
  * - 1.4: Process effects in UI order
@@ -132,11 +131,6 @@ export class EffectsBridge {
   private clipEffects: Map<string, VideoEffect[]> = new Map();
   private clipColorGrading: Map<string, ColorGradingSettings> = new Map();
 
-  // WebGPU renderer support
-  // Note: Actual rendering is delegated to VideoEffectsEngine which handles
-  // WebGPU/WebGL2 fallback internally via RendererFactory
-  private renderer: Renderer | null = null;
-
   // Effects change callbacks for real-time updates
   private effectsChangeCallbacks: EffectsChangeCallback[] = [];
   private pendingReRenders: Map<string, NodeJS.Timeout> = new Map();
@@ -144,9 +138,6 @@ export class EffectsBridge {
   /**
    * Initialize the effects bridge
    * Connects to VideoEffectsEngine and ColorGradingEngine
-   *
-   * - 1.1: Use WebGPU for video frame rendering when available
-   * - 1.2: Fall back to WebGL2 when WebGPU is not available
    */
   async initialize(width: number = 1920, height: number = 1080): Promise<void> {
     if (this.initialized) {
@@ -157,8 +148,9 @@ export class EffectsBridge {
       this.videoEffectsEngine = new VideoEffectsEngine({
         width,
         height,
-        useGPU: true,
-        preferWebGPU: isWebGPUSupported(),
+        // applyEffects uses Canvas2D. The accelerated preview owns its
+        // own worker; don't compile an unused second set of pipelines.
+        useGPU: false,
       });
       await this.videoEffectsEngine.initialize();
 
@@ -434,6 +426,24 @@ export class EffectsBridge {
 
     effect.params = this.getDefaultParams(effect.type);
     return { success: true, effectId };
+  }
+
+  // The decoder retains the canvas for fallback. Avoid an intermediate
+  // ImageBitmap just to take a second snapshot for the worker.
+  async processKeyedCanvas(
+    clipId: string,
+    canvas: HTMLCanvasElement | OffscreenCanvas,
+    key: ChromaKeySettings,
+  ): Promise<ImageBitmap | null> {
+    const engine = this.videoEffectsEngine;
+    if (!this.initialized || !engine || !key.enabled) return null;
+    const grading = this.getColorGrading(clipId);
+    if (Object.keys(grading).length && !isNeutralColorGrading(grading)) return null;
+    const effects = withChromaKey(this.getEffects(clipId).filter(effect => effect.enabled), key);
+    const output = await this.worker.process(canvas, effects);
+    if (engine === this.videoEffectsEngine) return output;
+    output?.close();
+    return null;
   }
 
   private async applyPreviewEffects(
@@ -1290,12 +1300,6 @@ export class EffectsBridge {
 
     // Clear callbacks
     this.effectsChangeCallbacks = [];
-
-    // Clean up renderer
-    if (this.renderer) {
-      this.renderer.destroy();
-      this.renderer = null;
-    }
 
     if (this.colorGradingEngine) {
       this.colorGradingEngine.dispose();

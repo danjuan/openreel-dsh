@@ -8,7 +8,6 @@ import type {
 } from "@openreel/core";
 import {
   VideoEffectsEngine,
-  getVideoEffectsEngine,
   TransitionEngine,
   createTransitionEngine,
 } from "@openreel/core";
@@ -120,7 +119,10 @@ export class RenderBridge {
     // Initialize VideoEffectsEngine for effect processing
     const project = useProjectStore.getState().project;
     const { width, height } = project.settings;
-    this.videoEffectsEngine = getVideoEffectsEngine(width, height);
+    // This bridge only calls applyEffects (Canvas2D). Keep ownership local
+    // instead of eagerly allocating a WebGPU device for an unused renderer.
+    this.videoEffectsEngine = new VideoEffectsEngine({ width, height, useGPU: false });
+    await this.videoEffectsEngine.initialize();
 
     // Initialize TransitionEngine for transition rendering
     this.transitionEngine = createTransitionEngine(width, height);
@@ -1097,6 +1099,7 @@ export class RenderBridge {
     this.canvas = null;
     this.ctx = null;
     this.videoEngine = null;
+    this.videoEffectsEngine?.dispose();
     this.videoEffectsEngine = null;
     this.initialized = false;
     this.lastRenderedTime = -1;

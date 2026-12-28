@@ -1,10 +1,11 @@
+import { PlaybackDecoder, compositionTime } from "./preview/playback-decoder";
 import { playbackProject } from "../../stores/project/media-jobs";
 import { drawTransitionComposition } from "./preview/transition-composition";
 import { PreviewImageWindow } from "./preview/image-window";
 import { createPausedFrameQueue } from "./preview/paused-frame-queue";
 import { seekFrame } from "./preview/seek-frame";
 import { needsAudioRemap } from "@openreel/core/audio/clip-audio-time";
-import { createNativeVideoSync, prepareNativeStart, startPreviewFrameLoop } from "./preview/native-playback";
+import { createNativeClipLookup, createNativeVideoSync, prepareNativeStart, startPreviewFrameLoop } from "./preview/native-playback";
 import { nativeVideoWindow, PreviewAudioWindow } from "./preview/playback-window";
 import { trackOverview } from "./timeline/track-overview";
 import { createMediaBunnySource, localMediaElementUrl, localMediaSource } from "@openreel/core/media/local-media-source";
@@ -214,6 +215,10 @@ const preparePreviewFrame = async (
   let processedFrame: ImageBitmap | null = null;
 
   try {
+    if (chromaKey?.enabled) {
+      const keyed = await getEffectsBridge().processKeyedCanvas(clipId, frameCanvas, chromaKey);
+      if (keyed) return { frame: keyed, cleanup: () => keyed.close() };
+    }
     frameBitmap = await createImageBitmap(frameCanvas);
 
     if (!needsProcessing) {
@@ -562,13 +567,31 @@ interface ClipWithPlaceholder {
   isPlaceholder?: boolean;
 }
 
+// Only the transport has to commit a React update on each clock tick.
+// The canvas uses the audio clock directly. Interactive overlays opt in below.
+function PreviewTime() {
+  const time = useTimelineStore(state => state.playheadPosition);
+  return <span className="text-fg-2">{formatTime(time)}</span>;
+}
+
+function PreviewProgress({ duration }: { duration: number }) {
+  const time = useTimelineStore(state => state.playheadPosition);
+  return (
+    <div
+      className="h-full bg-accent relative pointer-events-none shadow-glow"
+      style={{ width: `${duration > 0 ? time / duration * 100 : 0}%` }}
+    >
+      <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow-md opacity-0 group-hover:opacity-100 transition-opacity transform scale-0 group-hover:scale-100 duration-100 border border-black/20" />
+    </div>
+  );
+}
+
 export const Preview: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const videoAreaRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const renderBridgeInitialized = useRef<boolean>(false);
-  const lastGoodFrameRef = useRef<ImageBitmap | null>(null);
   const offscreenCanvasRef = useRef<OffscreenCanvas | null>(null);
   const decodeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const decodeDebounceResolveRef = useRef<((value: ImageBitmap | null) => void) | null>(
@@ -866,7 +889,10 @@ export const Preview: React.FC = () => {
     return needsMix ? new PiPreviewAudio(project) : null;
   }, [project]);
   useEffect(() => () => piPreviewAudio?.dispose(), [piPreviewAudio]);
-  const getMediaItem = useProjectStore((state) => state.getMediaItem);
+  const getMediaItem = useMemo(() => {
+    const media = new Map(project.mediaLibrary.items.map(item => [item.id, item]));
+    return (id: string) => media.get(id);
+  }, [project]);
   const mediaClipHasVisual = useCallback(
     (clip: PreviewClip) =>
       getClipMediaCapabilities(clip, getMediaItem(clip.mediaId)).visual,
@@ -877,12 +903,6 @@ export const Preview: React.FC = () => {
       getClipMediaCapabilities(clip, getMediaItem(clip.mediaId)).audio,
     [getMediaItem],
   );
-
-  useEffect(() => {
-    const cachedFrame = lastGoodFrameRef.current;
-    lastGoodFrameRef.current = null;
-    cachedFrame?.close();
-  }, [project]);
 
   // Get text clips from TitleEngine
   const getTitleEngine = useEngineStore((state) => state.getTitleEngine);
@@ -1088,18 +1108,16 @@ export const Preview: React.FC = () => {
   const motionPathClipId = useUIStore((state) => state.motionPathClipId);
   const select = useUIStore((state) => state.select);
 
-  const {
-    playheadPosition,
-    playbackState,
-    playbackLockedReason,
-    playbackRate,
-    isScrubbing,
-    pause,
-    togglePlayback,
-    seekTo,
-    seekRelative,
-    setPlayheadPosition,
-  } = useTimelineStore();
+  const particleEffects = useParticleEffects();
+  const liveOverlay = motionPathMode || cropMode || particleEffects.length > 0;
+  const playbackState = useTimelineStore(state => state.playbackState);
+  const playbackLockedReason = useTimelineStore(state => state.playbackLockedReason);
+  const playbackRate = useTimelineStore(state => state.playbackRate);
+  const isScrubbing = useTimelineStore(state => state.isScrubbing);
+  const playheadPosition = useTimelineStore(state =>
+    state.playbackState === "playing" && !liveOverlay ? null : state.playheadPosition,
+  ) ?? useTimelineStore.getState().playheadPosition;
+  const { pause, togglePlayback, seekTo, seekRelative, setPlayheadPosition } = useTimelineStore.getState();
 
   useEffect(() => {
     isScrubbingRef.current = isScrubbing;
@@ -1115,8 +1133,6 @@ export const Preview: React.FC = () => {
     height: pathHeight,
     locked: pathLocked,
   } = useClipMotionPath(motionPathMode ? motionPathClipId : null);
-
-  const particleEffects = useParticleEffects();
 
   // Calculate the actual end time for playback (where clips actually end)
   // This needs to recalculate whenever the timeline changes
@@ -1188,8 +1204,6 @@ export const Preview: React.FC = () => {
     };
   }, [releaseScrubVideoElements, releaseVideoElement]);
 
-  const rendererRef = usePreviewRenderer(canvasRef, previewRes);
-
   useEffect(() => {
     if (isRenderBridgeReady && canvasRef.current) {
       const bridge = getRenderBridge();
@@ -1201,18 +1215,9 @@ export const Preview: React.FC = () => {
   const startPositionRef = useRef(playheadPosition);
 
   // MediaBunny playback resources - map of clipId to resources for multi-track playback
-  const playbackResourcesRef = useRef<
-    Map<
-      string,
-      {
-        input: { [Symbol.dispose]?: () => void };
-        sink: unknown;
-        mediaId: string;
-        clipId: string;
-        trackIndex: number;
-      }
-    >
-  >(new Map());
+  const playbackResourcesRef = useRef(
+    new Map<string, { decoder: PlaybackDecoder; dispose: () => void }>(),
+  );
 
   useEffect(() => {
     rateRef.current = playbackRate;
@@ -1227,7 +1232,7 @@ export const Preview: React.FC = () => {
   const cleanupPlaybackResources = useCallback(() => {
     const resources = playbackResourcesRef.current;
     for (const [, resource] of resources) {
-      resource.input[Symbol.dispose]?.();
+      resource.dispose();
     }
     playbackResourcesRef.current = new Map();
 
@@ -1520,15 +1525,14 @@ export const Preview: React.FC = () => {
 
       for (const track of tracksWithAudio) {
         for (const clip of track.clips) {
-          if (!mediaClipHasAudio(clip)) {
-            continue;
-          }
           const clipEnd = clip.startTime + clip.duration;
           if (clipEnd <= time || clip.startTime > time + 1) {
             continue;
           }
 
-          const blob = getMediaItem(clip.mediaId)?.blob;
+          const item = getMediaItem(clip.mediaId);
+          if (!getClipMediaCapabilities(clip, item).audio) continue;
+          const blob = item?.blob;
           const audioBuffer = blob && audioWindowRef.current.cache.get(blob, clip.audioTrackIndex);
           if (!audioBuffer) {
             continue;
@@ -1585,7 +1589,6 @@ export const Preview: React.FC = () => {
       getMediaItem,
       getResolvedClipAudioEffects,
       getResolvedClipVolumeAutomation,
-      mediaClipHasAudio,
       warmPreviewAudio,
       piPreviewAudio,
     ],
@@ -2084,17 +2087,6 @@ export const Preview: React.FC = () => {
       if (hasRenderedFrame && offscreenCanvasRef.current) {
         mainCtx.clearRect(0, 0, canvas.width, canvas.height);
         mainCtx.drawImage(offscreenCanvasRef.current, 0, 0);
-        try {
-          const frame = await createImageBitmap(offscreenCanvasRef.current);
-          if (!current()) {
-            frame.close();
-            return false;
-          }
-          lastGoodFrameRef.current?.close();
-          lastGoodFrameRef.current = frame;
-        } catch {
-          // Keep the previous valid fallback if a snapshot is unavailable.
-        }
         return true;
       }
 
@@ -2130,15 +2122,10 @@ export const Preview: React.FC = () => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
 
-  const playheadPositionRef = useRef(playheadPosition);
-  useEffect(() => {
-    playheadPositionRef.current = playheadPosition;
-  }, [playheadPosition]);
-
   useEffect(() => {
     setImageLoadCallback(() => {
       if (!isPlayingRef.current) {
-        renderFrameDirectlyRef.current(playheadPositionRef.current);
+        renderFrameDirectlyRef.current(useTimelineStore.getState().playheadPosition);
       }
     });
     return () => setImageLoadCallback(null);
@@ -2422,6 +2409,19 @@ export const Preview: React.FC = () => {
     ],
   );
 
+  // Never compile the multi-layer WebGPU renderer for an empty draft,
+  // native cuts, or a keyed timeline. A keyed worker already returns
+  // premultiplied pixels; keep a consistent blend path across its cuts.
+  const keyedTimeline = useMemo(() => timelineTracks.some(track =>
+    !track.hidden && track.clips.some(clip => clip.chromaKey?.enabled ||
+      clip.effects?.some(effect => effect.enabled && effect.type === "chromaKey")),
+  ), [timelineTracks]);
+  const needsCompositor = useMemo(() => !keyedTimeline &&
+    timelineTracks.some(track => !track.hidden && track.clips.some(mediaClipHasVisual)) &&
+    !canUseNativeVideoPlayback(0).canUse,
+  [keyedTimeline, timelineTracks, mediaClipHasVisual, canUseNativeVideoPlayback]);
+  const rendererRef = usePreviewRenderer(canvasRef, previewRes, needsCompositor);
+
   // Start native video playback using hardware-accelerated video elements (handles multiple clips)
   const startNativeVideoPlayback = useCallback(
     async (
@@ -2571,17 +2571,11 @@ export const Preview: React.FC = () => {
       let stopFrames: (() => void) | undefined;
       const syncVideo = createNativeVideoSync();
 
-      const findClipAtTime = (time: number) => {
-        for (const { clip, mediaItem } of clips) {
-          if (time >= clip.startTime && time < clip.startTime + clip.duration) {
-            return { clip, mediaItem };
-          }
-        }
-        return null;
+      const findClipAtTime = createNativeClipLookup(clips);
+      const findNativeClipById = (id: string) => {
+        const index = clipIndex.get(id);
+        return index === undefined ? undefined : clips[index];
       };
-
-      const findNativeClipById = (clipId: string) =>
-        clips.find(({ clip }) => clip.id === clipId) ?? null;
 
       const drawImages = (time: number, videoIndex = -1, foreground = false) => {
         for (const { clip, blob, trackIndex } of images.active) {
@@ -2702,7 +2696,7 @@ export const Preview: React.FC = () => {
               if (blended) {
                 fillPreviewBackground(
                   ctx,
-                  playheadPositionRef.current,
+                  currentPlayhead,
                   canvas.width,
                   canvas.height,
                 );
@@ -2765,7 +2759,7 @@ export const Preview: React.FC = () => {
         if (!activeClip) {
           fillPreviewBackground(
             ctx,
-            playheadPositionRef.current,
+            currentPlayhead,
             canvas.width,
             canvas.height,
           );
@@ -2832,31 +2826,23 @@ export const Preview: React.FC = () => {
 
         const { video } = cached;
 
-        const latestClip = (() => {
-          for (const track of timelineTracksRef.current) {
-            const found = track.clips.find((c) => c.id === clip.id);
-            if (found) return found;
-          }
-          return clip;
-        })();
-
-        const clipLocalTime = currentPlayhead - latestClip.startTime;
-        const sourceTime = sourceTimeForClip(latestClip, clipLocalTime);
+        const clipLocalTime = currentPlayhead - clip.startTime;
+        const sourceTime = sourceTimeForClip(clip, clipLocalTime);
         if (!syncVideo(video, sourceTime, rateRef.current)) return;
 
         let transform = scaleTransformPositionForPreview(
           getAnimatedTransform(
-            (latestClip.transform as ClipTransform) || DEFAULT_TRANSFORM,
-            latestClip.keyframes,
+            (clip.transform as ClipTransform) || DEFAULT_TRANSFORM,
+            clip.keyframes,
             clipLocalTime,
-            latestClip.duration,
+            clip.duration,
           ),
           previewRes.scale,
         );
 
-        if (latestClip.emphasisAnimation && latestClip.emphasisAnimation.type !== "none") {
+        if (clip.emphasisAnimation && clip.emphasisAnimation.type !== "none") {
           const emphasisState = applyEmphasisAnimation(
-            latestClip.emphasisAnimation,
+            clip.emphasisAnimation,
             clipLocalTime,
           );
           transform = {
@@ -2876,7 +2862,7 @@ export const Preview: React.FC = () => {
 
         fillPreviewBackground(
           ctx,
-          playheadPositionRef.current,
+          currentPlayhead,
           canvas.width,
           canvas.height,
         );
@@ -2897,7 +2883,7 @@ export const Preview: React.FC = () => {
         }
 
         const videoIndex = images.active.length
-          ? timelineTracksRef.current.findIndex(track => track.id === latestClip.trackId)
+          ? timelineTracksRef.current.findIndex(track => track.id === clip.trackId)
           : -1;
         drawImages(currentPlayhead, videoIndex);
 
@@ -2913,11 +2899,11 @@ export const Preview: React.FC = () => {
 
         let finalTransform = transform;
         if (
-          latestClip.stabilization?.enabled &&
-          latestClip.stabilization.analyzed
+          clip.stabilization?.enabled &&
+          clip.stabilization.analyzed
         ) {
           finalTransform = applyStabilizationTransform(
-            latestClip,
+            clip,
             transform,
             sourceTime,
             canvas.width,
@@ -3088,7 +3074,6 @@ export const Preview: React.FC = () => {
 
     const initClipResources = async (
       clip: (typeof timelineTracksRef.current)[0]["clips"][0],
-      trackIndex: number,
     ) => {
       const mediaItem = getMediaItem(clip.mediaId);
       const inputSource = localMediaSource(mediaItem);
@@ -3099,6 +3084,7 @@ export const Preview: React.FC = () => {
         return null;
       }
 
+      let releaseInput: (() => void) | undefined;
       try {
         const mediabunny = await import("mediabunny");
         const { Input, ALL_FORMATS, CanvasSink } = mediabunny;
@@ -3108,15 +3094,16 @@ export const Preview: React.FC = () => {
           formats: ALL_FORMATS,
         });
 
+        releaseInput = () => input[Symbol.dispose]?.();
         const videoTrack = await input.getPrimaryVideoTrack();
-        if (!videoTrack) {
-          input[Symbol.dispose]?.();
+        if (!videoTrack || !isActive) {
+          releaseInput();
           return null;
         }
 
         const canDecode = await videoTrack.canDecode();
-        if (!canDecode) {
-          input[Symbol.dispose]?.();
+        if (!canDecode || !isActive) {
+          releaseInput();
           return null;
         }
 
@@ -3124,14 +3111,16 @@ export const Preview: React.FC = () => {
           poolSize: 3,
         });
 
+        const decoder = new PlaybackDecoder(sink);
         return {
-          input,
-          sink,
-          mediaId: clip.mediaId,
-          clipId: clip.id,
-          trackIndex,
+          decoder,
+          dispose() {
+            decoder.dispose();
+            input[Symbol.dispose]?.();
+          },
         };
       } catch (error) {
+        releaseInput?.();
         console.error(
           `[Preview] Failed to init resources for clip ${clip.id}:`,
           error,
@@ -3185,11 +3174,11 @@ export const Preview: React.FC = () => {
         return;
       }
 
-      for (const { clip, trackIndex } of initialClips) {
+      for (const { clip } of initialClips) {
         if (!playbackResourcesRef.current.has(clip.id)) {
-          const resources = await initClipResources(clip, trackIndex);
+          const resources = await initClipResources(clip);
           if (!isActive) {
-            resources?.input[Symbol.dispose]?.();
+            resources?.dispose();
             return;
           }
           if (resources) {
@@ -3273,10 +3262,13 @@ export const Preview: React.FC = () => {
       if (!isActive) return;
       audioGraph.startScheduler(getAudioClipsForScheduler);
 
+      const step = editingFrameDuration / 1000;
+      let sampleTime = compositionTime(playbackStartPosition, step);
+      let lastPresented: number | undefined;
       const processMultiTrackFrame = async () => {
         if (isActive) {
-          const currentPlayhead = masterClock.currentTime;
-          if (currentPlayhead >= actualEndTime) {
+          const clockTime = masterClock.currentTime;
+          if (clockTime >= actualEndTime) {
             stopCompositing?.();
             cleanupPlaybackResources();
             cleanupAudioResources();
@@ -3302,9 +3294,11 @@ export const Preview: React.FC = () => {
           const nowPlayhead = performance.now();
           if (nowPlayhead - lastPlayheadUpdateRef.current >= editingFrameDuration) {
             lastPlayheadUpdateRef.current = nowPlayhead;
-            setPlayheadPosition(currentPlayhead);
+            setPlayheadPosition(clockTime);
           }
 
+          const currentPlayhead = sampleTime(clockTime);
+          if (lastPresented === currentPlayhead) return;
           const waiting = images.prepare(currentPlayhead);
           if (waiting) {
             await waiting;
@@ -3358,6 +3352,8 @@ export const Preview: React.FC = () => {
               nextTimes.length > 0 ? Math.min(...nextTimes) : null;
 
             if (nextTime !== null) {
+              lastPresented = undefined;
+              sampleTime = compositionTime(nextTime, step);
               masterClock.seek(nextTime);
               audioGraph.seekTo(nextTime);
               return;
@@ -3386,11 +3382,11 @@ export const Preview: React.FC = () => {
             return;
           }
 
-          for (const { clip, trackIndex } of activeClips) {
+          for (const { clip } of activeClips) {
             if (!playbackResourcesRef.current.has(clip.id)) {
-              const resources = await initClipResources(clip, trackIndex);
+              const resources = await initClipResources(clip);
               if (!isActive) {
-                resources?.input[Symbol.dispose]?.();
+                resources?.dispose();
                 return;
               }
               if (resources) {
@@ -3404,7 +3400,7 @@ export const Preview: React.FC = () => {
           const activeClipIds = new Set(activeClips.map((c) => c.clip.id));
           for (const [clipId, resources] of playbackResourcesRef.current) {
             if (!activeClipIds.has(clipId)) {
-              resources.input[Symbol.dispose]?.();
+              resources.dispose();
               playbackResourcesRef.current.delete(clipId);
             }
           }
@@ -3412,8 +3408,7 @@ export const Preview: React.FC = () => {
           const sortedClips = [...activeClips].sort(
             (a, b) => b.trackIndex - a.trackIndex,
           );
-          const useGPUFrames =
-            rendererRef.current?.type === "webgpu";
+          const useGPUFrames = !keyedTimeline && rendererRef.current?.type === "webgpu";
 
           const imageClipFrames: Array<{
             clip: (typeof sortedClips)[0]["clip"];
@@ -3514,15 +3509,9 @@ export const Preview: React.FC = () => {
                 const sourceTime = sourceTimeForClip(clip, clipLocalTime);
 
                 try {
-                  const frameResult = await (
-                    resources.sink as {
-                      getCanvas: (time: number) => Promise<{
-                        canvas: HTMLCanvasElement | OffscreenCanvas;
-                        timestamp: number;
-                        duration: number;
-                      } | null>;
-                    }
-                  ).getCanvas(sourceTime);
+                  const sequential = (clip.speed ?? 1) === 1 && !clip.reversed &&
+                    !clip.speedKeyframes?.length && !clip.freezeFrames?.length;
+                  const frameResult = await resources.decoder.read(sourceTime, sequential);
 
                   if (!isActive) return null;
 
@@ -3582,6 +3571,7 @@ export const Preview: React.FC = () => {
           }
 
           if (
+            activeClips.length === 0 ||
             validFrames.length > 0 ||
             currentTextClips.length > 0 ||
             currentShapeClips.length > 0 ||
@@ -3589,7 +3579,7 @@ export const Preview: React.FC = () => {
           ) {
             fillPreviewBackground(
               ctx,
-              playheadPositionRef.current,
+              currentPlayhead,
               canvas.width,
               canvas.height,
             );
@@ -3624,8 +3614,7 @@ export const Preview: React.FC = () => {
             }
 
             const useGPU =
-              rendererRef.current &&
-              rendererRef.current.type === "webgpu" &&
+              useGPUFrames &&
               currentTextClips.length === 0 &&
               currentShapeClips.length === 0 &&
               !hasActiveMotionInstances(currentPlayhead) &&
@@ -3751,43 +3740,10 @@ export const Preview: React.FC = () => {
             }
 
             mainCtx.drawImage(offscreenCanvasRef.current!, 0, 0);
-
-            try {
-              const frame = await createImageBitmap(offscreenCanvasRef.current!);
-              if (!isActive) {
-                frame.close();
-                return;
-              }
-              lastGoodFrameRef.current?.close();
-              lastGoodFrameRef.current = frame;
-            } catch {
-              // Transient capture errors must not invalidate the previous frame.
-            }
-          } else if (lastGoodFrameRef.current) {
-            ctx.drawImage(
-              lastGoodFrameRef.current,
-              0,
-              0,
-              canvas.width,
-              canvas.height,
-            );
-
-            const activeSubtitles = getActiveSubtitles(
-              allSubtitlesRef.current,
-              currentPlayhead,
-            );
-            for (const subtitle of activeSubtitles) {
-              renderSubtitleToCanvas(
-                ctx,
-                subtitle,
-                canvas.width,
-                canvas.height,
-                currentPlayhead,
-              );
-            }
-
-            mainCtx.drawImage(offscreenCanvasRef.current!, 0, 0);
+            lastPresented = currentPlayhead;
           }
+          // On a temporary decode miss the visible canvas already holds the
+          // last composition, including its subtitles. Don't blend it again.
 
           masterClock.reportVideoTime(currentPlayhead);
         }
@@ -3920,6 +3876,7 @@ export const Preview: React.FC = () => {
     return () => {
       isActive = false;
       stopCompositing?.();
+      cleanupPlaybackResources();
       images.dispose();
       const masterClock = getMasterClock();
       if (masterClock.isPlaying || masterClock.isPaused) {
@@ -3953,6 +3910,7 @@ export const Preview: React.FC = () => {
   }, [
     isPlaying,
     rendererRef,
+    keyedTimeline,
     canUseNativeVideoPlayback,
     timelineTracks,
     startNativeVideoPlayback,
@@ -4072,21 +4030,16 @@ export const Preview: React.FC = () => {
   }, [selectedClipId, timelineTracks]);
 
   const clipAtPlayhead = useMemo(() => {
-    const videoTracks = timelineTracks.filter((track) => !track.hidden);
-    for (const track of videoTracks) {
+    if (isPlaying || selectedClip) return null;
+    for (const track of timelineTracks) {
+      if (track.hidden) continue;
       for (const clip of track.clips) {
-        if (!mediaClipHasVisual(clip)) {
-          continue;
-        }
-        const clipStart = clip.startTime;
-        const clipEnd = clip.startTime + clip.duration;
-        if (playheadPosition >= clipStart && playheadPosition < clipEnd) {
-          return clip;
-        }
+        if (playheadPosition >= clip.startTime && playheadPosition < clip.startTime + clip.duration &&
+            mediaClipHasVisual(clip)) return clip;
       }
     }
     return null;
-  }, [timelineTracks, playheadPosition, mediaClipHasVisual]);
+  }, [isPlaying, selectedClip, timelineTracks, playheadPosition, mediaClipHasVisual]);
 
   const selectedTextClipId = useMemo(() => {
     const textClipSelection = selectedItems.find(
@@ -5196,9 +5149,6 @@ export const Preview: React.FC = () => {
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
 
-  const progressPercentage =
-    actualEndTime > 0 ? (playheadPosition / actualEndTime) * 100 : 0;
-
   const showResizeHandles = !isPlaying && selectedClip && clipBounds;
 
   const showTextClipHandles = !isPlaying && selectedTextClip && textClipBounds;
@@ -5767,19 +5717,14 @@ export const Preview: React.FC = () => {
           className="h-1.5 bg-bg-2 cursor-pointer group hover:h-2.5 transition-all relative"
           onClick={handleScrubClick}
         >
-          <div
-            className="h-full bg-accent relative pointer-events-none shadow-glow"
-            style={{ width: `${progressPercentage}%` }}
-          >
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow-md opacity-0 group-hover:opacity-100 transition-opacity transform scale-0 group-hover:scale-100 duration-100 border border-black/20" />
-          </div>
+          <PreviewProgress duration={actualEndTime} />
         </div>
 
         {/* Controls row */}
         <div className="pi-preview-control-row h-12 px-4 flex items-center gap-3">
         <div className="pi-preview-time flex items-center gap-2">
           <span className="font-mono text-[13px] tabular-nums tracking-tight font-medium">
-            <span className="text-fg-2">{formatTime(playheadPosition)}</span>
+            <PreviewTime />
             <span className="text-fg-muted mx-1.5">/</span>
             <span className="text-fg-muted">{formatTime(actualEndTime)}</span>
           </span>

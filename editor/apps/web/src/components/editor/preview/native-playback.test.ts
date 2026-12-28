@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createNativeVideoSync, prepareNativeStart, startPreviewFrameLoop } from "./native-playback";
+import { createNativeClipLookup, createNativeVideoSync, prepareNativeStart, startPreviewFrameLoop } from "./native-playback";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -147,4 +147,48 @@ it("paces composition from frame start without another RAF wait after a deadline
   expect(draw).toHaveBeenCalledTimes(3);
   stop();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("locates cuts, gaps and backwards seeks without a scan per frame", () => {
+  const clips = Array.from({ length: 1000 }, (_, i) => ({
+    clip: { startTime: i * 2 + 1, duration: i === 2 ? 1 : 2 },
+  }));
+  const reads = vi.fn();
+  const find = createNativeClipLookup(new Proxy(clips, {
+    get(target, name, receiver) {
+      if (name !== "length") reads();
+      return Reflect.get(target, name, receiver);
+    },
+  }));
+  expect(find(1900)).toBe(clips[949]);
+  expect(reads.mock.calls.length).toBeLessThan(14);
+  reads.mockClear();
+  expect(find(1900.9)).toBe(clips[949]);
+  expect(reads).not.toHaveBeenCalled();
+  expect(find(1901)).toBe(clips[950]);
+  expect(find(6)).toBeUndefined();
+  expect(find(6.99)).toBeUndefined();
+  expect(find(5)).toBe(clips[2]);
+  expect(find(0)).toBeUndefined();
+  expect(find(2001)).toBeUndefined();
+  expect(createNativeClipLookup([])(2)).toBeUndefined();
+});
+
+it("holds a small lead without a backward seek while the audio clock is stalled", () => {
+  const sync = createNativeVideoSync();
+  const video = primed();
+  const seek = vi.fn();
+  let paused = false;
+  Object.defineProperty(video, "paused", { get: () => paused });
+  Object.defineProperty(video, "currentTime", { get: () => 2.06, set: seek });
+  const pause = vi.spyOn(video, "pause").mockImplementation(() => { paused = true; });
+  const play = vi.spyOn(video, "play").mockResolvedValue();
+  expect(sync(video, 2, 1)).toBe(true);
+  expect(sync(video, 2, 1)).toBe(true);
+  expect(sync(video, 2.03, 1)).toBe(true);
+  expect(pause).toHaveBeenCalledTimes(1);
+  expect(play).not.toHaveBeenCalled();
+  expect(sync(video, 2.06, 1)).toBe(true);
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(seek).not.toHaveBeenCalled();
 });

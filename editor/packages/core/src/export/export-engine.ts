@@ -174,10 +174,12 @@ export class ExportEngine {
     this.abortController = new AbortController();
     this.currentExport = { startTime: Date.now(), framesRendered: 0 };
 
-    await this.initializeGPUForExport(
-      fullSettings.width,
-      fullSettings.height,
-    );
+    // Only the optional upscaler needs this WebGPU device. Decide once
+    // using the actual output dimensions after browser limits are applied.
+    const shouldUpscale = this.shouldApplyUpscaling(project, fullSettings);
+    if (shouldUpscale) {
+      await this.initializeGPUForExport(fullSettings.width, fullSettings.height);
+    }
 
     this.videoEngine?.resetExportState();
     if (this.videoEngine) {
@@ -267,7 +269,6 @@ export class ExportEngine {
           fullSettings.height,
         );
         renderMsTotal += performance.now() - renderStart;
-        const shouldUpscale = this.shouldApplyUpscaling(project, fullSettings);
         let frameImage = rendered.image;
 
         if (shouldUpscale && this.upscalingEngine?.isInitialized()) {

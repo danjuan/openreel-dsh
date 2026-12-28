@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const {
   mockRenderFrame,
   mockVideoEngine,
+  mockUpscaler,
   mockRenderAudio,
   mockAudioEngine,
   mockMediaEngine,
@@ -50,6 +51,12 @@ const {
   return {
     mockRenderFrame,
     mockVideoEngine,
+    mockUpscaler: {
+      initialize: vi.fn().mockResolvedValue(undefined),
+      isInitialized: vi.fn().mockReturnValue(true),
+      upscaleImageBitmap: vi.fn().mockResolvedValue({ close: vi.fn() }),
+      clearTexturePool: vi.fn(),
+    },
     mockRenderAudio,
     mockAudioEngine,
     mockMediaEngine,
@@ -65,6 +72,10 @@ const {
 vi.mock("../video/video-engine", () => ({
   VideoEngine: vi.fn(),
   getVideoEngine: vi.fn().mockReturnValue(mockVideoEngine),
+}));
+
+vi.mock("../video/upscaling", () => ({
+  getUpscalingEngine: () => mockUpscaler,
 }));
 
 vi.mock("../audio/audio-engine", () => ({
@@ -463,6 +474,36 @@ describe("ExportEngine", () => {
         if (done) break;
       }
     }
+
+    it("avoids creating a WebGPU device unless the export actually uses upscaling", async () => {
+      await drainVideoExport();
+      await drainVideoExport({
+        ...DEFAULT_VIDEO_SETTINGS, frameRate: 1, width: 3840, height: 2160,
+        upscaling: { enabled: false, quality: "balanced", sharpening: 0 },
+      });
+      // WebCodecs limits HEVC to the project's 1080p resolution.
+      await drainVideoExport({
+        ...DEFAULT_VIDEO_SETTINGS, codec: "h265", frameRate: 1, width: 3840, height: 2160,
+        upscaling: { enabled: true, quality: "balanced", sharpening: 0 },
+      });
+      expect(mockVideoEngine.initializeGPUCompositor).not.toHaveBeenCalled();
+      expect(mockVideoEngine.getGPUCompositor).not.toHaveBeenCalled();
+      expect(mockVideoSourceAdd).toHaveBeenCalledTimes(3);
+    });
+
+    it("initializes one GPU device and upscales every frame of an enabled 4K export", async () => {
+      const device = {};
+      mockVideoEngine.getGPUCompositor.mockReturnValueOnce({ getDevice: () => device });
+      await drainVideoExport({
+        ...DEFAULT_VIDEO_SETTINGS, frameRate: 3, width: 3840, height: 2160,
+        upscaling: { enabled: true, quality: "balanced", sharpening: 0 },
+      });
+      expect(mockVideoEngine.initializeGPUCompositor).toHaveBeenCalledTimes(1);
+      expect(mockVideoEngine.initializeGPUCompositor).toHaveBeenCalledWith(3840, 2160);
+      expect(mockUpscaler.initialize).toHaveBeenCalledWith({ device });
+      expect(mockUpscaler.upscaleImageBitmap).toHaveBeenCalledTimes(3);
+      expect(mockVideoSourceAdd).toHaveBeenCalledTimes(3);
+    });
 
     it("should render long export audio in chunks and clear cached audio", async () => {
       const project = createMockProject({

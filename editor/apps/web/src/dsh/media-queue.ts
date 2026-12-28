@@ -1,5 +1,6 @@
 import type { MediaItem } from "@openreel/core";
 import { useProjectStore } from "../stores/project-store";
+import { useTimelineStore } from "../stores/timeline-store";
 import { runMediaJobs, withMediaPreviews } from "../stores/project/media-jobs";
 import { generateThumbnailFromBlob } from "../utils/media-recovery";
 
@@ -13,9 +14,9 @@ function release(url: string | null) {
   if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
 }
 
-async function preview(item: MediaItem) {
+async function preview(item: MediaItem, signal?: AbortSignal) {
   try {
-    return await generateThumbnailFromBlob(item.blob!, item.type);
+    return await generateThumbnailFromBlob(item.blob!, item.type, signal);
   } catch {
     // A failed preview must not prevent recovering an otherwise usable draft.
     return null;
@@ -46,9 +47,31 @@ export async function hydrateMediaThumbnails(current: () => boolean) {
   const { project, actionExecutor } = getState();
   const active = () => current() && getState().project.id === project.id && getState().actionExecutor === actionExecutor;
   const pending = project.mediaLibrary.items.filter(needsThumbnail);
-  for (let i = 0; i < pending.length && active(); i += pageSize) {
+  for (let i = 0; i < pending.length && active();) {
+    // A session can be disposed without another timeline event. Recheck its
+    // lifetime even during uninterrupted playback, without following playhead ticks.
+    if (useTimelineStore.getState().playbackState === "playing") {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      continue;
+    }
     const batch = pending.slice(i, i + pageSize);
-    const previews = await runMediaJobs(batch, preview, active);
+    // Stop detached videos synchronously on play, before a pending seeked
+    // callback can draw into a canvas and stall the playback GPU queue.
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const stopPlaybackWatch = useTimelineStore.subscribe(state => state.playbackState === "playing", abort);
+    const stopProjectWatch = useProjectStore.subscribe(active, abort);
+    const previews = await runMediaJobs(
+      batch, item => preview(item, controller.signal), () => active() && !controller.signal.aborted,
+    ).finally(() => {
+      stopPlaybackWatch();
+      stopProjectWatch();
+    });
+    if (controller.signal.aborted) {
+      previews.forEach(release);
+      continue;
+    }
+    i += pageSize;
     const { project: latest } = getState();
     const items = latest.mediaLibrary.items.slice();
     let changed = false;

@@ -109,7 +109,7 @@ describe("media recovery", () => {
     expect(restored.isPlaceholder).toBe(false);
   });
 
-  it.each([true, false])("stops video requests before URL revocation, timeout=%s", async timeout => {
+  it.each(["timeout", "success", "abort-seek", "abort-encode"])("stops video requests before URL revocation on %s", async mode => {
     vi.useFakeTimers();
     const source = document.createElement("video");
     const canvas = document.createElement("canvas");
@@ -117,7 +117,8 @@ describe("media recovery", () => {
     let encode!: (blob: Blob | null) => void;
     vi.spyOn(source, "pause").mockImplementation(() => { sequence.push("pause"); });
     vi.spyOn(source, "load").mockImplementation(() => { sequence.push(source.hasAttribute("src") ? "read" : "stop"); });
-    Object.defineProperty(canvas, "getContext", { value: () => ({ drawImage: vi.fn() }) });
+    const drawImage = vi.fn();
+    Object.defineProperty(canvas, "getContext", { value: () => ({ drawImage }) });
     vi.spyOn(canvas, "toBlob").mockImplementation(cb => { encode = cb; });
     vi.spyOn(document, "createElement").mockImplementation(name => name === "video" ? source : canvas);
     const create = vi.fn().mockReturnValueOnce("blob:video").mockReturnValue("blob:thumbnail");
@@ -125,13 +126,21 @@ describe("media recovery", () => {
       static createObjectURL = create;
       static revokeObjectURL = (url: string) => { sequence.push(url); };
     });
-    const result = generateThumbnailFromBlob(new Blob(["x"]), "video");
+    const controller = new AbortController();
+    const result = generateThumbnailFromBlob(new Blob(["x"]), "video", controller.signal);
+    if (mode === "abort-seek") controller.abort();
     source.dispatchEvent(new Event("seeked"));
-    if (timeout) vi.advanceTimersByTime(5000);
-    encode(new Blob(["frame"]));
+    if (mode === "abort-encode") controller.abort();
+    if (mode === "timeout") vi.advanceTimersByTime(5000);
+    if (mode === "abort-seek") {
+      expect(drawImage).not.toHaveBeenCalled();
+      expect(canvas.toBlob).not.toHaveBeenCalled();
+    } else {
+      encode(new Blob(["frame"]));
+    }
     vi.advanceTimersByTime(5000);
-    expect(await result).toBe(timeout ? null : "blob:thumbnail");
-    expect(create).toHaveBeenCalledTimes(timeout ? 1 : 2);
+    expect(await result).toBe(mode === "success" ? "blob:thumbnail" : null);
+    expect(create).toHaveBeenCalledTimes(mode === "success" ? 2 : 1);
     expect(sequence).toEqual(["pause", "stop", "blob:video"]);
   });
 
