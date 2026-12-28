@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist, subscribeWithSelector } from "zustand/middleware";
+import { createJSONStorage, persist, subscribeWithSelector, type PersistStorage } from "zustand/middleware";
 
 export const TIMELINE_WORKSPACE_STORAGE_KEY = "openreel-timeline-workspace";
 
@@ -71,6 +71,29 @@ export interface TimelineState {
   setClipKeyframesExpanded: (clipId: string, expanded: boolean) => void;
   isClipKeyframesExpanded: (clipId: string) => boolean;
   setKeyframeEditMode: (enabled: boolean) => void;
+}
+
+type Density = Pick<TimelineState, "trackHeight" | "trackHeights">;
+
+// persist calls setItem even for a playhead tick. Skip both serialization and
+// synchronous localStorage access unless the persisted settings changed.
+function densityStorage(): PersistStorage<Density> | undefined {
+  const storage = createJSONStorage<Density>(() => localStorage);
+  if (!storage) return;
+  let saved: Density | undefined;
+  return {
+    getItem: storage.getItem,
+    setItem(name, value) {
+      const next = value.state;
+      if (saved && next.trackHeight === saved.trackHeight && next.trackHeights === saved.trackHeights) return;
+      storage.setItem(name, value);
+      saved = next;
+    },
+    removeItem(name) {
+      saved = undefined;
+      storage.removeItem(name);
+    },
+  };
 }
 
 export const useTimelineStore = create<TimelineState>()(
@@ -395,6 +418,7 @@ export const useTimelineStore = create<TimelineState>()(
       }),
       {
         name: TIMELINE_WORKSPACE_STORAGE_KEY,
+        storage: densityStorage(),
         partialize: (state) => ({
           trackHeight: state.trackHeight,
           trackHeights: state.trackHeights,

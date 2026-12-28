@@ -21,6 +21,7 @@ import {
   isNeutralColorGrading,
 } from "@openreel/core";
 import type { Effect } from "@openreel/core";
+import { PreviewEffectsWorker } from "./preview-effects-worker";
 import { v4 as uuidv4 } from "uuid";
 
 export type EffectsChangeCallback = (clipId: string, effects: Effect[]) => void;
@@ -122,6 +123,7 @@ export interface SerializedColorGrading {
  * - 11.2: Process effects in new order after reordering
  */
 export class EffectsBridge {
+  private readonly worker = new PreviewEffectsWorker();
   private videoEffectsEngine: VideoEffectsEngine | null = null;
   private colorGradingEngine: ColorGradingEngine | null = null;
   private initialized = false;
@@ -434,6 +436,26 @@ export class EffectsBridge {
     return { success: true, effectId };
   }
 
+  private async applyPreviewEffects(
+    engine: VideoEffectsEngine,
+    image: ImageBitmap,
+    effects: Effect[],
+  ): Promise<{ image: ImageBitmap; processingTime: number }> {
+    if (effects.every(effect => effect.enabled) && engine.hasPixelLevelEffects(effects)) {
+      const start = performance.now();
+      const work = this.worker.process(image, effects);
+      if (work) {
+        const output = await work;
+        if (engine !== this.videoEffectsEngine) {
+          output?.close();
+          return { image, processingTime: 0 };
+        }
+        if (output) return { image: output, processingTime: performance.now() - start };
+      }
+    }
+    return engine.applyEffects(image, effects);
+  }
+
   /**
    * Process an image through all effects for a clip
    *
@@ -471,8 +493,8 @@ export class EffectsBridge {
         params: e.params,
       }));
 
-      const result = await this.videoEffectsEngine.applyEffects(
-        image,
+      const result = await this.applyPreviewEffects(
+        this.videoEffectsEngine, image,
         engineEffects,
       );
 
@@ -507,7 +529,7 @@ export class EffectsBridge {
     const enabled = effects.filter((effect) => effect.enabled !== false);
     if (enabled.length === 0) return image;
     try {
-      const result = await this.videoEffectsEngine.applyEffects(image, enabled);
+      const result = await this.applyPreviewEffects(this.videoEffectsEngine, image, enabled);
       return result.image?.width > 0 && result.image.height > 0
         ? result.image
         : image;
@@ -803,72 +825,79 @@ export class EffectsBridge {
     let currentImage = image;
     let totalTime = 0;
 
-    // Apply color wheels
-    if (settings.colorWheels && !isNeutralColorWheels(settings.colorWheels)) {
-      const result = await this.colorGradingEngine.applyColorWheels(
-        currentImage,
-        settings.colorWheels,
-      );
+    const replace = (result: { image: ImageBitmap; processingTime: number }) => {
+      if (currentImage !== image && currentImage !== result.image) currentImage.close();
       currentImage = result.image;
       totalTime += result.processingTime;
-    }
-
-    // Apply fused CPU stages (curves -> LUT -> HSL) in a single readback
-    const cpuStages = this.buildCpuGradingStages(settings);
-    if (cpuStages) {
-      const result = await this.colorGradingEngine.applyCpuGrading(
-        currentImage,
-        cpuStages,
-      );
-      currentImage = result.image;
-      totalTime += result.processingTime;
-    }
-
-    // Apply white balance (temperature + tint) via VideoEffectsEngine
-    const whiteBalanceEffects: Effect[] = [];
-    if (
-      this.videoEffectsEngine &&
-      settings.temperature !== undefined &&
-      settings.temperature !== 0
-    ) {
-      whiteBalanceEffects.push({
-        id: "wb-temperature",
-        type: "temperature",
-        enabled: true,
-        params: { value: settings.temperature },
-      });
-    }
-    if (
-      this.videoEffectsEngine &&
-      settings.tint !== undefined &&
-      settings.tint !== 0
-    ) {
-      whiteBalanceEffects.push({
-        id: "wb-tint",
-        type: "tint",
-        enabled: true,
-        params: { value: settings.tint },
-      });
-    }
-    if (whiteBalanceEffects.length > 0 && this.videoEffectsEngine) {
-      try {
-        const result = await this.videoEffectsEngine.applyEffects(
+    };
+    try {
+      // Apply color wheels
+      if (settings.colorWheels && !isNeutralColorWheels(settings.colorWheels)) {
+        const result = await this.colorGradingEngine.applyColorWheels(
           currentImage,
-          whiteBalanceEffects,
+          settings.colorWheels,
         );
-        if (
-          result.image &&
-          result.image.width > 0 &&
-          result.image.height > 0
-        ) {
-          currentImage = result.image;
-          totalTime += result.processingTime;
-        }
-      } catch (error) {
-        console.warn("[EffectsBridge] White balance processing failed:", error);
+        replace(result);
       }
-    }
 
+      // Apply fused CPU stages (curves -> LUT -> HSL) in a single readback
+      const cpuStages = this.buildCpuGradingStages(settings);
+      if (cpuStages) {
+        const result = await this.colorGradingEngine.applyCpuGrading(
+          currentImage,
+          cpuStages,
+        );
+        replace(result);
+      }
+
+      // Apply white balance (temperature + tint) via VideoEffectsEngine
+      const whiteBalanceEffects: Effect[] = [];
+      if (
+        this.videoEffectsEngine &&
+        settings.temperature !== undefined &&
+        settings.temperature !== 0
+      ) {
+        whiteBalanceEffects.push({
+          id: "wb-temperature",
+          type: "temperature",
+          enabled: true,
+          params: { value: settings.temperature },
+        });
+      }
+      if (
+        this.videoEffectsEngine &&
+        settings.tint !== undefined &&
+        settings.tint !== 0
+      ) {
+        whiteBalanceEffects.push({
+          id: "wb-tint",
+          type: "tint",
+          enabled: true,
+          params: { value: settings.tint },
+        });
+      }
+      if (whiteBalanceEffects.length > 0 && this.videoEffectsEngine) {
+        try {
+          const result = await this.applyPreviewEffects(
+            this.videoEffectsEngine, currentImage,
+            whiteBalanceEffects,
+          );
+          if (
+            result.image &&
+            result.image.width > 0 &&
+            result.image.height > 0
+          ) {
+            replace(result);
+          }
+        } catch (error) {
+          console.warn("[EffectsBridge] White balance processing failed:", error);
+        }
+      }
+
+    } catch (error) {
+      if (currentImage !== image) currentImage.close();
+      throw error;
+    }
     return { image: currentImage, processingTime: totalTime };
   }
 
@@ -1251,6 +1280,8 @@ export class EffectsBridge {
    * Dispose of the effects bridge and clean up resources
    */
   dispose(): void {
+    this.worker.dispose();
+    this.videoEffectsEngine?.dispose();
     // Clear pending re-renders
     for (const timeout of this.pendingReRenders.values()) {
       clearTimeout(timeout);
@@ -1353,6 +1384,7 @@ export async function initializeEffectsBridge(
  * Dispose of the shared EffectsBridge
  */
 export function disposeEffectsBridge(): void {
+  bridgeInitPromise = null;
   if (effectsBridgeInstance) {
     effectsBridgeInstance.dispose();
     effectsBridgeInstance = null;

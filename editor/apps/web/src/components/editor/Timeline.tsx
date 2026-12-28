@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { placeLocalFileDrop } from "./timeline/place-local-file-drop";
 import { piEditorLabel } from "../../pi/editor-copy";
 import React, {
@@ -106,8 +107,44 @@ function groupByTrack<T extends { trackId: string }>(clips: T[]) {
   return groups;
 }
 
+const noOverlays: never[] = [];
 const ADD_TRACK_ROW_HEIGHT = 36;
 const TIMELINE_SCROLLBAR_SIZE = 10;
+
+// Only the cursor and scroll follower need every clock tick. Keep the lanes
+// mounted when the cursor moves within the same viewport.
+function TimelineCursor({ tracksRef, headerWidth }: {
+  tracksRef: React.RefObject<HTMLDivElement | null>;
+  headerWidth: number;
+}) {
+  const playheadPosition = useTimelineStore(state => state.playheadPosition);
+  const playbackState = useTimelineStore(state => state.playbackState);
+  const pixelsPerSecond = useTimelineStore(state => state.pixelsPerSecond);
+  const scrollX = useTimelineStore(state => state.scrollX);
+  const viewportWidth = useTimelineStore(state => state.viewportWidth);
+
+  useEffect(() => {
+    if (playbackState !== "playing") return;
+    const el = tracksRef.current;
+    if (!el) return;
+
+    const playheadPixels = playheadPosition * pixelsPerSecond;
+    // Keep the playhead in the left portion of the viewport during playback so
+    // most of the upcoming timeline stays visible. When it crosses near the
+    // right edge (or jumps out of view via a seek/loop), page the view so the
+    // playhead lands back near the left with the rest as lookahead — instead of
+    // pinning it at the end on a long timeline.
+    const leftMargin = Math.min(Math.max(viewportWidth * 0.12, 60), 220);
+    const followThreshold = scrollX + viewportWidth - leftMargin;
+
+    if (playheadPixels > followThreshold || playheadPixels < scrollX) {
+      el.scrollLeft = Math.max(0, playheadPixels - leftMargin);
+    }
+  }, [playheadPosition, playbackState, pixelsPerSecond, scrollX, viewportWidth, tracksRef]);
+
+  return <Playhead position={playheadPosition} pixelsPerSecond={pixelsPerSecond}
+    scrollX={scrollX} headerOffset={headerWidth} />;
+}
 
 export const Timeline: React.FC = () => {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -221,25 +258,16 @@ export const Timeline: React.FC = () => {
     };
   }, [draggedTrackId]);
 
+  const pixelsPerSecond = useTimelineStore(state => state.pixelsPerSecond);
+  const scrollX = useTimelineStore(state => state.scrollX);
+  const scrollY = useTimelineStore(state => state.scrollY);
+  const viewportWidth = useTimelineStore(state => state.viewportWidth);
+  const trackHeight = useTimelineStore(state => state.trackHeight);
+  const trackHeights = useTimelineStore(state => state.trackHeights);
   const {
-    playheadPosition,
-    playbackState,
-    pixelsPerSecond,
-    scrollX,
-    scrollY,
-    viewportWidth,
-    setScrollX,
-    setScrollY,
-    setViewportDimensions,
-    zoomIn,
-    zoomOut,
-    setZoom,
-    trackHeight,
-    trackHeights,
-    setTrackHeight,
-    setTrackHeightById,
-    getTrackHeight,
-  } = useTimelineStore();
+    setScrollX, setScrollY, setViewportDimensions, zoomIn, zoomOut, setZoom,
+    setTrackHeight, setTrackHeightById, getTrackHeight,
+  } = useTimelineStore.getState();
 
   const [showLayersPanel, setShowLayersPanel] = useState(false);
   const [trackLayerQuery, setTrackLayerQuery] = useState("");
@@ -278,26 +306,26 @@ export const Timeline: React.FC = () => {
     select,
     selectMultiple,
     clearSelection,
-    getSelectedClipIds,
     selectedItems,
     snapSettings,
     toggleSnap,
     timelineMaximized,
     toggleTimelineMaximized,
   } = useUIStore();
-  const selectedClipIds = getSelectedClipIds();
-  const splittableSelectedClipIds = useMemo(
-    () =>
-      getSplittableTimelineItemIds(project, selectedClipIds, playheadPosition),
-    [playheadPosition, project, selectedClipIds],
-  );
-  const selectedMediaClipIds = useMemo(
-    () =>
-      selectedClipIds.filter((clipId) =>
-        tracks.some((track) => track.clips.some((clip) => clip.id === clipId)),
-      ),
-    [selectedClipIds, tracks],
-  );
+  const selectedClipIds = useUIStore(useShallow(state => state.getSelectedClipIds()));
+  const selectedRanges = useMemo(() => {
+    if (!selectedClipIds.length) return [];
+    const selected = new Set(selectedClipIds);
+    return getTimelineItemRanges(project).filter(item => selected.has(item.id));
+  }, [project, selectedClipIds]);
+  const canSplit = useTimelineStore(state => selectedRanges.some(item =>
+    state.playheadPosition > item.startTime &&
+    state.playheadPosition < item.startTime + item.duration,
+  ));
+  const selectedMediaClipIds = useMemo(() => {
+    const media = new Set(selectedRanges.filter(item => item.kind === "media").map(item => item.id));
+    return selectedClipIds.filter(id => media.has(id));
+  }, [selectedClipIds, selectedRanges]);
   const canRippleDelete =
     selectedMediaClipIds.length > 0 &&
     selectedMediaClipIds.length === selectedClipIds.length;
@@ -440,25 +468,6 @@ export const Timeline: React.FC = () => {
     });
   }, [setViewportDimensions]);
 
-  useEffect(() => {
-    if (playbackState !== "playing") return;
-    const el = tracksRef.current;
-    if (!el) return;
-
-    const playheadPixels = playheadPosition * pixelsPerSecond;
-    // Keep the playhead in the left portion of the viewport during playback so
-    // most of the upcoming timeline stays visible. When it crosses near the
-    // right edge (or jumps out of view via a seek/loop), page the view so the
-    // playhead lands back near the left with the rest as lookahead — instead of
-    // pinning it at the end on a long timeline.
-    const leftMargin = Math.min(Math.max(viewportWidth * 0.12, 60), 220);
-    const followThreshold = scrollX + viewportWidth - leftMargin;
-
-    if (playheadPixels > followThreshold || playheadPixels < scrollX) {
-      el.scrollLeft = Math.max(0, playheadPixels - leftMargin);
-    }
-  }, [playheadPosition, playbackState, pixelsPerSecond, scrollX, viewportWidth]);
-
   const handleSelectClip = useCallback(
     (clipId: string, addToSelection: boolean) => {
       const isTextClip = allTextClips.some((tc) => tc.id === clipId);
@@ -564,14 +573,15 @@ export const Timeline: React.FC = () => {
 
   const handleSplit = useCallback(async () => {
     const store = useProjectStore.getState();
-    for (const clipId of splittableSelectedClipIds) {
+    const { playheadPosition } = useTimelineStore.getState();
+    for (const clipId of getSplittableTimelineItemIds(store.project, selectedClipIds, playheadPosition)) {
       await splitTimelineItem(
         store,
         clipId,
         playheadPosition,
       );
     }
-  }, [playheadPosition, splittableSelectedClipIds]);
+  }, [selectedClipIds]);
 
   const handleDelete = useCallback(async () => {
     if (selectedClipIds.length === 0) return;
@@ -603,7 +613,8 @@ export const Timeline: React.FC = () => {
   const handleTrimToPlayhead = useCallback(
     async (trimStart: boolean) => {
       const store = useProjectStore.getState();
-      for (const id of splittableSelectedClipIds) {
+      const { playheadPosition } = useTimelineStore.getState();
+      for (const id of getSplittableTimelineItemIds(store.project, selectedClipIds, playheadPosition)) {
         await trimTimelineItemToPlayhead(
           store,
           id,
@@ -612,7 +623,7 @@ export const Timeline: React.FC = () => {
         );
       }
     },
-    [playheadPosition, splittableSelectedClipIds],
+    [selectedClipIds],
   );
 
   const handleBackgroundClick = useCallback(() => {
@@ -976,14 +987,14 @@ export const Timeline: React.FC = () => {
 
         <TLTool
           onClick={handleSplit}
-          disabled={splittableSelectedClipIds.length === 0}
+          disabled={!canSplit}
           title="Split (S)"
         >
           <Scissors size={16} aria-hidden />
         </TLTool>
         <TLTool
           onClick={() => handleTrimToPlayhead(true)}
-          disabled={splittableSelectedClipIds.length === 0}
+          disabled={!canSplit}
           title="Trim start to playhead (Q)"
           className="pi-timeline-secondary"
         >
@@ -991,7 +1002,7 @@ export const Timeline: React.FC = () => {
         </TLTool>
         <TLTool
           onClick={() => handleTrimToPlayhead(false)}
-          disabled={splittableSelectedClipIds.length === 0}
+          disabled={!canSplit}
           title="Trim end to playhead (W)"
           className="pi-timeline-secondary"
         >
@@ -1326,8 +1337,8 @@ export const Timeline: React.FC = () => {
               isIconOnly: true,
             }}
             items={[
-              { label: "Trim start to playhead", onClick: () => handleTrimToPlayhead(true), isDisabled: splittableSelectedClipIds.length === 0 },
-              { label: "Trim end to playhead", onClick: () => handleTrimToPlayhead(false), isDisabled: splittableSelectedClipIds.length === 0 },
+              { label: "Trim start to playhead", onClick: () => handleTrimToPlayhead(true), isDisabled: !canSplit },
+              { label: "Trim end to playhead", onClick: () => handleTrimToPlayhead(false), isDisabled: !canSplit },
               { label: "Duplicate clip", onClick: handleDuplicate, isDisabled: selectedClipIds.length === 0 },
               { label: "Ripple delete", onClick: handleRippleDelete, isDisabled: !canRippleDelete },
               { type: "divider" },
@@ -1619,6 +1630,7 @@ export const Timeline: React.FC = () => {
                   }
                 }
                 if (snapSettings.snapToPlayhead) {
+                  const { playheadPosition } = useTimelineStore.getState();
                   const distToPlayhead = Math.abs(rawTime - playheadPosition);
                   if (distToPlayhead < threshold && distToPlayhead < bestDist) {
                     snappedTime = playheadPosition;
@@ -1656,8 +1668,8 @@ export const Timeline: React.FC = () => {
                   allTracks={visualOrderTracks}
                   pixelsPerSecond={pixelsPerSecond}
                   selectedClipIds={selectedClipIds}
-                  textClips={textByTrack.get(track.id) ?? []}
-                  shapeClips={graphicsByTrack.get(track.id) ?? []}
+                  textClips={textByTrack.get(track.id) ?? noOverlays}
+                  shapeClips={graphicsByTrack.get(track.id) ?? noOverlays}
                   trackHeights={trackHeightsMap}
                   timelineRef={tracksRef}
                   onSelectClip={handleSelectClip}
@@ -1739,12 +1751,7 @@ export const Timeline: React.FC = () => {
           </div>
         </div>
 
-        <Playhead
-          position={playheadPosition}
-          pixelsPerSecond={pixelsPerSecond}
-          scrollX={scrollX}
-          headerOffset={headerWidth}
-        />
+        <TimelineCursor tracksRef={tracksRef} headerWidth={headerWidth} />
       </div>
     </div>
   );

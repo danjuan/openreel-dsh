@@ -31,7 +31,7 @@ function samplingGrid(data: ClipSpeedData) {
   return { step: data.originalDuration / steps, phase: 0 };
 }
 
-type PlaybackTable = { table: Float64Array; step: number; phase: number };
+type PlaybackTable = { table: Float64Array; step: number; phase: number; cell: number };
 
 export class SpeedEngine {
   private clipSpeedData: Map<string, ClipSpeedData> = new Map();
@@ -79,7 +79,7 @@ export class SpeedEngine {
       const right = Math.min(data.originalDuration, (i + 1) * step - phase);
       table[i + 1] = table[i] + (right - left) / this.clampSpeed(speed);
     }
-    const result = { table, step, phase };
+    const result = { table, step, phase, cell: 0 };
     this.curves.set(data, result);
     return result;
   }
@@ -368,15 +368,25 @@ export class SpeedEngine {
     data: ClipSpeedData,
     playbackTime: number,
   ): number {
-    const { table, step, phase } = this.playbackTable(data);
-    let low = 0;
+    const curve = this.playbackTable(data);
+    const { table, step, phase } = curve;
+    let low = curve.cell;
     let high = table.length - 1;
     if (playbackTime <= 0) return data.reverse ? data.originalDuration : 0;
     if (playbackTime >= table[high]) return data.reverse ? 0 : data.originalDuration;
-    while (high - low > 1) {
-      const mid = (low + high) >>> 1;
-      if (table[mid] <= playbackTime) low = mid;
-      else high = mid;
+    // Consecutive PCM samples usually share the same interpolation cell.
+    // Revalidate both boundaries so seeks and interleaved readers keep using
+    // exactly the same interval as a full binary search.
+    if (playbackTime < table[low] || playbackTime >= table[low + 1]) {
+      low = 0;
+      while (high - low > 1) {
+        const mid = (low + high) >>> 1;
+        if (table[mid] <= playbackTime) low = mid;
+        else high = mid;
+      }
+      curve.cell = low;
+    } else {
+      high = low + 1;
     }
     const fraction = (playbackTime - table[low]) / (table[high] - table[low]);
     const from = Math.max(0, low * step - phase);

@@ -1807,6 +1807,9 @@ export const applyEffectsToFrame = async (
           colorGradingResult.image.width > 0 &&
           colorGradingResult.image.height > 0
         ) {
+          if (processedFrame !== frame && processedFrame !== colorGradingResult.image) {
+            processedFrame.close();
+          }
           processedFrame = colorGradingResult.image;
         }
       } catch {
@@ -1911,27 +1914,16 @@ export const getTransitionAtTime = (
       if (track.hidden) continue;
       const transitions = transitionBridge.getTransitionsForTrack(track.id);
 
+      if (transitions.length === 0) continue;
+      const byId = new Map<string, Clip>();
+      for (const clip of track.clips) {
+        if (!byId.has(clip.id)) byId.set(clip.id, clip);
+      }
       for (const transition of transitions) {
-        const clipA = track.clips.find((c) => c.id === transition.clipAId);
-        const clipB = transition.clipBId
-          ? track.clips.find((c) => c.id === transition.clipBId)
-          : undefined;
-
-        if (
-          !clipA ||
-          !isEligibleClip(clipA) ||
-          (transition.clipBId && (!clipB || !isEligibleClip(clipB)))
-        ) {
-          continue;
-        }
-
-        if (
-          transitionBridge.isTimeInTransition(
-            transition,
-            clipA as Parameters<typeof transitionBridge.isTimeInTransition>[1],
-            time,
-          )
-        ) {
+        const clipA = byId.get(transition.clipAId);
+        if (!clipA || !transitionBridge.isTimeInTransition(transition, clipA, time)) continue;
+        const clipB = transition.clipBId ? byId.get(transition.clipBId) : undefined;
+        if (isEligibleClip(clipA) && (!transition.clipBId || (clipB && isEligibleClip(clipB)))) {
           const progress = transitionBridge.calculateProgress(
             transition,
             clipA as Parameters<typeof transitionBridge.calculateProgress>[1],

@@ -128,10 +128,14 @@ export async function createSession(scope: Session) {
     }
   });
 
-  async function exclusive<T>(run: () => Promise<T>, choosingRecovery = false) {
+  function ensureAvailable(choosingRecovery = false) {
     if (disposed || busy || (recovery && !choosingRecovery) || useUIStore.getState().exportState.isExporting) {
       throw new Error("The editor is busy or closed. Try again when it is ready.");
     }
+  }
+
+  async function exclusive<T>(run: () => Promise<T>, choosingRecovery = false) {
+    ensureAvailable(choosingRecovery);
     clearTimeout(backupTimer);
     busy = true;
     changed();
@@ -239,6 +243,17 @@ export async function createSession(scope: Session) {
     getState: () => state,
     save, saveLegacy, reload, pickFiles, resolveRecovery,
     async execute(command: unknown, call: Call) {
+      // A clean read is synchronous and cannot race a mutation. Toggling
+      // inert on the entire editor twice here stalls large playing timelines.
+      // A dirty read still needs the exclusive save and consent flow below.
+      if (command && typeof command === "object" && "action" in command && command.action === "read") {
+        ensureAvailable();
+        const project = snapshot();
+        if (serializeDraft(project) === baseline) {
+          if (call.signal.aborted || Date.now() >= call.deadline) throw new Error("The edit has expired.");
+          return planEdit(project, revision, command).result;
+        }
+      }
       return exclusive(async () => {
         const previous = snapshot();
         const original = serializeDraft(previous);

@@ -525,6 +525,7 @@ export interface ProjectState {
     effectId: string,
     enabled: boolean,
   ) => Promise<VideoEffect | null>;
+  restorePreviewEffects: () => void;
   getVideoEffects: (clipId: string) => VideoEffect[];
   getVideoEffect: (clipId: string, effectId: string) => VideoEffect | undefined;
 
@@ -597,15 +598,15 @@ export const useProjectStore = create<ProjectState>()(
     const actionHistory = new ActionHistory();
     const actionExecutor = new ActionExecutor(actionHistory);
 
-    const getProjectClipIds = (project: Project): string[] => [
-      ...project.timeline.tracks.flatMap((track) =>
-        track.clips.map((clip) => clip.id),
-      ),
-      ...(project.textClips ?? []).map((clip) => clip.id),
-      ...(project.shapeClips ?? []).map((clip) => clip.id),
-      ...(project.svgClips ?? []).map((clip) => clip.id),
-      ...(project.stickerClips ?? []).map((clip) => clip.id),
-    ];
+    type EffectOwner = Clip | TextClip | ShapeClip | SVGClip | StickerClip;
+
+    function effectOwners(project: Project) {
+      return [
+        ...project.timeline.tracks.flatMap(track => track.clips),
+        ...(project.textClips ?? []), ...(project.shapeClips ?? []),
+        ...(project.svgClips ?? []), ...(project.stickerClips ?? []),
+      ];
+    }
 
     const mapClipEffectsToVideoEffects = (effects: Effect[]): VideoEffect[] =>
       effects.map((effect, order) => ({
@@ -680,42 +681,19 @@ export const useProjectStore = create<ProjectState>()(
       };
     };
 
-    const syncClipEffectsBridge = (project: Project, clipId: string): void => {
-      const effectsBridge = getEffectsBridge();
-      if (!effectsBridge.isInitialized()) {
-        return;
-      }
-
-      const timelineClip = project.timeline.tracks
-        .flatMap((track) => track.clips)
-        .find((candidate) => candidate.id === clipId);
-      const overlayClip = [
-        ...(project.textClips ?? []),
-        ...(project.shapeClips ?? []),
-        ...(project.svgClips ?? []),
-        ...(project.stickerClips ?? []),
-      ].find((candidate) => candidate.id === clipId);
-      const clip = timelineClip ?? overlayClip;
-
-      if (!clip) {
-        effectsBridge.clearEffects(clipId);
-        return;
-      }
-
-      const effects = mapClipEffectsToVideoEffects(clip.effects ?? []);
-      effectsBridge.deserializeEffects(clipId, {
-        effects: effects.map((effect) => ({
-          id: effect.id,
-          type: effect.type,
-          enabled: effect.enabled,
-          params: effect.params,
-          order: effect.order,
-        })),
-        // The clip is the source of truth for color grading; pushing it into
-        // the bridge here is what makes undo/redo (and project load) restore
-        // the graded look.
-        colorGrading: timelineClip?.colorGrading ?? {},
+    function restoreClipEffects(bridge: ReturnType<typeof getEffectsBridge>, clip: EffectOwner) {
+      bridge.deserializeEffects(clip.id, {
+        effects: mapClipEffectsToVideoEffects(clip.effects ?? []),
+        colorGrading: ("colorGrading" in clip && clip.colorGrading) || {},
       });
+    }
+
+    const syncClipEffectsBridge = (project: Project, clipId: string): void => {
+      const bridge = getEffectsBridge();
+      if (!bridge.isInitialized()) return;
+      const clip = effectOwners(project).find(candidate => candidate.id === clipId);
+      if (clip) restoreClipEffects(bridge, clip);
+      else bridge.clearEffects(clipId);
     };
 
     const syncChromaKeys = (project: Project) => {
@@ -738,16 +716,18 @@ export const useProjectStore = create<ProjectState>()(
         return;
       }
 
-      const nextClipIds = new Set(getProjectClipIds(nextProject));
-
-      for (const clipId of previousProject ? getProjectClipIds(previousProject) : []) {
-        if (!nextClipIds.has(clipId)) {
-          effectsBridge.clearEffects(clipId);
-        }
+      // Restore every owner once. Looking it up by id again for each clip
+      // makes loading and undo quadratic on long timelines.
+      const restored = new Set<string>();
+      for (const clip of effectOwners(nextProject)) {
+        if (restored.has(clip.id)) continue;
+        restored.add(clip.id);
+        restoreClipEffects(effectsBridge, clip);
       }
-
-      for (const clipId of nextClipIds) {
-        syncClipEffectsBridge(nextProject, clipId);
+      if (previousProject) {
+        for (const clip of effectOwners(previousProject)) {
+          if (!restored.has(clip.id)) effectsBridge.clearEffects(clip.id);
+        }
       }
     };
 
@@ -3714,6 +3694,8 @@ export const useProjectStore = create<ProjectState>()(
       /**
        * Get all video effects for a clip
        */
+      restorePreviewEffects: () => syncProjectEffectsBridge(get().project),
+
       getVideoEffects: (clipId: string) => {
         const { project } = get();
         const clip = project.timeline.tracks

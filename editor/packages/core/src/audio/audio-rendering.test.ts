@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip, MediaItem, Project, Track } from "../types";
 import type { MasterTimelineClock } from "../playback/master-timeline-clock";
 import { SourceAudioCache } from "./source-audio-cache";
-import { mappedSourceRange, remapClipAudio } from "./clip-audio-time";
+import { copyPcmWindow, mappedSourceRange, remapClipAudio, remapSamples } from "./clip-audio-time";
 import { splitClipAt } from "../video/speed-engine";
 import { AudioEngine } from "./audio-engine";
 import { RealtimeAudioGraph } from "./realtime-audio-graph";
@@ -173,17 +173,17 @@ const offline = {
   sampleRate: 4, createBuffer: (_channels: number, frames: number) => pcm(new Float32Array(frames)),
 } as unknown as BaseAudioContext;
 
-it("reverses only the selected interval, with no duplicate sample at a window boundary", () => {
+it("reverses only the selected interval, with no duplicate sample at a window boundary", async () => {
   const source = pcm(Float32Array.from({ length: 20 }, (_, i) => i));
   const clip = makeTrack("A", { reversed: true, inPoint: 1, outPoint: 3, duration: 2 }).clips[0];
-  const samples = (t: number) => Array.from(remapClipAudio(offline, source, 0, clip, t, 1).getChannelData(0));
+  const samples = async (t: number) => Array.from((await remapClipAudio(offline, source, 0, clip, t, 1)).getChannelData(0));
   expect(mappedSourceRange(clip, 0, 1)).toEqual({ start: 2, duration: 1 });
-  expect(samples(0)).toEqual([11, 10, 9, 8]);
-  expect(samples(1)).toEqual([7, 6, 5, 4]);
+  expect(await samples(0)).toEqual([11, 10, 9, 8]);
+  expect(await samples(1)).toEqual([7, 6, 5, 4]);
   expect(source.getChannelData(0)[11]).toBe(11);
 });
 
-it("keeps nonlinear speed windows continuous and mutes only the freeze", () => {
+it("keeps nonlinear speed windows continuous and mutes only the freeze", async () => {
   const clip = makeTrack("A", {
     inPoint: 2, outPoint: 8, duration: 4,
     speedKeyframes: [
@@ -193,21 +193,80 @@ it("keeps nonlinear speed windows continuous and mutes only the freeze", () => {
     freezeFrames: [{ id: "hold", clipId: "A-clip", startTime: 1, duration: 0.5, sourceTime: 4 }],
   }).clips[0];
   const source = pcm(Float32Array.from({ length: 24 }, (_, i) => i + 1));
-  const samples = (t: number, duration: number) =>
-    Array.from(remapClipAudio(offline, source, 2, clip, t, duration).getChannelData(0));
-  const all = samples(0, 3);
+  const samples = async (t: number, duration: number, part = clip) =>
+    Array.from((await remapClipAudio(offline, source, 2, part, t, duration)).getChannelData(0));
+  const all = await samples(0, 3);
   expect(all.slice(4, 6)).toEqual([0, 0]);
   expect(all[6]).toBeGreaterThan(all[3]);
   expect(all[11] - all[10]).toBeGreaterThan(all[2] - all[1]);
-  expect([...samples(0, 1.25), ...samples(1.25, 1.75)]).toEqual(all);
+  expect([...await samples(0, 1.25), ...await samples(1.25, 1.75)]).toEqual(all);
   // Splitting inside a hold must resume at the running clock, even when
   // the user picked a different still image for the freeze.
   const halves = splitClipAt(clip, 1.25, "right");
-  const split = halves.flatMap((part, i) =>
-    Array.from(remapClipAudio(offline, source, 2, part, 0, i ? 1.75 : 1.25).getChannelData(0)),
-  );
+  const split = [...await samples(0, 1.25, halves[0]), ...await samples(0, 1.75, halves[1])];
   expect(split).toEqual(all);
   const left = mappedSourceRange(clip, 0, 1.25);
   const right = mappedSourceRange(clip, 1.25, 1.75);
   expect(left.start + left.duration).toBeCloseTo(right.start);
+});
+
+it("keeps the exact PCM across curve cell jumps and channel reacquisition after yielding", async () => {
+  const clip = makeTrack("A", {
+    inPoint: 0, outPoint: 1, duration: 1, reversed: true,
+    speedKeyframes: [
+      { id: "a", time: 0, speed: 0.7, easing: "linear" },
+      { id: "b", time: 1, speed: 1.3, easing: "linear" },
+    ],
+  }).clips[0];
+  const sampleRate = 16000;
+  const context = {
+    sampleRate,
+    createBuffer: (_: number, length: number) => pcm(new Float32Array(length)),
+  } as unknown as BaseAudioContext;
+  let channel = Float32Array.from({ length: sampleRate }, (_, i) => Math.sin(i * 0.01));
+  const source = { length: sampleRate, getChannelData: () => channel, numberOfChannels: 1, sampleRate } as unknown as AudioBuffer;
+  const expected = await remapClipAudio(context, source, 0, clip, 0, 1, () => undefined);
+  const pause = vi.fn(async () => {
+    // A simultaneous reader can move the lookup cursor to an unrelated cell.
+    mappedSourceRange(clip, 0.9, 0.01);
+    const previous = channel;
+    channel = previous.slice();
+    previous.fill(NaN);
+  });
+  const result = await remapClipAudio(context, source, 0, clip, 0, 1, pause);
+  expect(pause.mock.calls.length).toBeGreaterThan(1);
+  expect(result.getChannelData(0).every((v, i) => v === expected.getChannelData(0)[i])).toBe(true);
+});
+
+it.each([false, true])("transfers only the curve input window with exact absolute interpolation (reverse=%s)", async reversed => {
+  const clip = makeTrack("A", {
+    inPoint: 1.0123, outPoint: 7.3456, reversed,
+    speedKeyframes: [
+      { id: "a", time: 0, speed: 0.7, easing: "linear" },
+      { id: "b", time: 6.3, speed: 1.3, easing: "linear" },
+    ],
+    freezeFrames: [{ id: "freeze", startTime: 2.4, duration: 0.1, sourceTime: 0, clipId: "A-clip" }],
+  }).clips[0];
+  const rate = 16000;
+  const samples = Float32Array.from({ length: rate * 10 }, (_, i) => Math.sin(i * 0.1));
+  const context = {
+    sampleRate: 22050,
+    createBuffer: (_: number, n: number) => pcm(new Float32Array(n)),
+  } as unknown as BaseAudioContext;
+  const input = { ...pcm(samples), sampleRate: rate };
+  const expected = await remapClipAudio(context, input, 0.5, clip, 2.0234, 1);
+  const actual = await remapClipAudio(context, input, 0.5, clip, 2.0234, 1, undefined, async job => {
+    const copy = copyPcmWindow(job)!;
+    expect(copy.clip).not.toHaveProperty("effects");
+    expect(copy.firstSample).toBeGreaterThan(0);
+    expect(copy.channels[0].length).toBeLessThan(rate * 2);
+    const transferred = structuredClone(copy, { transfer: [copy.channels[0].buffer] });
+    expect(samples.length).toBe(rate * 10);
+    const dst = [new Float32Array(job.frames)];
+    await remapSamples(transferred, dst);
+    return dst;
+  });
+  expect(actual.getChannelData(0).every((v, i) => v === expected.getChannelData(0)[i])).toBe(true);
+  const fallback = await remapClipAudio(context, input, 0.5, clip, 2.0234, 1, undefined, async () => null);
+  expect(fallback.getChannelData(0).every((v, i) => v === expected.getChannelData(0)[i])).toBe(true);
 });

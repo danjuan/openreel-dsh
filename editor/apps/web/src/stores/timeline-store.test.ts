@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   TIMELINE_WORKSPACE_STORAGE_KEY,
   useTimelineStore,
@@ -45,6 +45,21 @@ describe("TimelineStore playback locking", () => {
     });
     expect(persisted.state).not.toHaveProperty("playheadPosition");
     expect(persisted.state).not.toHaveProperty("selectedClipIds");
+  });
+
+  it("does not persist track density on every playhead tick", () => {
+    const store = useTimelineStore.getState();
+    const target = Object.hasOwn(localStorage, "setItem") ? localStorage : Object.getPrototypeOf(localStorage);
+    const write = vi.spyOn(target, "setItem");
+    try {
+      store.setTrackHeightById("picture", 96);
+      for (let i = 0; i < 60; i++) store.setPlayheadPosition(i / 30);
+      expect(write).toHaveBeenCalledTimes(1);
+      store.setTrackHeight(78);
+      expect(write).toHaveBeenCalledTimes(2);
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it("blocks play and toggle while locked", () => {

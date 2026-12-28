@@ -39,11 +39,10 @@ export function useKeyboardShortcuts(enabled = true) {
     togglePlayback,
     seekRelative,
     seekTo,
-    playheadPosition,
     zoomIn,
     zoomOut,
     zoomToFit,
-  } = useTimelineStore();
+  } = useTimelineStore.getState();
 
   const handlePlayPause = useCallback(() => {
     togglePlayback();
@@ -86,7 +85,7 @@ export function useKeyboardShortcuts(enabled = true) {
   }, [seekTo, project]);
 
   const handlePrevClip = useCallback(() => {
-    const currentTime = playheadPosition;
+    const currentTime = useTimelineStore.getState().playheadPosition;
     let prevEdge = 0;
 
     for (const clip of getTimelineItemRanges(project)) {
@@ -100,10 +99,10 @@ export function useKeyboardShortcuts(enabled = true) {
     }
 
     seekTo(prevEdge);
-  }, [seekTo, project, playheadPosition]);
+  }, [seekTo, project]);
 
   const handleNextClip = useCallback(() => {
-    const currentTime = playheadPosition;
+    const currentTime = useTimelineStore.getState().playheadPosition;
     let nextEdge = Infinity;
 
     for (const clip of getTimelineItemRanges(project)) {
@@ -119,7 +118,7 @@ export function useKeyboardShortcuts(enabled = true) {
     if (nextEdge !== Infinity) {
       seekTo(nextEdge);
     }
-  }, [seekTo, project, playheadPosition]);
+  }, [seekTo, project]);
 
   const handleUndo = useCallback(() => {
     undo();
@@ -148,7 +147,7 @@ export function useKeyboardShortcuts(enabled = true) {
   }, [getSelectedClipIds, copyClips, clearSelection]);
 
   const handlePaste = useCallback(() => {
-    const currentTime = playheadPosition;
+    const currentTime = useTimelineStore.getState().playheadPosition;
     const firstTrack = project.timeline.tracks[0];
     if (firstTrack) {
       void pasteClips(firstTrack.id, currentTime).then(() => {
@@ -159,7 +158,7 @@ export function useKeyboardShortcuts(enabled = true) {
         if (pastedSelection.length > 0) selectMultiple(pastedSelection);
       });
     }
-  }, [pasteClips, playheadPosition, project.timeline.tracks, selectMultiple]);
+  }, [pasteClips, project.timeline.tracks, selectMultiple]);
 
   const handleDuplicate = useCallback(() => {
     const selectedIds = getSelectedClipIds();
@@ -193,6 +192,7 @@ export function useKeyboardShortcuts(enabled = true) {
   }, [getSelectedClipIds, rippleDeleteClip, clearSelection]);
 
   const handleSplit = useCallback(() => {
+    const { playheadPosition } = useTimelineStore.getState();
     const selectedIds = getSelectedClipIds();
     const splittableIds = getSplittableTimelineItemIds(
       project,
@@ -203,9 +203,10 @@ export function useKeyboardShortcuts(enabled = true) {
     void Promise.all(
       splittableIds.map((id) => splitTimelineItem(store, id, playheadPosition)),
     );
-  }, [getSelectedClipIds, playheadPosition, project]);
+  }, [getSelectedClipIds, project]);
 
   const handleTrimStart = useCallback(() => {
+    const { playheadPosition } = useTimelineStore.getState();
     const selectedIds = getSelectedClipIds();
     const trimmableIds = getSplittableTimelineItemIds(
       project,
@@ -218,9 +219,10 @@ export function useKeyboardShortcuts(enabled = true) {
         trimTimelineItemToPlayhead(store, id, playheadPosition, true),
       ),
     );
-  }, [getSelectedClipIds, playheadPosition, project]);
+  }, [getSelectedClipIds, project]);
 
   const handleTrimEnd = useCallback(() => {
+    const { playheadPosition } = useTimelineStore.getState();
     const selectedIds = getSelectedClipIds();
     const trimmableIds = getSplittableTimelineItemIds(
       project,
@@ -233,7 +235,7 @@ export function useKeyboardShortcuts(enabled = true) {
         trimTimelineItemToPlayhead(store, id, playheadPosition, false),
       ),
     );
-  }, [getSelectedClipIds, playheadPosition, project]);
+  }, [getSelectedClipIds, project]);
 
   const handleSelectAll = useCallback(() => {
     selectMultiple(getTimelineSelectionItems(project));
@@ -274,10 +276,10 @@ export function useKeyboardShortcuts(enabled = true) {
   }, [forceSave]);
 
   const handleAddMarker = useCallback(() => {
-    const currentTime = playheadPosition;
+    const currentTime = useTimelineStore.getState().playheadPosition;
     const markerCount = project.timeline.markers.length;
     addMarker(currentTime, `Marker ${markerCount + 1}`, "#3b82f6");
-  }, [playheadPosition, project.timeline.markers.length, addMarker]);
+  }, [project.timeline.markers.length, addMarker]);
 
   useEffect(() => {
     if (!enabled) return;

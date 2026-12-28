@@ -123,3 +123,13 @@ describe("SpectralNoiseReducer", () => {
     expect(outputVoiceAmplitude / inputVoiceAmplitude).toBeGreaterThan(0.7);
   });
 });
+it("keeps overlap-add samples identical when yielding between spectral frames", async () => {
+  const reducer = new SpectralNoiseReducer();
+  const input = createAudioBuffer(createSine(440, 0.4, 12053));
+  reducer.learnNoiseProfile(createAudioBuffer(createSine(6000, 0.05, 8192)));
+  const reference = await reducer.processBuffer(input, createContext(), () => undefined);
+  let count = 0;
+  const result = await reducer.processBuffer(input, createContext(), async () => { count++; });
+  expect(count).toBeGreaterThan(1);
+  expect(result.getChannelData(0).every((v, i) => v === reference.getChannelData(0)[i])).toBe(true);
+});

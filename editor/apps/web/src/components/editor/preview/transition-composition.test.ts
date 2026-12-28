@@ -52,3 +52,18 @@ it.each([true, false])("renders a complete project at preview resolution and rel
   if (current) expect(drawImage).toHaveBeenCalledWith(image, 0, 0, 240, 135);
   expect(close).toHaveBeenCalledOnce();
 });
+
+it("only resolves media for active transition windows and skips ineligible layers", () => {
+  const clips = Array.from({ length: 400 }, (_, i) => clip(String(i), "base", i * 2, 2));
+  const cuts: Transition[] = clips.slice(1).map((next, i) => ({
+    id: "t" + i, type: "crossfade", clipAId: clips[i].id, clipBId: next.id, duration: 1, params: {},
+  }));
+  const tracks = [track("base", clips, cuts)];
+  initializeTransitionBridge(480, 270, tracks);
+  const eligible = vi.fn(() => true);
+  expect(getTransitionAtTime(797, tracks, eligible)).toBeNull();
+  expect(eligible).not.toHaveBeenCalled();
+  expect(getTransitionAtTime(798, tracks, eligible)?.transitionId).toBe("t398");
+  expect(eligible).toHaveBeenCalledTimes(2);
+  expect(getTransitionAtTime(798, tracks, clip => clip.id !== "399")).toBeNull();
+});

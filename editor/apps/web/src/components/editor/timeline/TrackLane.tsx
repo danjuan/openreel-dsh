@@ -73,7 +73,7 @@ interface TrackLaneProps {
   selectedTransitionId?: string | null;
 }
 
-export const TrackLane: React.FC<TrackLaneProps> = ({
+export const TrackLane = React.memo(function TrackLane({
   track,
   allTracks,
   pixelsPerSecond,
@@ -99,7 +99,7 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
   selectedKeyframeIds = [],
   onSelectTransition,
   selectedTransitionId = null,
-}) => {
+}: TrackLaneProps) {
   const isExpanded = useTimelineStore(state => state.isTrackExpanded(track.id));
   const snapSettings = useUIStore(state => state.snapSettings);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -108,9 +108,12 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
   const laneRef = useRef<HTMLDivElement>(null);
   const resizeStartY = useRef<number>(0);
   const resizeStartHeight = useRef<number>(0);
-  const adjustmentLayers = useProjectStore((state) =>
-    (state.project.adjustmentLayers ?? []).filter((layer) => layer.trackId === track.id),
-  );
+  const layers = useProjectStore(state => state.project.adjustmentLayers);
+  const adjustmentLayers = useMemo(() => (layers ?? []).filter(layer => layer.trackId === track.id),
+    [layers, track.id]);
+  const selected = useMemo(() => new Set(selectedClipIds), [selectedClipIds]);
+  const overlayIds = useMemo(() => new Set([...textClips, ...shapeClips].map(item => item.id)),
+    [textClips, shapeClips]);
   const frameRate = useProjectStore((state) => state.project.settings.frameRate);
   const mediaItems = useProjectStore((state) => state.project.mediaLibrary.items);
 
@@ -294,8 +297,7 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
         onDrop={handleDrop}
       >
         {track.clips
-          .filter((clip) => !textClips.some((tc) => tc.id === clip.id))
-          .filter((clip) => !shapeClips.some((sc) => sc.id === clip.id))
+          .filter(clip => !overlayIds.has(clip.id))
           .map((clip) => (
             <ClipComponent
               key={clip.id}
@@ -303,7 +305,7 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
               track={track}
               allTracks={allTracks}
               pixelsPerSecond={pixelsPerSecond}
-              isSelected={selectedClipIds.includes(clip.id)}
+              isSelected={selected.has(clip.id)}
               trackHeights={trackHeights}
               timelineRef={timelineRef}
               onSelect={onSelectClip}
@@ -317,7 +319,7 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
             key={textClip.id}
             textClip={textClip}
             pixelsPerSecond={pixelsPerSecond}
-            isSelected={selectedClipIds.includes(textClip.id)}
+            isSelected={selected.has(textClip.id)}
             onSelect={onSelectClip}
             onTrim={onTrimTextClip}
             onMoveClip={onMoveTextClip}
@@ -331,7 +333,7 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
             key={shapeClip.id}
             shapeClip={shapeClip}
             pixelsPerSecond={pixelsPerSecond}
-            isSelected={selectedClipIds.includes(shapeClip.id)}
+            isSelected={selected.has(shapeClip.id)}
             onSelect={onSelectClip}
             onTrim={onTrimShapeClip}
             onMoveClip={onMoveClip}
@@ -409,4 +411,4 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
       )}
     </div>
   );
-};
+});

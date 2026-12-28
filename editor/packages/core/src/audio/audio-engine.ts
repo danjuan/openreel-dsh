@@ -10,7 +10,8 @@ import type {
   LoudnessMetrics,
   TimeRange,
 } from "./types";
-import { mappedSourceRange, needsAudioRemap, remapClipAudio } from "./clip-audio-time";
+import { mappedSourceRange, needsAudioRemap, remapClipAudio, type AudioRemapper } from "./clip-audio-time";
+import { audioWorkSlice } from "./audio-work";
 import { SourceAudioCache } from "./source-audio-cache";
 import { DEFAULT_AUDIO_CONFIG } from "./types";
 import { AudioEffectsEngine } from "./audio-effects-engine";
@@ -209,8 +210,12 @@ export class AudioEngine {
     project: Project,
     startTime: number,
     duration: number,
+    signal?: AbortSignal,
+    remap?: AudioRemapper,
   ): Promise<RenderedAudio> {
     this.ensureInitialized();
+    signal?.throwIfAborted();
+    const checkpoint = audioWorkSlice(signal);
 
     const { mediaLibrary, settings } = project;
     const sampleRate = settings.sampleRate || this.config.sampleRate;
@@ -248,6 +253,7 @@ export class AudioEngine {
       if (this.isTrackMuted(trackInfo, hasSoloTracks)) continue;
 
       for (const clipInfo of trackInfo.clips) {
+        signal?.throwIfAborted();
         const mediaItem = mediaById.get(clipInfo.mediaId);
         if (!mediaItem) continue;
         await this.renderClipToContext(
@@ -255,10 +261,14 @@ export class AudioEngine {
           mediaItem,
           clipInfo,
           startTime,
+          checkpoint,
+          remap,
         );
       }
     }
+    signal?.throwIfAborted();
     const renderedBuffer = await offlineContext.startRendering();
+    signal?.throwIfAborted();
 
     return {
       buffer: renderedBuffer,
@@ -392,6 +402,8 @@ export class AudioEngine {
     mediaItem: MediaItem,
     clipInfo: AudioClipRenderInfo,
     renderStartTime: number,
+    checkpoint: ReturnType<typeof audioWorkSlice>,
+    remap?: AudioRemapper,
   ): Promise<void> {
     if (this.shouldUseSegmentedAudioDecoding(mediaItem, clipInfo)) {
       const renderedSegment = await this.renderClipToContextFromSegments(
@@ -418,7 +430,7 @@ export class AudioEngine {
       : mediaItem.blob && await this.mediaBuffers.load(context, mediaItem.blob, audioTrackIndex);
     if (!decoded) return;
     const audioBuffer = timingClip
-      ? remapClipAudio(context, decoded, scoped ? range.start : 0, timingClip, clipOffset, duration)
+      ? await remapClipAudio(context, decoded, scoped ? range.start : 0, timingClip, clipOffset, duration, checkpoint, remap)
       : decoded;
 
     const { volumeGainNode, fadeGainNode } = this.createClipOutputNodes(
@@ -431,7 +443,7 @@ export class AudioEngine {
       ...clipInfo,
       sourceTime: timingClip || scoped ? 0 : range.start,
       speed,
-    });
+    }, checkpoint);
     source.buffer = processedClip.buffer;
     source.playbackRate.value = speed;
     source.connect(volumeGainNode);
@@ -492,6 +504,7 @@ export class AudioEngine {
   private async processClipBuffer(
     audioBuffer: AudioBuffer,
     clipInfo: AudioClipRenderInfo,
+    checkpoint: ReturnType<typeof audioWorkSlice>,
   ): Promise<{
     buffer: AudioBuffer;
     startOffset: number;
@@ -536,6 +549,7 @@ export class AudioEngine {
         params.reduction ?? 0.5,
         params.focus ?? "balanced",
         params.threshold ?? -40,
+        checkpoint,
       );
     }
 

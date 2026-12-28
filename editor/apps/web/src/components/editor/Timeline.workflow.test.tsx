@@ -81,3 +81,23 @@ it("keeps multi-drag offsets and one undo group across intermediate project upda
   await act(async () => { await store().undo(); });
   expect(starts()).toEqual([1, 7]);
 });
+
+it("updates the split boundary but reads the latest playhead inside a clip on click", async () => {
+  const project = createEmptyProject();
+  const track = createTrack("video", "Cuts");
+  const first = createClip("first", track.id, 1, 4);
+  track.clips.push(first);
+  project.timeline.tracks.push(track);
+  store().loadProject(project);
+  useUIStore.getState().selectMultiple([{ id: first.id, type: "clip" }]);
+  render(<Timeline />);
+  const split = () => screen.getByLabelText("Split (S)");
+  act(() => useTimelineStore.getState().setPlayheadPosition(1));
+  expect(split()).toBeDisabled();
+  act(() => useTimelineStore.getState().setPlayheadPosition(2));
+  expect(split()).toBeEnabled();
+  act(() => useTimelineStore.getState().setPlayheadPosition(3.5));
+  const call = vi.spyOn(store(), "splitClip");
+  await act(async () => { fireEvent.click(split()); });
+  expect(call).toHaveBeenCalledWith(first.id, 3.5);
+});

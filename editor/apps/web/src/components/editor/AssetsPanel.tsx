@@ -415,7 +415,6 @@ const LoadingIndicator: React.FC<{ message: string }> = ({ message }) => (
 
 export const AssetsPanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AssetsTab>("media");
-  const playheadPosition = useTimelineStore((state) => state.playheadPosition);
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -582,8 +581,8 @@ export const AssetsPanel: React.FC = () => {
 
   const addMediaToTimeline = useCallback(async (item: MediaItem) => {
     const { addClipToNewTrack } = useProjectStore.getState();
-    await addClipToNewTrack(item.id, playheadPosition);
-  }, [playheadPosition]);
+    await addClipToNewTrack(item.id, useTimelineStore.getState().playheadPosition);
+  }, []);
 
   const handleConfirmAspectRatioMatch = useCallback(async () => {
     if (!aspectRatioDialogData) return;
@@ -863,6 +862,7 @@ export const AssetsPanel: React.FC = () => {
                         key={shape.type}
                         label={shape.label}
                         onClick={async () => {
+                          const { playheadPosition } = useTimelineStore.getState();
                           const created = await insertTimelineOverlay(
                             playheadPosition,
                             5,
@@ -910,6 +910,7 @@ export const AssetsPanel: React.FC = () => {
                       input.onchange = async (e) => {
                         const file = (e.target as HTMLInputElement).files?.[0];
                         if (file) {
+                          const { playheadPosition } = useTimelineStore.getState();
                           const content = await file.text();
                           const created = await insertTimelineOverlay(
                             playheadPosition,
@@ -957,6 +958,7 @@ export const AssetsPanel: React.FC = () => {
                 <PanelButton
                   label="Add Title"
                   onClick={async () => {
+                    const { playheadPosition } = useTimelineStore.getState();
                     const created = await insertTimelineOverlay(
                       playheadPosition,
                       5,
@@ -1000,6 +1002,7 @@ export const AssetsPanel: React.FC = () => {
                       key={preset.name}
                       label={preset.name}
                       onClick={async () => {
+                        const { playheadPosition } = useTimelineStore.getState();
                         const created = await insertTimelineOverlay(
                           playheadPosition,
                           5,

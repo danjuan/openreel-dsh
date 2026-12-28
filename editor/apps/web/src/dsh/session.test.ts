@@ -308,3 +308,20 @@ it.each([false, true])("splits a saved curve inside a hold through chat with und
   expect(store().project.timeline.tracks[0].clips).toEqual(parts);
   expect(storage.commit).toHaveBeenCalledTimes(3);
 });
+
+it("reads a clean draft without disabling playback controls or skipping validation", async () => {
+  const storage = mockStorage();
+  editor = await createSession(scope);
+  const call = {
+    signal: new AbortController().signal, deadline: Date.now() + 30000, isActive: async () => true,
+  };
+  const changed = vi.fn();
+  const unsubscribe = editor.subscribe(changed);
+  await expect(editor.execute({ action: "read" }, call)).resolves.toMatchObject({ revision: 3 });
+  await expect(editor.execute({ action: "read", unknown: true }, call)).rejects.toThrow();
+  await expect(editor.execute({ action: "read" }, { ...call, deadline: 0 })).rejects.toThrow("expired");
+  await expect(editor.execute({ action: "read" }, { ...call, signal: AbortSignal.abort() })).rejects.toThrow("expired");
+  expect(changed).not.toHaveBeenCalled();
+  expect(storage.commit).not.toHaveBeenCalled();
+  unsubscribe();
+});

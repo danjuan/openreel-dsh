@@ -1,5 +1,5 @@
+import { audioWorkSlice } from "./audio-work";
 import { FFT } from "./fft";
-import { WasmFFT, getWasmFFT, initWasmFFT } from "../wasm/fft";
 
 export interface NoiseProfile {
   readonly frequencyBins: Float32Array;
@@ -30,28 +30,16 @@ export class SpectralNoiseReducer {
   private noiseProfile: NoiseProfile | null = null;
   private fftSize: number;
   private hopSize: number;
-  private fft: FFT | WasmFFT;
-  private wasmInitialized: boolean = false;
+  // A frame boundary may yield. Keep the same FFT implementation for all
+  // slices and channels. The raw WASM exports expect AssemblyScript pointers,
+  // not JS typed arrays, so a late backend switch can silence the remaining PCM.
+  private fft: FFT;
 
   constructor(config: Partial<NoiseReductionConfig> = {}) {
     this.config = { ...DEFAULT_NOISE_REDUCTION_CONFIG, ...config };
     this.fftSize = 2048;
     this.hopSize = this.fftSize / 4;
-    this.fft = getWasmFFT(this.fftSize);
-    this.initWasm();
-  }
-
-  private async initWasm(): Promise<void> {
-    if (this.wasmInitialized) return;
-    try {
-      await initWasmFFT();
-      if (this.fft instanceof WasmFFT) {
-        await this.fft.ensureWasm();
-      }
-      this.wasmInitialized = true;
-    } catch {
-      this.wasmInitialized = false;
-    }
+    this.fft = new FFT(this.fftSize);
   }
 
   learnNoiseProfile(noiseBuffer: AudioBuffer): NoiseProfile {
@@ -114,14 +102,14 @@ export class SpectralNoiseReducer {
     if (this.fftSize !== profile.fftSize) {
       this.fftSize = profile.fftSize;
       this.hopSize = this.fftSize / 4;
-      this.fft = getWasmFFT(this.fftSize);
-      this.initWasm();
+      this.fft = new FFT(this.fftSize);
     }
   }
 
   async processBuffer(
     inputBuffer: AudioBuffer,
     context: BaseAudioContext,
+    checkpoint = audioWorkSlice(),
   ): Promise<AudioBuffer> {
     if (!this.noiseProfile) {
       throw new Error("No noise profile set. Call learnNoiseProfile() first.");
@@ -135,25 +123,35 @@ export class SpectralNoiseReducer {
     );
 
     for (let channel = 0; channel < numChannels; channel++) {
-      const inputData = inputBuffer.getChannelData(channel);
-      const outputData = outputBuffer.getChannelData(channel);
-      this.processChannel(inputData, outputData);
+      await this.processChannel(inputBuffer, channel, outputBuffer.getChannelData(channel), checkpoint);
     }
 
     return outputBuffer;
   }
 
-  private processChannel(input: Float32Array, output: Float32Array): void {
+  private async processChannel(
+    buffer: AudioBuffer,
+    channel: number,
+    output: Float32Array,
+    checkpoint: ReturnType<typeof audioWorkSlice>,
+  ): Promise<void> {
+    let input = buffer.getChannelData(channel);
     const numFrames = Math.max(
       1,
       Math.ceil(Math.max(0, input.length - this.fftSize) / this.hopSize) + 1,
     );
     output.fill(0);
 
-    // Overlap-add buffer for reconstruction
-    const overlapBuffer = new Float32Array(input.length);
+    // Keep the overlap and normalization across yields. Accumulate directly
+    // into the destination instead of allocating a third full-length channel.
     const normalizationBuffer = new Float32Array(input.length);
     for (let frame = 0; frame < numFrames; frame++) {
+      const pause = checkpoint();
+      if (pause) {
+        await pause;
+        // Web Audio may have acquired the source for playback while paused.
+        input = buffer.getChannelData(channel);
+      }
       const start = frame * this.hopSize;
       const frameData = this.extractFrame(input, start);
 
@@ -167,18 +165,25 @@ export class SpectralNoiseReducer {
       // Overlap-add
       for (let i = 0; i < this.fftSize; i++) {
         const outputIndex = start + i;
-        if (outputIndex < overlapBuffer.length) {
+        if (outputIndex < output.length) {
           const window = this.getWindowValue(i);
-          overlapBuffer[outputIndex] += reconstructed[i];
+          output[outputIndex] += reconstructed[i];
           normalizationBuffer[outputIndex] += window * window;
         }
       }
     }
 
     for (let i = 0; i < output.length; i++) {
+      if (i % 32768 === 0) {
+        const pause = checkpoint();
+        if (pause) {
+          await pause;
+          input = buffer.getChannelData(channel);
+        }
+      }
       const normalization = normalizationBuffer[i];
       output[i] =
-        normalization > 1e-6 ? overlapBuffer[i] / normalization : input[i];
+        normalization > 1e-6 ? output[i] / normalization : input[i];
     }
   }
 

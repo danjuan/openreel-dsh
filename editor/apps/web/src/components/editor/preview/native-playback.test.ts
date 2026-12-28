@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createNativeVideoSync, prepareNativeStart, startNativeFrameLoop } from "./native-playback";
+import { createNativeVideoSync, prepareNativeStart, startPreviewFrameLoop } from "./native-playback";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -20,7 +20,7 @@ function frameQueue() {
 it("uses the deadline during an RAF gap, ignores late callbacks and returns to RAF", async () => {
   const frames = frameQueue();
   const draw = vi.fn(async () => {});
-  const stop = startNativeFrameLoop(draw, vi.fn());
+  const stop = startPreviewFrameLoop(draw, vi.fn());
   await vi.advanceTimersByTimeAsync(175);
   expect(draw).toHaveBeenCalledTimes(5);
   for (const late of frames.slice(0, -1)) late(176);
@@ -38,7 +38,7 @@ it("keeps at most one composition pending and cannot restart after disposal", as
   const frames = frameQueue();
   let end!: () => void;
   const draw = vi.fn(() => new Promise<void>(resolve => { end = resolve; }));
-  const stop = startNativeFrameLoop(draw, vi.fn());
+  const stop = startPreviewFrameLoop(draw, vi.fn());
   frames[0](10);
   await vi.advanceTimersByTimeAsync(200);
   expect(draw).toHaveBeenCalledTimes(1);
@@ -55,7 +55,7 @@ it("does not poll hidden tabs, and stops after an unrecoverable draw error", asy
   const error = new Error("context lost");
   const draw = vi.fn(async () => { throw error; });
   const failed = vi.fn();
-  const stop = startNativeFrameLoop(draw, failed);
+  const stop = startPreviewFrameLoop(draw, failed);
   await vi.advanceTimersByTimeAsync(1000);
   expect(draw).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
@@ -129,4 +129,22 @@ it("does not restart a delayed seek, display undecoded data or block a new cut",
   Object.defineProperty(a, "readyState", { value: 2 });
   expect(sync(a, 2.6, 1, true)).toBe(true);
   expect(seek).toHaveBeenCalledTimes(1);
+});
+
+it("paces composition from frame start without another RAF wait after a deadline", async () => {
+  const frames = frameQueue();
+  const draw = vi.fn(async () => {});
+  const stop = startPreviewFrameLoop(draw, vi.fn(), () => 40);
+  frames[0](0);
+  await vi.advanceTimersByTimeAsync(15);
+  frames[1](15);
+  await vi.advanceTimersByTimeAsync(24);
+  expect(draw).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(draw).toHaveBeenCalledTimes(2);
+  frames[2](41);
+  await vi.advanceTimersByTimeAsync(40);
+  expect(draw).toHaveBeenCalledTimes(3);
+  stop();
+  expect(vi.getTimerCount()).toBe(0);
 });

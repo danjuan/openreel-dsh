@@ -1041,6 +1041,22 @@ describe("ProjectStore", () => {
       },
     });
 
+    it("hydrates saved effects after asynchronous renderer initialization", () => {
+      const project = createProjectWithVideoClip();
+      const clips = project.timeline.tracks[0].clips;
+      clips[0] = { ...clips[0], effects: [
+        { id: "sharp", type: "sharpen", enabled: true, params: { amount: 50 } },
+      ] };
+      mockEffectsBridge.isInitialized.mockReturnValue(false);
+      try {
+        useProjectStore.getState().loadProject(project);
+      } finally {
+        mockEffectsBridge.isInitialized.mockReturnValue(true);
+      }
+      useProjectStore.getState().restorePreviewEffects();
+      expect(mockEffectsBridge.getEffects("video-clip-1")).toMatchObject([{ id: "sharp", order: 0 }]);
+    });
+
     it("should persist video effects to the clip timeline state", async () => {
       useProjectStore.getState().loadProject(createProjectWithVideoClip());
 

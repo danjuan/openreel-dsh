@@ -1,5 +1,6 @@
 import type { Effect } from "../types/timeline";
 import type { AudioEffectParams, EQBand } from "../types/effects";
+import { audioWorkSlice } from "./audio-work";
 import { FFT } from "./fft";
 import {
   isSerializedNoiseProfile,
@@ -481,82 +482,58 @@ const getSpectralSmoothingForFocus = (
   return Math.max(0.04, baseSmoothing[focus] - Math.max(0, reduction - 0.75) * 0.12);
 };
 
-const getBufferPeak = (buffer: AudioBuffer): number => {
+interface BufferLevels {
+  peak: number;
+  rms: number;
+}
+
+// One scan per buffer instead of repeatedly scanning all channels for level
+// validation and voice makeup gain. Retain the original sample summation order.
+async function bufferLevels(
+  buffer: AudioBuffer,
+  checkpoint: ReturnType<typeof audioWorkSlice>,
+): Promise<BufferLevels> {
   let peak = 0;
-
-  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-    const channelData = buffer.getChannelData(channel);
-    for (let index = 0; index < channelData.length; index += 1) {
-      const sample = channelData[index];
-      if (!Number.isFinite(sample)) {
-        return Number.NaN;
-      }
-      peak = Math.max(peak, Math.abs(sample));
-    }
-  }
-
-  return peak;
-};
-
-const getBufferRms = (buffer: AudioBuffer): number => {
   let sumSquares = 0;
   let sampleCount = 0;
-
-  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-    const channelData = buffer.getChannelData(channel);
-    sampleCount += channelData.length;
-    for (let index = 0; index < channelData.length; index += 1) {
-      const sample = channelData[index];
-      if (!Number.isFinite(sample)) {
-        return Number.NaN;
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    for (let start = 0; start < buffer.length; start += 32768) {
+      const pause = checkpoint();
+      if (pause) await pause;
+      const data = buffer.getChannelData(channel);
+      const end = Math.min(start + 32768, data.length);
+      sampleCount += end - start;
+      for (let i = start; i < end; i++) {
+        const sample = data[i];
+        if (!Number.isFinite(sample)) return { peak: NaN, rms: NaN };
+        peak = Math.max(peak, Math.abs(sample));
+        sumSquares += sample * sample;
       }
-      sumSquares += sample * sample;
     }
   }
+  return { peak, rms: sampleCount ? Math.sqrt(sumSquares / sampleCount) : 0 };
+}
 
-  if (sampleCount === 0) {
-    return 0;
-  }
-
-  return Math.sqrt(sumSquares / sampleCount);
-};
-
-const isBufferUsable = (
+function isBufferUsable(
   candidate: AudioBuffer,
   reference: AudioBuffer,
+  levels: BufferLevels,
+  original: BufferLevels,
   minimumRatio: number,
-): boolean => {
+): boolean {
   if (
     candidate.length !== reference.length ||
     candidate.numberOfChannels !== reference.numberOfChannels ||
-    candidate.sampleRate !== reference.sampleRate
-  ) {
-    return false;
-  }
-
-  const candidatePeak = getBufferPeak(candidate);
-  const referencePeak = getBufferPeak(reference);
-  const candidateRms = getBufferRms(candidate);
-  const referenceRms = getBufferRms(reference);
-
-  if (
-    !Number.isFinite(candidatePeak) ||
-    !Number.isFinite(referencePeak) ||
-    !Number.isFinite(candidateRms) ||
-    !Number.isFinite(referenceRms)
-  ) {
-    return false;
-  }
-
-  if (referencePeak < 1e-5 && referenceRms < 1e-5) {
-    return true;
-  }
-
+    candidate.sampleRate !== reference.sampleRate ||
+    !Number.isFinite(levels.peak) || !Number.isFinite(levels.rms) ||
+    !Number.isFinite(original.peak) || !Number.isFinite(original.rms)
+  ) return false;
+  if (original.peak < 1e-5 && original.rms < 1e-5) return true;
   return (
-    candidatePeak >= Math.max(1e-5, referencePeak * minimumRatio) &&
-    candidateRms >= Math.max(1e-5, referenceRms * minimumRatio)
+    levels.peak >= Math.max(1e-5, original.peak * minimumRatio) &&
+    levels.rms >= Math.max(1e-5, original.rms * minimumRatio)
   );
-};
+}
 
 const getMaximumMakeupGain = (
   focus: NoiseReductionFocus,
@@ -575,7 +552,9 @@ const getMaximumMakeupGain = (
   return focusMaximumGain[focus] + Math.max(0, reduction - 0.7) * 0.3;
 };
 
-const applyGainToBuffer = (buffer: AudioBuffer, gain: number): AudioBuffer => {
+async function applyGainToBuffer(
+  buffer: AudioBuffer, gain: number, checkpoint: ReturnType<typeof audioWorkSlice>,
+): Promise<AudioBuffer> {
   if (gain <= 1.001) {
     return buffer;
   }
@@ -596,22 +575,25 @@ const applyGainToBuffer = (buffer: AudioBuffer, gain: number): AudioBuffer => {
     const targetData = gainedBuffer.getChannelData(channel);
 
     for (let index = 0; index < sourceData.length; index += 1) {
+      if (index % 32768 === 0) {
+        const pause = checkpoint();
+        if (pause) await pause;
+      }
       targetData[index] = Math.max(-1, Math.min(1, sourceData[index] * gain));
     }
   }
 
   return gainedBuffer;
-};
+}
 
-const restoreVoicePresence = (
-  reference: AudioBuffer,
+async function restoreVoicePresence(
+  referenceRms: number,
   candidate: AudioBuffer,
+  { peak: candidatePeak, rms: candidateRms }: BufferLevels,
   focus: NoiseReductionFocus,
   reduction: number,
-): AudioBuffer => {
-  const referenceRms = getBufferRms(reference);
-  const candidateRms = getBufferRms(candidate);
-  const candidatePeak = getBufferPeak(candidate);
+  checkpoint: ReturnType<typeof audioWorkSlice>,
+): Promise<AudioBuffer> {
 
   if (
     !Number.isFinite(referenceRms) ||
@@ -637,8 +619,8 @@ const restoreVoicePresence = (
     ),
   );
 
-  return applyGainToBuffer(candidate, gain);
-};
+  return applyGainToBuffer(candidate, gain, checkpoint);
+}
 
 export class AudioEffectsEngine {
   private audioContext: AudioContext | OfflineAudioContext | null = null;
@@ -1126,6 +1108,7 @@ export class AudioEffectsEngine {
     reduction: number = 0.5,
     focus: NoiseReductionFocus = "balanced",
     threshold: number = -40,
+    checkpoint = audioWorkSlice(),
   ): Promise<AudioBuffer> {
     this.ensureInitialized();
 
@@ -1152,9 +1135,11 @@ export class AudioEffectsEngine {
           Math.max(1, length),
           sampleRate,
         ).createBuffer(numberOfChannels, Math.max(1, length), sampleRate),
-    } as BaseAudioContext);
+    } as BaseAudioContext, checkpoint);
 
-    if (!isBufferUsable(spectralBuffer, buffer, 0.025)) {
+    const original = await bufferLevels(buffer, checkpoint);
+    const spectral = await bufferLevels(spectralBuffer, checkpoint);
+    if (!isBufferUsable(spectralBuffer, buffer, spectral, original, 0.025)) {
       return buffer;
     }
 
@@ -1194,11 +1179,12 @@ export class AudioEffectsEngine {
 
     const renderedBuffer = await offlineContext.startRendering();
 
-    if (!isBufferUsable(renderedBuffer, spectralBuffer, 0.15)) {
-      return restoreVoicePresence(buffer, spectralBuffer, focus, reduction);
+    const rendered = await bufferLevels(renderedBuffer, checkpoint);
+    if (!isBufferUsable(renderedBuffer, spectralBuffer, rendered, spectral, 0.15)) {
+      return restoreVoicePresence(original.rms, spectralBuffer, spectral, focus, reduction, checkpoint);
     }
 
-    return restoreVoicePresence(buffer, renderedBuffer, focus, reduction);
+    return restoreVoicePresence(original.rms, renderedBuffer, rendered, focus, reduction, checkpoint);
   }
 
   clearImpulseResponseCache(): void {

@@ -401,3 +401,35 @@ describe("VideoEffectsEngine", () => {
     });
   });
 });
+
+it("matches the original nine-tap sharpen kernel at edges and fractional amounts", () => {
+  const engine = new VideoEffectsEngine({ width: 9, height: 7, useGPU: false }) as unknown as {
+    applyEffectPixelLevel: (ctx: unknown, effect: Effect, width: number, height: number) => void;
+  };
+  for (const [width, height] of [[1, 5], [3, 3], [9, 7], [32, 21]]) {
+    const original = Array.from({ length: width * height * 4 }, (_, i) =>
+      (i * 199 + (i >> 3) * 31 + (i % 7) * 117) % 256);
+    for (const amount of [0, .01, 7.5, 50, 99.4, 100]) {
+      const { ctx, getPixels } = createMockContext(width, height, original);
+      engine.applyEffectPixelLevel(ctx, {
+        id: "sharp", type: "sharpen", params: { amount }, enabled: true,
+      }, width, height);
+      const expected = new Uint8ClampedArray(original);
+      const n = amount / 100;
+      const kernel = [0, -n, 0, -n, 1 + 4 * n, -n, 0, -n, 0];
+      for (let y = 1; y < height - 1; y++) {
+        for (let x = 1; x < width - 1; x++) {
+          for (let c = 0; c < 3; c++) {
+            let sum = 0;
+            for (let i = 0; i < 9; i++) {
+              const at = ((y + Math.floor(i / 3) - 1) * width + x + i % 3 - 1) * 4 + c;
+              sum += original[at] * kernel[i];
+            }
+            expected[(y * width + x) * 4 + c] = Math.max(0, Math.min(255, sum));
+          }
+        }
+      }
+      expect(getPixels()).toEqual(Array.from(expected));
+    }
+  }
+});

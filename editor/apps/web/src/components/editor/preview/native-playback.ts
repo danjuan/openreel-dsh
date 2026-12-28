@@ -16,18 +16,21 @@ export async function prepareNativeStart(
 // Use RAF normally. If the compositor skips callbacks while the visible
 // document can still run JS, sample the audio clock again within one 30 fps
 // frame. Never issue the next request while composition is still in flight.
-export function startNativeFrameLoop(
+export function startPreviewFrameLoop(
   draw: () => Promise<void>,
   onError: (error: unknown) => void,
+  // Expensive compositions run at the editing frame rate. Native video
+  // remains display-paced, with a deadline only for missing RAF callbacks.
+  interval?: () => number,
 ): () => void {
-  const frameMs = 1000 / 30;
-  let nextDeadline = performance.now() + frameMs;
+  let started = false;
+  let nextDeadline = performance.now() + 1000 / 30;
   let stopped = false;
   let cancel: () => void;
   function schedule() {
     if (stopped) return;
     let pending = true;
-    const handle = requestAnimationFrame(() => run(false));
+    let handle = requestAnimationFrame(() => run(false));
     const deadline = window.setTimeout(() => {
       if (!document.hidden) run(true);
     }, Math.max(0, nextDeadline - performance.now()));
@@ -41,11 +44,19 @@ export function startNativeFrameLoop(
     function run(fallback: boolean) {
       // A cancelled callback may already be in the browser's frame queue.
       if (!pending || stopped) return;
+      const now = performance.now();
+      if (started && interval && !fallback && now < nextDeadline - 1) {
+        handle = requestAnimationFrame(() => run(false));
+        return;
+      }
       cancel();
       // Include the cost of drawing in the deadline. Do not accumulate timer
       // jitter, and do not burst through missed frames after a long pause.
-      const now = performance.now();
-      nextDeadline = fallback ? Math.max(nextDeadline + frameMs, now + frameMs / 2) : now + frameMs;
+      const frameMs = interval?.() ?? 1000 / 30;
+      nextDeadline = started && (interval || fallback)
+        ? Math.max(nextDeadline + frameMs, now + frameMs / 2)
+        : now + frameMs;
+      started = true;
       void draw().then(schedule, error => {
         if (!stopped) onError(error);
       });

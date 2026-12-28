@@ -1,4 +1,5 @@
 import { getAudioEngine, type Project } from "@openreel/core";
+import { PreviewAudioRemapper } from "./preview-audio-remapper";
 import { trackOverview } from "../components/editor/timeline/track-overview";
 import type { AudioClipSchedule } from "@openreel/core/audio/realtime-audio-graph";
 
@@ -6,10 +7,11 @@ const windowSeconds = 5;
 
 /** Keep only the current and upcoming mixed output windows in the editor. */
 export class PiPreviewAudio {
+  private readonly remapper = new PreviewAudioRemapper();
   private readonly trackId: string | undefined;
   private readonly audioEnd: number;
   private readonly ready = new Map<number, AudioClipSchedule | null>();
-  private rendering: { start: number; promise: Promise<void> } | undefined;
+  private rendering: { start: number; promise: Promise<void>; controller: AbortController } | undefined;
   private generation = 0;
 
   constructor(private readonly project: Project) {
@@ -32,25 +34,29 @@ export class PiPreviewAudio {
     const duration = Math.min(windowSeconds, this.audioEnd - start);
     if (!trackId || duration <= 0 || this.ready.has(start)) return Promise.resolve();
     if (this.rendering) return this.rendering.promise;
-    const generation = this.generation;
+    const controller = new AbortController();
+    const { signal } = controller;
     const promise = (async () => {
       const engine = getAudioEngine();
       if (!engine.isInitialized()) await engine.initialize();
-      const { buffer } = await engine.renderAudio(this.project, start, duration);
-      if (this.generation !== generation) return;
+      if (signal.aborted) return;
+      const { buffer } = await engine.renderAudio(
+        this.project, start, duration, signal, job => this.remapper.run(job, signal),
+      );
+      if (signal.aborted) return;
       this.ready.set(start, {
         clipId: `pi-mix:${this.project.id}:${start}`, trackId, audioBuffer: buffer,
         startTime: start, endTime: start + duration, mediaOffset: 0,
         volume: 1, volumeAutomation: [], pan: 0, effects: [], speed: 1,
       });
     })().catch((error: unknown) => {
-      if (this.generation !== generation) return;
+      if (signal.aborted) return;
       this.ready.set(start, null);
       console.warn("[PiPreviewAudio] Could not mix a preview audio window:", error);
     }).finally(() => {
       if (this.rendering?.promise === promise) this.rendering = undefined;
     });
-    this.rendering = { start, promise };
+    this.rendering = { start, promise, controller };
     return promise;
   }
 
@@ -58,7 +64,12 @@ export class PiPreviewAudio {
     const start = this.start(time);
     this.prune(start);
     // A seek can arrive while the previous window is being decoded.
-    if (this.rendering && this.rendering.start !== start) await this.rendering.promise;
+    const generation = ++this.generation;
+    if (this.rendering && (this.rendering.start !== start || this.rendering.controller.signal.aborted)) {
+      this.rendering.controller.abort();
+      await this.rendering.promise;
+      if (generation !== this.generation) return;
+    }
     await this.load(start);
   }
 
@@ -79,6 +90,8 @@ export class PiPreviewAudio {
 
   dispose(): void {
     this.generation++;
+    this.rendering?.controller.abort();
+    this.remapper.dispose();
     this.ready.clear();
   }
 }

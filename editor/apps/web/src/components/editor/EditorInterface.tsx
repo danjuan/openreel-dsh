@@ -117,6 +117,8 @@ const useEngineInitialization = () => {
         const { width, height } = projectState.project.settings;
         try {
           await initializeEffectsBridge(width, height);
+          // A saved project may arrive before the effects bridge is ready.
+          if (isMounted) useProjectStore.getState().restorePreviewEffects();
         } catch (effectsError) {
           console.error(
             "[EditorInterface] EffectsBridge initialization failed:",
