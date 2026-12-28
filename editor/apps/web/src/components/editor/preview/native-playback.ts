@@ -17,50 +17,72 @@ export async function prepareNativeStart(
 // document can still run JS, sample the audio clock again within one 30 fps
 // frame. Never issue the next request while composition is still in flight.
 export function startPreviewFrameLoop(
-  draw: () => Promise<void>,
+  draw: (beforePresent: () => Promise<void>) => Promise<void>,
   onError: (error: unknown) => void,
-  // Expensive compositions run at the editing frame rate. Native video
-  // remains display-paced, with a deadline only for missing RAF callbacks.
+  // Only compositions have a project frame grid. Native video is display-paced.
   interval?: () => number,
 ): () => void {
   let started = false;
   let nextDeadline = performance.now() + 1000 / 30;
   let stopped = false;
   let cancel: () => void;
-  function schedule() {
-    if (stopped) return;
+
+  // One wake-up at a time. A timer covers missing RAFs, including refresh
+  // rates that aren't multiples of the project rate. Hidden tabs wait for RAF.
+  function scheduleAt(
+    target: number, aligned: boolean, callback: (timer: boolean) => void,
+    onCancel?: () => void,
+  ) {
     let pending = true;
     let handle = requestAnimationFrame(() => run(false));
-    const deadline = window.setTimeout(() => {
+    const delay = target - performance.now();
+    const timer = window.setTimeout(() => {
       if (!document.hidden) run(true);
-    }, Math.max(0, nextDeadline - performance.now()));
-
-    cancel = () => {
+    }, Math.max(0, aligned ? Math.round(delay) : delay));
+    function clearWake() {
       pending = false;
       cancelAnimationFrame(handle);
-      window.clearTimeout(deadline);
-    };
-
+      window.clearTimeout(timer);
+    }
+    cancel = () => { clearWake(); onCancel?.(); };
     function run(fallback: boolean) {
-      // A cancelled callback may already be in the browser's frame queue.
       if (!pending || stopped) return;
-      const now = performance.now();
-      if (started && interval && !fallback && now < nextDeadline - 1) {
+      if (aligned && !fallback && performance.now() < target - 0.5) {
         handle = requestAnimationFrame(() => run(false));
         return;
       }
-      cancel();
-      // Include the cost of drawing in the deadline. Do not accumulate timer
-      // jitter, and do not burst through missed frames after a long pause.
-      const frameMs = interval?.() ?? 1000 / 30;
+      clearWake();
+      callback(fallback);
+    }
+  }
+
+  function schedule() {
+    if (stopped) return;
+    const target = nextDeadline;
+    // Stay within compositionTime's tolerance for the audio clock. Preparing
+    // early absorbs decode, postMessage and GPU jitter without queuing frames.
+    const frameMs = interval?.() ?? 1000 / 30;
+    const aligned = started && !!interval;
+    // Allow for a quantized audio clock (256 samples at 44.1 kHz) plus
+    // the half-millisecond timer rounding above, even at high playback rates.
+    const lead = aligned ? Math.max(0, Math.min(12, frameMs * 0.75 - 6.5)) : 0;
+    scheduleAt(target - lead, aligned, fallback => {
+      const now = performance.now();
       nextDeadline = started && (interval || fallback)
-        ? Math.max(nextDeadline + frameMs, now + frameMs / 2)
+        ? Math.max(target + frameMs, now + frameMs / 2)
         : now + frameMs;
       started = true;
-      void draw().then(schedule, error => {
+      const beforePresent = () => {
+        if (stopped || !lead || performance.now() >= target) return Promise.resolve();
+        return new Promise<void>(resolve => {
+          // Let the drawing code release its image on cancellation as well.
+          scheduleAt(target, true, () => resolve(), resolve);
+        });
+      };
+      void draw(beforePresent).then(schedule, error => {
         if (!stopped) onError(error);
       });
-    }
+    });
   }
   schedule();
   return () => {

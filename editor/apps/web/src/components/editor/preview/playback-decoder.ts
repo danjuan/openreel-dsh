@@ -62,10 +62,17 @@ export class PlaybackDecoder {
     // WebCodecs timestamps are in integer microseconds. Recover rounded
     // timestamps such as 66667 us at 2/30 s without advancing a whole frame.
     const target = Math.round(time * 1e6) / 1e6;
-    if (target < this.lastTime || target - this.lastTime > 0.25) this.reset();
+    // A late cut can push all layers past the seek threshold at once.
+    // Preserve a primed stream for short forward catch-up, but bound the
+    // extra work even when a VFR source changes cadence mid-gap.
+    const gap = target - this.lastTime;
+    const catchUp = gap > 0.25 && gap <= 1 && this.current && this.ahead &&
+      gap <= this.current.duration * 32;
+    if (gap < 0 || (gap > 0.25 && !catchUp)) this.reset();
     this.lastTime = target;
     try {
-      const stream = this.stream ??= this.sink.canvases(target);
+      let stream = this.stream ??= this.sink.canvases(target);
+      let remaining = catchUp ? 32 : Infinity;
       while (!this.ended) {
         if (!this.ahead) {
           const result = await stream.next();
@@ -77,6 +84,12 @@ export class PlaybackDecoder {
           this.ahead = result.value;
         }
         if (this.ahead.timestamp > target + 0.0000005) break;
+        if (remaining-- === 0) {
+          this.reset();
+          stream = this.stream = this.sink.canvases(target);
+          remaining = Infinity;
+          continue;
+        }
         this.current = this.ahead;
         this.ahead = undefined;
       }

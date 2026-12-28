@@ -113,16 +113,21 @@ describe.skipIf(typeof WebGL2RenderingContext === "undefined")("keyed preview sh
           pixels.data.set([x, 255 - (x * y % 89), y, (x * 7 + y * index) % 256], n);
         }
         ctx.putImageData(pixels, 0, 0);
+        // The local path uploads the retained decoder canvas itself. Its
+        // result must survive subsequent layers without consuming the input.
+        const local = gpu.renderBitmap(source, effects);
         const input = source.transferToImageBitmap();
-        const actual = gpu.render(input, effects)?.transferToImageBitmap();
+        const actual = gpu.renderBitmap(input, effects);
         const reference = cpu.renderEffectsOntoFxCanvas(input, effects).transferToImageBitmap();
         try {
           expect(!!actual).toBe(true);
           const bytes = read(actual!);
           const expected = read(reference);
           expect(bytes.every((value, i) => value === expected[i])).toBe(true);
+          expect(read(local!).every((value, i) => value === expected[i])).toBe(true);
         } finally {
           input.close();
+          local?.close();
           actual?.close();
           reference.close();
         }

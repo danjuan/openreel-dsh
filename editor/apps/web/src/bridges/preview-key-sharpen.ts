@@ -1,5 +1,7 @@
 import type { Effect } from "@openreel/core";
 
+export type PreviewKeySource = ImageBitmap | OffscreenCanvas | HTMLCanvasElement;
+
 const VERTEX = `#version 300 es
 void main() {
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -184,7 +186,7 @@ function initializePipeline(canvas: OffscreenCanvas, gl: WebGL2RenderingContext)
 export class PreviewKeySharpen {
   private pipeline?: ReturnType<typeof createPipeline>;
 
-  render(source: ImageBitmap, effects: readonly Effect[]): OffscreenCanvas | null {
+  render(source: PreviewKeySource, effects: readonly Effect[]): OffscreenCanvas | null {
     if (this.pipeline === null || typeof OffscreenCanvas === "undefined" ||
         effects[0]?.type !== "chromaKey" || !effects[0].enabled ||
         (effects.length !== 1 && (effects.length !== 2 || effects[1].type !== "sharpen" || !effects[1].enabled))) return null;
@@ -234,9 +236,25 @@ export class PreviewKeySharpen {
     }
   }
 
+  // Each layer needs its own output before the next draw reuses this surface.
+  // The decoder retains the source, even when it is an OffscreenCanvas.
+  renderBitmap(source: PreviewKeySource, effects: readonly Effect[]): ImageBitmap | null {
+    const canvas = this.render(source, effects);
+    if (!canvas) return null;
+    try {
+      const result = canvas.transferToImageBitmap();
+      if (result.width === source.width && result.height === source.height &&
+          !this.pipeline?.gl.isContextLost()) return result;
+      result.close();
+    } catch {
+      // A failed transfer leaves the caller's source available for Canvas2D.
+    }
+    this.dispose();
+    return null;
+  }
+
   dispose(): void {
-    // Once a worker has lost this context or failed to transfer its output,
-    // keep using its CPU stack instead of recompiling on every frame.
+    // Don't try to recompile a failed pipeline on every frame.
     const pipeline = this.pipeline;
     this.pipeline = null;
     if (pipeline && !pipeline.gl.isContextLost()) {

@@ -444,7 +444,7 @@ export class EffectsBridge {
   }
 
   // During a transition Core has already resolved animated parameters.
-  // Only consume this frame when the complete stack can run in the worker.
+  // Only consume this frame when the preview path supports the entire stack.
   async processPreviewCanvas(
     canvas: HTMLCanvasElement | OffscreenCanvas,
     effects: Effect[],

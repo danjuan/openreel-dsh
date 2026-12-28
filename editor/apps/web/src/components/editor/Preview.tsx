@@ -487,10 +487,11 @@ const drawComposedTransition = (
   time: number,
   active: () => boolean = () => true,
   provide?: PreviewFrameProvider,
+  beforePresent?: () => Promise<void>,
 ) => {
   const project = playbackProject(useProjectStore.getState().project);
   return drawTransitionComposition(ctx, useEngineStore.getState().videoEngine, project, time,
-    () => active() && playbackProject(useProjectStore.getState().project) === project, provide);
+    () => active() && playbackProject(useProjectStore.getState().project) === project, provide, beforePresent);
 };
 
 const renderOverlayLayerWithEffects = async (
@@ -3208,7 +3209,14 @@ export const Preview: React.FC = () => {
         return;
       }
 
-      await Promise.all(initialClips.map(({ clip }) => resourcesFor(clip)));
+      // Decode each first frame before starting the audio clock. The streaming
+      // decoder retains the result until the first composition consumes it.
+      await Promise.all(initialClips.map(async ({ clip }) => {
+        const resource = await resourcesFor(clip);
+        if (!resource || !isActive || !canStream(clip)) return;
+        const time = sourceTimeForClip(clip, playbackStartPosition - clip.startTime);
+        await resource.decoder.read(time, true).catch(() => null);
+      }));
       if (!isActive) return;
 
       const hasTextOrShapeContent =
@@ -3270,6 +3278,7 @@ export const Preview: React.FC = () => {
         ) as OffscreenCanvasRenderingContext2D;
       }
 
+      const compositionCanvas = offscreenCanvasRef.current;
       const ctx = offscreenCtxRef.current as unknown as CanvasRenderingContext2D;
       if (!ctx) {
         console.error("[Preview] Failed to get offscreen 2D context");
@@ -3290,7 +3299,7 @@ export const Preview: React.FC = () => {
       let sampleTime = compositionTime(playbackStartPosition, step);
       let lastPresented: number | undefined;
       let nextProbe = -Infinity;
-      const processMultiTrackFrame = async () => {
+      const processMultiTrackFrame = async (beforePresent: () => Promise<void>) => {
         if (isActive) {
           const clockTime = masterClock.currentTime;
           if (clockTime >= actualEndTime) {
@@ -3360,6 +3369,8 @@ export const Preview: React.FC = () => {
             hasVisualContent || hasCurrentAudioClip;
 
           if (!hasAnyContentAtPlayhead) {
+            await beforePresent();
+            if (!isActive || !masterClock.isPlaying) return;
             const nextClipTime = findNextClipStartTime(currentPlayhead);
             const nextTextTime = findNextTextClipStartTime(currentPlayhead);
             const nextShapeTime = findNextShapeClipStartTime(currentPlayhead);
@@ -3378,6 +3389,7 @@ export const Preview: React.FC = () => {
 
             if (nextTime !== null) {
               lastPresented = undefined;
+              nextProbe = -Infinity;
               sampleTime = compositionTime(nextTime, step);
               masterClock.seek(nextTime);
               audioGraph.seekTo(nextTime);
@@ -3401,6 +3413,8 @@ export const Preview: React.FC = () => {
           );
           const transition = getTransitionAtTime(currentPlayhead, timelineTracksRef.current, mediaClipHasVisual);
           if (hasActiveCompound) {
+            await beforePresent();
+            if (!isActive || !masterClock.isPlaying) return;
             await renderFrameDirectlyRef.current(currentPlayhead, () => isActive);
             if (isActive) masterClock.reportVideoTime(currentPlayhead);
             return;
@@ -3409,9 +3423,12 @@ export const Preview: React.FC = () => {
           const activeClipIds = new Set(activeClips.map(({ clip }) => clip.id));
           // Open the next video shortly before its first blended frame, without
           // making the current frame wait for demux or decoder startup.
-          if (!transition && currentPlayhead >= nextProbe) {
+          if (!transition && currentPlayhead + 1e-8 >= nextProbe) {
             nextProbe = currentPlayhead + 3 * step;
-            const next = getTransitionAtTime(currentPlayhead + 4 * step, timelineTracksRef.current, mediaClipHasVisual)?.clipB;
+            const horizon = Math.max(4 * step, Math.min(1, 0.65 * rateRef.current));
+            const next = getTransitionAtTime(
+              currentPlayhead, timelineTracksRef.current, mediaClipHasVisual, horizon,
+            )?.clipB;
             if (next && !activeClipIds.has(next.id) && !playbackResourcesRef.current.has(next.id) &&
                 canStream(next) && getMediaItem(next.mediaId)?.type === "video") {
               incoming.prepare(next.id, sourceTimeForClip(next, 0), canvas.width, () => initClipResources(next));
@@ -3433,7 +3450,9 @@ export const Preview: React.FC = () => {
               if (!effects.length) return createImageBitmap(decoded.canvas);
               return getEffectsBridge().processPreviewCanvas(decoded.canvas, effects);
             };
-            const drawn = await drawComposedTransition(mainCtx, currentPlayhead, () => isActive, provide);
+            const drawn = await drawComposedTransition(
+              mainCtx, currentPlayhead, () => isActive && masterClock.isPlaying, provide, beforePresent,
+            );
             if (!isActive) return;
             if (drawn) {
               releaseInactive(activeClipIds);
@@ -3784,7 +3803,9 @@ export const Preview: React.FC = () => {
               );
             }
 
-            mainCtx.drawImage(offscreenCanvasRef.current!, 0, 0);
+            await beforePresent();
+            if (!isActive || !masterClock.isPlaying || offscreenCanvasRef.current !== compositionCanvas) return;
+            mainCtx.drawImage(compositionCanvas, 0, 0);
             lastPresented = currentPlayhead;
           }
           // On a temporary decode miss the visible canvas already holds the

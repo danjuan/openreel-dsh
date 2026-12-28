@@ -1777,16 +1777,18 @@ export class VideoEngine {
       this.transitionEngine = new TransitionEngine({ width: 1, height: 1 });
     }
 
+    // Preserve find()'s first match without rescanning the track twice per cut.
+    const byId = new Map<string, Clip>();
+    for (const clip of track.clips) {
+      if (!byId.has(clip.id)) byId.set(clip.id, clip);
+    }
     for (const transition of transitions) {
-      const clipA = track.clips.find((c) => c.id === transition.clipAId);
-      const clipB = transition.clipBId
-        ? track.clips.find((c) => c.id === transition.clipBId)
-        : undefined;
-      if (!clipA || (transition.clipBId && !clipB)) continue;
-
-      if (!this.transitionEngine.isTimeInTransition(transition, clipA, time)) {
+      const clipA = byId.get(transition.clipAId);
+      if (!clipA || !this.transitionEngine.isTimeInTransition(transition, clipA, time)) {
         continue;
       }
+      const clipB = transition.clipBId ? byId.get(transition.clipBId) : undefined;
+      if (transition.clipBId && !clipB) continue;
 
       const progress = this.transitionEngine.calculateTransitionProgress(
         transition,

@@ -11,6 +11,7 @@ export async function drawTransitionComposition(
   time: number,
   isCurrent: () => boolean,
   provide?: PreviewFrameProvider,
+  beforePresent?: () => Promise<void>,
 ): Promise<boolean> {
   if (!engine) return false;
   const { width, height } = ctx.canvas;
@@ -19,6 +20,7 @@ export async function drawTransitionComposition(
       ? await engine.renderFrame(project, time, width, height, provide)
       : await engine.renderFrame(project, time, width, height);
     try {
+      if (beforePresent) await beforePresent();
       if (!isCurrent() || ctx.canvas.width !== width || ctx.canvas.height !== height) return true;
       ctx.drawImage(image, 0, 0, width, height);
       return true;

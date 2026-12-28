@@ -49,6 +49,27 @@ it("releases the stream on seek, non-linear retiming and disposal", async () => 
   await vi.waitFor(() => expect(sink.closed).toHaveBeenCalledTimes(4));
 });
 
+it("recovers a delayed cut without reopening every primed stream", async () => {
+  const sink = fakeSink(Array.from({ length: 40 }, (_, i) => i / 30));
+  const decoder = new PlaybackDecoder(sink);
+  await decoder.read(0, true);
+  expect(await decoder.read(13 / 30, true)).toBe(sink.frames[13]);
+  expect(await decoder.read(39 / 30, true)).toBe(sink.frames[39]);
+  expect(sink.canvases).toHaveBeenCalledOnce();
+  await decoder.read(2.5, true);
+  expect(sink.canvases).toHaveBeenCalledTimes(2);
+  decoder.dispose();
+});
+
+it("bounds forward catch-up when a VFR stream switches to a higher frame rate", async () => {
+  const sink = fakeSink(Array.from({ length: 101 }, (_, i) => i / 120));
+  const decoder = new PlaybackDecoder(sink);
+  await decoder.read(0, true);
+  expect(await decoder.read(0.75, true)).toBe(sink.frames[90]);
+  expect(sink.canvases).toHaveBeenCalledTimes(2);
+  decoder.dispose();
+});
+
 it("uses random access for the rest of the clip if streaming fails", async () => {
   const sink = fakeSink([0, 1]);
   sink.canvases.mockImplementationOnce(() => { throw new Error("unavailable"); });

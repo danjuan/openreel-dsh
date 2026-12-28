@@ -134,7 +134,10 @@ it("does not restart a delayed seek, display undecoded data or block a new cut",
 it("paces composition from frame start without another RAF wait after a deadline", async () => {
   const frames = frameQueue();
   const draw = vi.fn(async () => {});
-  const stop = startPreviewFrameLoop(draw, vi.fn(), () => 40);
+  const stop = startPreviewFrameLoop(async ready => {
+    await ready();
+    await draw();
+  }, vi.fn(), () => 40);
   frames[0](0);
   await vi.advanceTimersByTimeAsync(15);
   frames[1](15);
@@ -191,4 +194,59 @@ it("holds a small lead without a backward seek while the audio clock is stalled"
   expect(sync(video, 2.06, 1)).toBe(true);
   expect(play).toHaveBeenCalledTimes(1);
   expect(seek).not.toHaveBeenCalled();
+});
+
+
+it("absorbs variable render cost before fixed presentation deadlines without a queue", async () => {
+  const frames = frameQueue();
+  const start = Date.now();
+  const prepared: number[] = [], painted: number[] = [];
+  const stop = startPreviewFrameLoop(async ready => {
+    prepared.push(Date.now() - start);
+    await new Promise(resolve => setTimeout(resolve, prepared.length % 2 ? 2 : 10));
+    await ready();
+    painted.push(Date.now() - start);
+  }, vi.fn(), () => 40);
+  frames[0](0);
+  await vi.advanceTimersByTimeAsync(125);
+  expect(prepared).toEqual([0, 28, 68, 108]);
+  expect(painted).toEqual([2, 40, 80, 120]);
+  stop();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("releases a prepared frame on pause without waiting for the next refresh", async () => {
+  const frames = frameQueue();
+  const released = vi.fn();
+  const stop = startPreviewFrameLoop(async ready => {
+    await ready();
+    released();
+  }, vi.fn(), () => 40);
+  frames[0](0);
+  await vi.advanceTimersByTimeAsync(29);
+  expect(released).toHaveBeenCalledOnce();
+  stop();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(released).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+  frames.at(-1)!(40);
+  expect(released).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the grid at high playback rates without preparing before an audio quantum", async () => {
+  const frames = frameQueue();
+  const start = Date.now();
+  const prepared: number[] = [];
+  const stop = startPreviewFrameLoop(async ready => {
+    prepared.push(Date.now() - start);
+    await ready();
+  }, vi.fn(), () => 1000 / 240);
+  frames[0](0);
+  await vi.advanceTimersByTimeAsync(3);
+  frames.at(-1)!(3);
+  expect(prepared).toEqual([0]);
+  await vi.advanceTimersByTimeAsync(14);
+  expect(prepared).toEqual([0, 4, 8, 13, 17]);
+  stop();
+  expect(vi.getTimerCount()).toBe(0);
 });

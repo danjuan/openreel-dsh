@@ -1903,6 +1903,7 @@ export const getTransitionAtTime = (
     hidden?: boolean;
   }>,
   isEligibleClip: (clip: Clip) => boolean = () => true,
+  lookAheadSeconds = 0,
 ): TransitionRenderInfo | null => {
   try {
     const transitionBridge = getTransitionBridge();
@@ -1910,6 +1911,8 @@ export const getTransitionAtTime = (
       return null;
     }
 
+    let upcoming: TransitionRenderInfo | null = null;
+    let earliest = time + lookAheadSeconds;
     for (const track of tracks) {
       if (track.hidden) continue;
       const transitions = transitionBridge.getTransitionsForTrack(track.id);
@@ -1921,7 +1924,21 @@ export const getTransitionAtTime = (
       }
       for (const transition of transitions) {
         const clipA = byId.get(transition.clipAId);
-        if (!clipA || !transitionBridge.isTimeInTransition(transition, clipA, time)) continue;
+        if (!clipA) continue;
+        if (lookAheadSeconds > 0) {
+          // Search the whole interval. A probe at just the far end can skip
+          // a short dissolve or warm a later cut from another track.
+          if (!transition.clipBId) continue;
+          const window = transitionBridge.getTransitionWindow(transition, clipA);
+          if (!window || window.start <= time || window.start > earliest ||
+              (upcoming && window.start === earliest)) continue;
+          const clipB = byId.get(transition.clipBId);
+          if (!clipB || !isEligibleClip(clipA) || !isEligibleClip(clipB)) continue;
+          earliest = window.start;
+          upcoming = { clipA, clipB, edge: transition.edge, transitionId: transition.id, progress: 0 };
+          continue;
+        }
+        if (!transitionBridge.isTimeInTransition(transition, clipA, time)) continue;
         const clipB = transition.clipBId ? byId.get(transition.clipBId) : undefined;
         if (isEligibleClip(clipA) && (!transition.clipBId || (clipB && isEligibleClip(clipB)))) {
           const progress = transitionBridge.calculateProgress(
@@ -1940,7 +1957,7 @@ export const getTransitionAtTime = (
       }
     }
 
-    return null;
+    return upcoming;
   } catch {
     return null;
   }

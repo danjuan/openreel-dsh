@@ -638,6 +638,10 @@ export class TransitionBridge {
     );
   }
 
+  getTransitionWindow(transition: Transition, clipA: Clip) {
+    return this.transitionEngine?.getTransitionWindow(transition, clipA);
+  }
+
   /**
    * Check if a time position is within a transition
    *
