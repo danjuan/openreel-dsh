@@ -1,6 +1,7 @@
 import "../../../test/install-local-storage-mock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -121,5 +122,24 @@ describe("MaskSection professional workflow", () => {
       expect(masks[1]).toMatchObject({ type: "drawn", opacity: 0.42 });
       expect(useProjectStore.getState().project.masks).toHaveLength(2);
     });
+  });
+
+  it("keeps other clips' masks after preview loads one clip and refreshes on undo", async () => {
+    const initial = project();
+    const other = { ...clip(), id: "other", startTime: 5 };
+    initial.timeline.tracks[0].clips.push(other);
+    const retained = engine.createShapeMask(other.id, { type: "rectangle", x: 0, y: 0, width: 1, height: 1 });
+    const current = engine.createShapeMask(CLIP_ID, { type: "ellipse", cx: 0.5, cy: 0.5, rx: 0.3, ry: 0.3 });
+    useProjectStore.getState().loadProject({ ...initial, masks: [retained, current] });
+    render(<MaskSection clipId={CLIP_ID} />);
+    await screen.findByText("Masks (1)");
+    engine.loadMasks([current]);
+    fireEvent.click(screen.getByRole("button", { name: "Add custom path mask" }));
+    await screen.findByText("Masks (2)");
+    expect(useProjectStore.getState().project.masks).toContainEqual(retained);
+    await act(async () => { await useProjectStore.getState().undo(); });
+    expect(screen.getByText("Masks (1)")).toBeInTheDocument();
+    await act(async () => { await useProjectStore.getState().redo(); });
+    expect(screen.getByText("Masks (2)")).toBeInTheDocument();
   });
 });

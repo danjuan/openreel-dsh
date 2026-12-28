@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useCallback } from "react";
+import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from "react";
 import { ToolcraftContextMenu as ContextMenu } from "@openreel/ui";
 import { Box, Image, Layers } from "@/icons/lucide-compat";
 import type { Clip, Track, TransitionType } from "@openreel/core";
@@ -85,7 +85,6 @@ export const ClipComponent = React.memo(function ClipComponent({
   const isCompoundClip = Boolean(compoundClipId);
   const [isDragging, setIsDragging] = useState(false);
   const [isPendingDrag, setIsPendingDrag] = useState(false);
-  const [dragOffset, setDragOffset] = useState(0);
   const [dragYOffset, setDragYOffset] = useState(0);
   const [isInvalidDrop, setIsInvalidDrop] = useState(false);
   const [isTrimming, setIsTrimming] = useState(false);
@@ -105,9 +104,10 @@ export const ClipComponent = React.memo(function ClipComponent({
     startTime: clip.startTime,
     duration: clip.duration,
   });
-  const dragStartRef = useRef<{ mouseY: number; clipY: number; scrollTop: number }>({
+  const dragStartRef = useRef({
+    offset: 0,
     mouseY: 0,
-    clipY: 0,
+    startTime: clip.startTime,
     scrollTop: 0,
   });
   const mousePositionRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -155,16 +155,16 @@ export const ClipComponent = React.memo(function ClipComponent({
     e.stopPropagation();
 
     const rect = clipRef.current?.parentElement?.getBoundingClientRect();
-    const clipRect = clipRef.current?.getBoundingClientRect();
-    if (!rect || !clipRect) return;
+    if (!rect) return;
 
     const clickX = e.clientX - rect.left;
     const clipStartX = clip.startTime * pixelsPerSecond;
-    setDragOffset(clickX - clipStartX);
 
+    pendingDropRef.current = { time: clip.startTime };
     dragStartRef.current = {
+      offset: clickX - clipStartX,
       mouseY: e.clientY,
-      clipY: clipRect.top - rect.top,
+      startTime: clip.startTime,
       scrollTop: timelineRef.current?.scrollTop || 0,
     };
     mousePositionRef.current = { x: e.clientX, y: e.clientY };
@@ -432,45 +432,15 @@ export const ClipComponent = React.memo(function ClipComponent({
     };
   }, [isPendingDrag, clip.id, onSelect]);
 
-  useEffect(() => {
+  // Movement needs fresh geometry, snap targets and callbacks each frame.
+  // Keep the listeners and history group alive for the entire gesture.
+  const dragHandlers = useRef<{
+    move: (event: MouseEvent) => void;
+    finish: () => Promise<void>;
+  } | null>(null);
+
+  useLayoutEffect(() => {
     if (!isDragging) return;
-
-    // Wrap the entire drag in a single history group so undo collapses
-    // all the per-frame moves (and any companion clips) into one step.
-    const projectStore = useProjectStore.getState();
-    projectStore.beginHistoryGroup(
-      multiDragSnapshotRef.current.length > 0 ? "Move clips" : "Move clip",
-    );
-
-    let animationFrameId: number | null = null;
-
-    const scrollLoop = () => {
-      if (!timelineRef.current) {
-        animationFrameId = requestAnimationFrame(scrollLoop);
-        return;
-      }
-
-      const timeline = timelineRef.current;
-      const timelineRect = timeline.getBoundingClientRect();
-      const mouseY = mousePositionRef.current.y;
-      const timelineTop = timelineRect.top;
-      const timelineBottom = timelineRect.bottom;
-      const canScrollUp = timeline.scrollTop > 0;
-      const canScrollDown = timeline.scrollTop < timeline.scrollHeight - timeline.clientHeight;
-
-      const distanceFromTop = mouseY - timelineTop;
-      const distanceFromBottom = timelineBottom - mouseY;
-
-      if (distanceFromTop < AUTO_SCROLL_THRESHOLD && canScrollUp) {
-        timeline.scrollTop -= AUTO_SCROLL_SPEED;
-      } else if (distanceFromBottom < AUTO_SCROLL_THRESHOLD && canScrollDown) {
-        timeline.scrollTop += AUTO_SCROLL_SPEED;
-      }
-
-      animationFrameId = requestAnimationFrame(scrollLoop);
-    };
-
-    animationFrameId = requestAnimationFrame(scrollLoop);
 
     const flushPendingCommit = () => {
       moveCommitRafRef.current = null;
@@ -479,7 +449,7 @@ export const ClipComponent = React.memo(function ClipComponent({
       commit?.();
     };
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const move = (e: MouseEvent) => {
       mousePositionRef.current.x = e.clientX;
       mousePositionRef.current.y = e.clientY;
 
@@ -487,7 +457,7 @@ export const ClipComponent = React.memo(function ClipComponent({
       const timelineRect = timelineRef.current?.getBoundingClientRect();
       if (!rect || !timelineRect) return;
 
-      const x = e.clientX - rect.left - dragOffset;
+      const x = e.clientX - rect.left - dragStartRef.current.offset;
       const rawTime = Math.max(0, x / pixelsPerSecond);
 
       const dragSnapSettings = { ...snapSettings, snapToPlayhead: false };
@@ -534,7 +504,7 @@ export const ClipComponent = React.memo(function ClipComponent({
       // dragging lag and eventually exhaust memory. We keep the latest move
       // in a ref and flush it once per frame.
       const moveTime = snapResult.time;
-      const baseStartTime = clip.startTime;
+      const baseStartTime = dragStartRef.current.startTime;
       const companions = multiDragSnapshotRef.current;
       pendingCommitRef.current = () => {
         onMoveClip(clip.id, moveTime, undefined);
@@ -554,18 +524,7 @@ export const ClipComponent = React.memo(function ClipComponent({
       onSnapIndicator(snapResult.snapped && snapResult.snapPoint ? snapResult.snapPoint.time : null);
     };
 
-    let groupClosed = false;
-    const closeGroup = () => {
-      if (groupClosed) return;
-      groupClosed = true;
-      projectStore.endHistoryGroup();
-    };
-
-    const handleMouseUp = async () => {
-      if (animationFrameId !== null) {
-        cancelAnimationFrame(animationFrameId);
-      }
-
+    const finish = async () => {
       // Flush any move queued for the next frame so the clip settles at the
       // final dragged position instead of one frame behind.
       if (moveCommitRafRef.current !== null) {
@@ -577,18 +536,87 @@ export const ClipComponent = React.memo(function ClipComponent({
       pendingCommit?.();
 
       const { time, targetTrackId } = pendingDropRef.current;
-      await onMoveClip(clip.id, time, targetTrackId ?? track.id);
+      try {
+        await onMoveClip(clip.id, time, targetTrackId ?? track.id);
+      } finally {
+        setIsDragging(false);
+        setDragYOffset(0);
+        setIsInvalidDrop(false);
+        onSnapIndicator(null);
+        multiDragSnapshotRef.current = [];
+      }
+    };
 
-      setIsDragging(false);
-      setDragYOffset(0);
-      setIsInvalidDrop(false);
-      onSnapIndicator(null);
-      multiDragSnapshotRef.current = [];
-      closeGroup();
+    dragHandlers.current = { move, finish };
+    return () => { dragHandlers.current = null; };
+  }, [
+    isDragging, timelineRef, pixelsPerSecond, snapSettings, clip.id, clip.duration,
+    allTracks, trackHeights, track.id, onMoveClip, onSnapIndicator,
+  ]);
+
+  useEffect(() => {
+    if (!isDragging) return;
+
+    // Wrap the entire drag in a single history group so undo collapses
+    // all the per-frame moves (and any companion clips) into one step.
+    const projectStore = useProjectStore.getState();
+    projectStore.beginHistoryGroup(
+      multiDragSnapshotRef.current.length > 0 ? "Move clips" : "Move clip",
+    );
+
+    let animationFrameId: number | null = null;
+
+    const scrollLoop = () => {
+      if (!timelineRef.current) {
+        animationFrameId = requestAnimationFrame(scrollLoop);
+        return;
+      }
+
+      const timeline = timelineRef.current;
+      const timelineRect = timeline.getBoundingClientRect();
+      const mouseY = mousePositionRef.current.y;
+      const timelineTop = timelineRect.top;
+      const timelineBottom = timelineRect.bottom;
+      const canScrollUp = timeline.scrollTop > 0;
+      const canScrollDown = timeline.scrollTop < timeline.scrollHeight - timeline.clientHeight;
+
+      const distanceFromTop = mouseY - timelineTop;
+      const distanceFromBottom = timelineBottom - mouseY;
+
+      if (distanceFromTop < AUTO_SCROLL_THRESHOLD && canScrollUp) {
+        timeline.scrollTop -= AUTO_SCROLL_SPEED;
+      } else if (distanceFromBottom < AUTO_SCROLL_THRESHOLD && canScrollDown) {
+        timeline.scrollTop += AUTO_SCROLL_SPEED;
+      }
+
+      animationFrameId = requestAnimationFrame(scrollLoop);
+    };
+
+    animationFrameId = requestAnimationFrame(scrollLoop);
+
+    let groupClosed = false;
+    const closeGroup = () => {
+      if (groupClosed) return;
+      groupClosed = true;
+      projectStore.endHistoryGroup();
+    };
+
+    const handleMouseMove = (event: MouseEvent) => dragHandlers.current?.move(event);
+    const handleMouseUp = async () => {
+      if (animationFrameId !== null) {
+        cancelAnimationFrame(animationFrameId);
+      }
+
+      window.removeEventListener("mousemove", handleMouseMove);
+      try {
+        await dragHandlers.current?.finish();
+      } finally {
+        closeGroup();
+      }
     };
 
     window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
+    window.addEventListener("mouseup", handleMouseUp, { once: true });
 
     return () => {
       if (animationFrameId !== null) {
@@ -600,21 +628,10 @@ export const ClipComponent = React.memo(function ClipComponent({
       }
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
+      pendingCommitRef.current = null;
       closeGroup();
     };
-  }, [
-    isDragging,
-    dragOffset,
-    pixelsPerSecond,
-    clip.id,
-    track.id,
-    allTracks,
-    trackHeights,
-    timelineRef,
-    snapSettings,
-    onMoveClip,
-    onSnapIndicator,
-  ]);
+  }, [isDragging, timelineRef]);
 
   useEffect(() => {
     if (!isTrimming || !trimEdge || !onTrimClip) return;

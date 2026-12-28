@@ -389,8 +389,7 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
   const getAllTextClips = useProjectStore((s) => s.getAllTextClips);
   const [selectedMaskId, setSelectedMaskId] = useState<string | null>(null);
   const [expandedMasks, setExpandedMasks] = useState<Set<string>>(new Set());
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [maskEngine, setMaskEngine] =
+  const [engine, setMaskEngine] =
     useState<import("@openreel/core").MaskEngine | null>(null);
 
   // Gather all clips on the timeline as potential matte sources.
@@ -438,81 +437,42 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
     };
   }, [getMaskEngine]);
 
-  const masks = useMemo(() => {
-    if (!maskEngine) return [];
-    return maskEngine.getMasksForClip(clipId);
-  }, [maskEngine, clipId, refreshKey]);
+  // The renderer also uses the engine and loads a single clip at a time.
+  // Only the project snapshot contains every clip's masks, including undo/redo.
+  const projectMasks = useMemo(() => (project.masks ?? []).map(mask => {
+    if (mask.clipId !== clipId || mask.type !== "track-matte" || !mask.sourceClipId) return mask;
+    // Bounds are derived for the inspector without creating a history item.
+    for (const track of project.timeline.tracks) {
+      const source = track.clips.find(clip => clip.id === mask.sourceClipId);
+      if (source) return { ...mask, path: boundsPathFromTransform(source.transform) };
+    }
+    const text = getAllTextClips().find(clip => clip.id === mask.sourceClipId);
+    return text ? { ...mask, path: boundsPathFromTransform(text.transform) } : mask;
+  }), [project, clipId, getAllTextClips]);
 
-  // Keep track-matte mask paths in sync with their source clip's
-  // transform. We re-derive the path whenever the project changes —
-  // simple "bounds" mode only for now; alpha/luminance modes require
-  // a deeper render-pipeline integration that's tracked separately.
-  useEffect(() => {
-    if (!maskEngine) return;
-    const trackMattes = masks.filter((m) => m.type === "track-matte");
-    if (trackMattes.length === 0) return;
-    let didChange = false;
-    for (const mask of trackMattes) {
-      if (!mask.sourceClipId) continue;
-      // Find source clip's transform across regular and text clips.
-      let transform:
-        | { position: { x: number; y: number }; scale: { x: number; y: number } }
-        | null = null;
-      for (const track of project.timeline.tracks) {
-        const c = track.clips.find((cc) => cc.id === mask.sourceClipId);
-        if (c) {
-          transform = {
-            position: c.transform.position,
-            scale: c.transform.scale,
-          };
-          break;
-        }
-      }
-      if (!transform) {
-        try {
-          const texts = getAllTextClips();
-          const tc = texts.find((t) => t.id === mask.sourceClipId);
-          if (tc) {
-            transform = {
-              position: tc.transform.position,
-              scale: tc.transform.scale,
-            };
-          }
-        } catch {
-          /* ignore */
-        }
-      }
-      if (!transform) continue;
-      const nextPath = boundsPathFromTransform(transform);
-      const prev = mask.path;
-      // Cheap stringify-equality check — paths are tiny.
-      if (JSON.stringify(prev) !== JSON.stringify(nextPath)) {
-        maskEngine.updateMaskPath(mask.id, nextPath);
-        didChange = true;
-      }
-    }
-    if (didChange) {
-      // Don't tick the project modifiedAt here — this is a derived
-      // refresh, not a user edit. We only bump refreshKey locally so
-      // the inspector re-renders.
-      setRefreshKey((k) => k + 1);
-    }
-  }, [maskEngine, masks, project, getAllTextClips]);
+  const masks = useMemo(
+    () => projectMasks.filter(mask => mask.clipId === clipId),
+    [projectMasks, clipId],
+  );
 
-  const triggerRefresh = useCallback(() => {
-    setRefreshKey((k) => k + 1);
-    if (maskEngine) {
-      void useProjectStore.getState().executeAction({
-        type: "mask/setAll",
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        params: { masks: maskEngine.getAllMasks() },
-      });
-    }
-  }, [maskEngine]);
+  const beginEdit = useCallback(() => {
+    engine?.loadMasks(projectMasks);
+    return engine;
+  }, [engine, projectMasks]);
+
+  const commitMasks = useCallback(() => {
+    if (!engine) return;
+    void useProjectStore.getState().executeAction({
+      type: "mask/setAll",
+      id: crypto.randomUUID(),
+      timestamp: Date.now(),
+      params: { masks: engine.getAllMasks() },
+    });
+  }, [engine]);
 
   const handleAddShapeMask = useCallback(
     (shapeType: MaskShapeType) => {
+      const maskEngine = beginEdit();
       if (!maskEngine) return;
 
       const shapes: Record<MaskShapeType, MaskShape> = {
@@ -538,13 +498,14 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
       const mask = maskEngine.createShapeMask(clipId, shapes[shapeType]);
       setSelectedMaskId(mask.id);
       setExpandedMasks((prev) => new Set([...prev, mask.id]));
-      triggerRefresh();
+      commitMasks();
     },
-    [maskEngine, clipId, triggerRefresh],
+    [beginEdit, clipId, commitMasks],
   );
 
   const handleDeleteMask = useCallback(
     (maskId: string) => {
+      const maskEngine = beginEdit();
       if (!maskEngine) return;
       maskEngine.deleteMask(maskId);
       if (selectedMaskId === maskId) {
@@ -555,60 +516,66 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
         next.delete(maskId);
         return next;
       });
-      triggerRefresh();
+      commitMasks();
     },
-    [maskEngine, selectedMaskId, triggerRefresh],
+    [beginEdit, selectedMaskId, commitMasks],
   );
 
   const handleDuplicateMask = useCallback(
     (mask: Mask) => {
+      const maskEngine = beginEdit();
       if (!maskEngine) return;
       const newMask = maskEngine.duplicateMask(mask.id, clipId);
       if (!newMask) return;
       setSelectedMaskId(newMask.id);
       setExpandedMasks((prev) => new Set([...prev, newMask.id]));
-      triggerRefresh();
+      commitMasks();
     },
-    [maskEngine, clipId, triggerRefresh],
+    [beginEdit, clipId, commitMasks],
   );
 
   const handleUpdateFeathering = useCallback(
     (maskId: string, value: number) => {
+      const maskEngine = beginEdit();
       if (!maskEngine) return;
       maskEngine.setFeathering(maskId, value);
-      triggerRefresh();
+      commitMasks();
     },
-    [maskEngine, triggerRefresh],
+    [beginEdit, commitMasks],
   );
 
   const handleUpdateExpansion = useCallback(
     (maskId: string, value: number) => {
+      const maskEngine = beginEdit();
       if (!maskEngine) return;
       maskEngine.setExpansion(maskId, value);
-      triggerRefresh();
+      commitMasks();
     },
-    [maskEngine, triggerRefresh],
+    [beginEdit, commitMasks],
   );
 
   const handleUpdateOpacity = useCallback(
     (maskId: string, value: number) => {
+      const maskEngine = beginEdit();
       if (!maskEngine) return;
       maskEngine.setOpacity(maskId, value);
-      triggerRefresh();
+      commitMasks();
     },
-    [maskEngine, triggerRefresh],
+    [beginEdit, commitMasks],
   );
 
   const handleUpdatePath = useCallback(
     (maskId: string, path: BezierPath) => {
+      const maskEngine = beginEdit();
       if (!maskEngine || path.points.length < 3) return;
       maskEngine.updateMaskPath(maskId, path);
-      triggerRefresh();
+      commitMasks();
     },
-    [maskEngine, triggerRefresh],
+    [beginEdit, commitMasks],
   );
 
   const handleAddDrawnMask = useCallback(() => {
+    const maskEngine = beginEdit();
     if (!maskEngine) return;
     const mask = maskEngine.createDrawnMask(clipId, {
       closed: true,
@@ -623,22 +590,24 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
     });
     setSelectedMaskId(mask.id);
     setExpandedMasks((prev) => new Set([...prev, mask.id]));
-    triggerRefresh();
-  }, [clipId, maskEngine, triggerRefresh]);
+    commitMasks();
+  }, [clipId, beginEdit, commitMasks]);
 
   const handleToggleInvert = useCallback(
     (maskId: string) => {
+      const maskEngine = beginEdit();
       if (!maskEngine) return;
       const mask = maskEngine.getMask(maskId);
       if (mask) {
         maskEngine.setInverted(maskId, !mask.inverted);
-        triggerRefresh();
+        commitMasks();
       }
     },
-    [maskEngine, triggerRefresh],
+    [beginEdit, commitMasks],
   );
 
   const handleAddTrackMatte = useCallback(() => {
+    const maskEngine = beginEdit();
     if (!maskEngine) return;
     // Default to the first available source clip that isn't ourselves.
     const firstAvailable = matteSourceOptions.find((o) => o.id !== clipId);
@@ -649,8 +618,8 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
     );
     setSelectedMaskId(mask.id);
     setExpandedMasks((prev) => new Set([...prev, mask.id]));
-    triggerRefresh();
-  }, [maskEngine, clipId, matteSourceOptions, triggerRefresh]);
+    commitMasks();
+  }, [beginEdit, clipId, matteSourceOptions, commitMasks]);
 
   const handleSetMatteSource = useCallback(
     (
@@ -658,11 +627,12 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
       sourceClipId: string,
       matteSource: "alpha" | "luminance" | "bounds",
     ) => {
+      const maskEngine = beginEdit();
       if (!maskEngine) return;
       maskEngine.setMatteSource(maskId, sourceClipId, matteSource);
-      triggerRefresh();
+      commitMasks();
     },
-    [maskEngine, triggerRefresh],
+    [beginEdit, commitMasks],
   );
 
   const toggleMaskExpanded = (maskId: string) => {
@@ -678,14 +648,15 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
   };
 
   const handleResetMasks = useCallback(() => {
+    const maskEngine = beginEdit();
     if (!maskEngine) return;
     for (const mask of masks) {
       maskEngine.deleteMask(mask.id);
     }
     setSelectedMaskId(null);
     setExpandedMasks(new Set());
-    triggerRefresh();
-  }, [maskEngine, masks, triggerRefresh]);
+    commitMasks();
+  }, [beginEdit, masks, commitMasks]);
 
   return (
     <div className="space-y-3">

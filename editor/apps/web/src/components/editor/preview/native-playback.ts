@@ -1,0 +1,91 @@
+import { seekFrame } from "./seek-frame";
+
+// Resolve startup readiness before taking control of the shared clock.
+// A failed or superseded seek must not stop another playback path.
+export async function prepareNativeStart(
+  video: HTMLVideoElement,
+  target: number,
+  stale: () => boolean,
+): Promise<boolean> {
+  if (stale() || video.error) return false;
+  if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+      Math.abs(video.currentTime - target) <= 0.1) return true;
+  return seekFrame(video, target, stale);
+}
+
+// Use RAF normally. If the compositor skips callbacks while the visible
+// document can still run JS, sample the audio clock again within one 30 fps
+// frame. Never issue the next request while composition is still in flight.
+export function startNativeFrameLoop(
+  draw: () => Promise<void>,
+  onError: (error: unknown) => void,
+): () => void {
+  const frameMs = 1000 / 30;
+  let nextDeadline = performance.now() + frameMs;
+  let stopped = false;
+  let cancel: () => void;
+  function schedule() {
+    if (stopped) return;
+    let pending = true;
+    const handle = requestAnimationFrame(() => run(false));
+    const deadline = window.setTimeout(() => {
+      if (!document.hidden) run(true);
+    }, Math.max(0, nextDeadline - performance.now()));
+
+    cancel = () => {
+      pending = false;
+      cancelAnimationFrame(handle);
+      window.clearTimeout(deadline);
+    };
+
+    function run(fallback: boolean) {
+      // A cancelled callback may already be in the browser's frame queue.
+      if (!pending || stopped) return;
+      cancel();
+      // Include the cost of drawing in the deadline. Do not accumulate timer
+      // jitter, and do not burst through missed frames after a long pause.
+      const now = performance.now();
+      nextDeadline = fallback ? Math.max(nextDeadline + frameMs, now + frameMs / 2) : now + frameMs;
+      void draw().then(schedule, error => {
+        if (!stopped) onError(error);
+      });
+    }
+  }
+  schedule();
+  return () => {
+    stopped = true;
+    cancel();
+  };
+}
+
+// A primed cut can be drawn before the browser resolves play(). A late
+// confirmation or a slow seek must never block the next timeline sample.
+export function createNativeVideoSync() {
+  const pendingPlay = new WeakSet<HTMLVideoElement>();
+  const correcting = new WeakSet<HTMLVideoElement>();
+
+  return (video: HTMLVideoElement, target: number, rate: number, held = false): boolean => {
+    if (video.error || video.readyState < HTMLMediaElement.HAVE_METADATA) return false;
+    if (held && !video.paused) video.pause();
+    if (video.seeking) return false;
+    // Present the first decoded frame after a correction even if the seek took
+    // longer than the drift tolerance. Repeatedly seeking would starve drawing.
+    const justCorrected = correcting.has(video);
+    if (!justCorrected && Math.abs(video.currentTime - target) > 0.1) {
+      video.currentTime = target;
+      correcting.add(video);
+    }
+    if (!held) {
+      if (video.playbackRate !== rate) video.playbackRate = rate;
+      if (video.paused && !pendingPlay.has(video)) {
+        pendingPlay.add(video);
+        const settled = () => pendingPlay.delete(video);
+        // A cut, pause or eviction can legitimately abort an in-flight play.
+        void video.play().then(settled, settled);
+      }
+    }
+    if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return false;
+    correcting.delete(video);
+    return true;
+  };
+}

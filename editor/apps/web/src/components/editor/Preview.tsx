@@ -2,6 +2,7 @@ import { playbackProject } from "../../stores/project/media-jobs";
 import { drawTransitionComposition } from "./preview/transition-composition";
 import { seekFrame } from "./preview/seek-frame";
 import { needsAudioRemap } from "@openreel/core/audio/clip-audio-time";
+import { createNativeVideoSync, prepareNativeStart, startNativeFrameLoop } from "./preview/native-playback";
 import { nativeVideoWindow, PreviewAudioWindow } from "./preview/playback-window";
 import { trackOverview } from "./timeline/track-overview";
 import { createMediaBunnySource, localMediaElementUrl, localMediaSource } from "@openreel/core/media/local-media-source";
@@ -41,9 +42,7 @@ import { useThemeStore } from "../../stores/theme-store";
 import { getRenderBridge } from "../../bridges/render-bridge";
 import { getEffectsBridge } from "../../bridges/effects-bridge";
 import {
-  RendererFactory,
   type Renderer,
-  isWebGPUSupported,
   sourceTimeForClip,
   getMasterClock,
   getRealtimeAudioGraph,
@@ -52,7 +51,6 @@ import {
   splitProfileAwareNoiseReductionEffects,
   resolveClipAudioEffects as resolveTimelineClipAudioEffects,
   resolveClipVolumeAutomation,
-  getParticleEngine,
   MotionRenderer,
   type Effect,
   type AudioEffectParams,
@@ -102,6 +100,7 @@ import {
   previewQualityScale,
   PREVIEW_QUALITY_OPTIONS,
 } from "./preview/index";
+import { previewViewport, useParticleEffects, usePreviewRenderer } from "./preview/preview-state";
 import { snapCanvasPosition } from "./preview/canvas-snapping";
 import { captureNativeVideoFrame } from "./preview/video-frame";
 import { editingFrameDurationMs } from "./editing-frame-rate";
@@ -476,7 +475,7 @@ const drawComposedTransition = (
   time: number,
   active: () => boolean = () => true,
 ) => {
-  const { project } = useProjectStore.getState();
+  const project = playbackProject(useProjectStore.getState().project);
   return drawTransitionComposition(ctx, useEngineStore.getState().videoEngine, project, time,
     () => active() && playbackProject(useProjectStore.getState().project) === project);
 };
@@ -671,8 +670,6 @@ export const Preview: React.FC = () => {
       tracks: timelineTracksRef.current,
     }), []);
 
-  const rendererRef = useRef<Renderer | null>(null);
-  const rendererInitializedRef = useRef<boolean>(false);
   const motionRendererRef = useRef<MotionRenderer | null>(null);
   const motionAssetBitmapCacheRef = useRef<Map<string, ImageBitmap>>(new Map());
 
@@ -683,9 +680,8 @@ export const Preview: React.FC = () => {
 
   const [isMuted, setIsMuted] = useState(false);
   const [isRenderBridgeReady, setIsRenderBridgeReady] = useState(false);
-  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0, left: 0, top: 0 });
   const [videoAreaSize, setVideoAreaSize] = useState({ width: 0, height: 0 });
-  const [, setRendererType] = useState<string>("none");
   const [isMaximized, setIsMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -844,9 +840,14 @@ export const Preview: React.FC = () => {
   // Track canvas size changes for resize handles positioning
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const overlay = overlayRef.current;
+    if (!canvas || !overlay) return;
 
-    return observePiBox(canvas, setCanvasSize);
+    return observePiBox(canvas, size => {
+      const frame = overlay.getBoundingClientRect();
+      const rect = canvas.getBoundingClientRect();
+      setCanvasSize({ ...size, left: rect.left - frame.left, top: rect.top - frame.top });
+    });
   }, []);
 
   useEffect(() => {
@@ -1115,21 +1116,7 @@ export const Preview: React.FC = () => {
     locked: pathLocked,
   } = useClipMotionPath(motionPathMode ? motionPathClipId : null);
 
-  const particleEngine = React.useMemo(() => getParticleEngine(), []);
-  const [particleUpdateTrigger, setParticleUpdateTrigger] = React.useState(
-    () => particleEngine.getChangeVersion()
-  );
-
-  React.useEffect(() => {
-    const unsubscribe = particleEngine.onEffectsChange(() => {
-      setParticleUpdateTrigger(particleEngine.getChangeVersion());
-    });
-    return unsubscribe;
-  }, [particleEngine]);
-
-  const particleEffects = React.useMemo(() => {
-    return particleEngine.getAllEffects();
-  }, [particleEngine, particleUpdateTrigger]);
+  const particleEffects = useParticleEffects();
 
   // Calculate the actual end time for playback (where clips actually end)
   // This needs to recalculate whenever the timeline changes
@@ -1207,23 +1194,7 @@ export const Preview: React.FC = () => {
     };
   }, [releaseScrubVideoElements, releaseVideoElement]);
 
-  // Set canvas internal resolution ONLY when project settings change
-  // This follows the WebGPU best practice of keeping internal resolution fixed
-  // and using CSS/transforms for display scaling (prevents flickering during resize)
-  // Using useLayoutEffect to ensure canvas size is set before first paint
-  React.useLayoutEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    // Always ensure canvas has correct size
-    if (
-      canvas.width !== previewRes.width ||
-      canvas.height !== previewRes.height
-    ) {
-      canvas.width = previewRes.width;
-      canvas.height = previewRes.height;
-    }
-  }, [previewRes.width, previewRes.height]);
+  const rendererRef = usePreviewRenderer(canvasRef, previewRes);
 
   useEffect(() => {
     if (isRenderBridgeReady && canvasRef.current) {
@@ -1231,72 +1202,6 @@ export const Preview: React.FC = () => {
       bridge.setCanvas(canvasRef.current);
     }
   }, [isRenderBridgeReady]);
-
-  /**
-   * Initialize WebGPU renderer for GPU-accelerated rendering (once on mount)
-   */
-  useEffect(() => {
-    if (rendererInitializedRef.current || !canvasRef.current) return;
-
-    const initializeRenderer = async () => {
-      try {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-
-        const factory = RendererFactory.getInstance();
-        const renderer = await factory.createRenderer({
-          canvas,
-          width: previewRes.width,
-          height: previewRes.height,
-          preferredRenderer: isWebGPUSupported() ? "webgpu" : "canvas2d",
-        });
-
-        rendererRef.current = renderer;
-        rendererInitializedRef.current = true;
-        setRendererType(renderer.type);
-
-        renderer.onDeviceLost(() => {
-          console.warn("[Preview] GPU device lost, attempting recovery...");
-          renderer.recreateDevice().then((success) => {
-            if (!success) {
-              console.error("[Preview] Failed to recover GPU device");
-              setRendererType("canvas2d");
-            }
-          });
-        });
-      } catch (error) {
-        console.warn("[Preview] Failed to initialize GPU renderer:", error);
-        setRendererType("canvas2d");
-      }
-    };
-
-    initializeRenderer();
-
-    return () => {
-      if (rendererRef.current) {
-        rendererRef.current.destroy();
-        rendererRef.current = null;
-        rendererInitializedRef.current = false;
-      }
-    };
-  }, []);
-
-  /**
-   * Handle canvas resize events
-   *
-   * Update preview at 60fps when dragging to resize
-   */
-  useEffect(() => {
-    if (rendererRef.current && canvasRef.current) {
-      const canvas = canvasRef.current;
-      if (
-        canvas.width !== previewRes.width ||
-        canvas.height !== previewRes.height
-      ) {
-        rendererRef.current.resize(previewRes.width, previewRes.height);
-      }
-    }
-  }, [previewRes.width, previewRes.height]);
 
   const rateRef = useRef(playbackRate);
   const startPositionRef = useRef(playheadPosition);
@@ -2595,6 +2500,11 @@ export const Preview: React.FC = () => {
         releaseVideoElement(entry);
         videoCache.delete(id);
       };
+      const releaseNativeCaches = () => {
+        for (const id of videoCache.keys()) releaseNativeVideo(id);
+        for (const bitmap of imageBitmapCache.values()) bitmap.close();
+        imageBitmapCache.clear();
+      };
 
       const loadVideoForClip = (
         clip: (typeof clips)[number]["clip"],
@@ -2660,6 +2570,20 @@ export const Preview: React.FC = () => {
       if (activeStartClip) await videoCache.get(activeStartClip.clip.id)?.ready;
       if (!current()) return () => {};
 
+      const sourceAt = (clip: (typeof clips)[number]["clip"], time: number) =>
+        sourceTimeForClip(clip, Math.max(0, Math.min(clip.duration, time - clip.startTime)));
+      const startupVideo = activeStartClip && videoCache.get(activeStartClip.clip.id)?.video;
+      const startupTime = activeStartClip ? sourceAt(activeStartClip.clip, startPosition) : 0;
+      if (activeStartClip) {
+        const ready = startupVideo && await prepareNativeStart(startupVideo, startupTime, () => !current());
+        if (!current()) return () => {};
+        if (!ready) {
+          nativePlaybackActiveRef.current = false;
+          releaseNativeCaches();
+          throw new Error("First native frame unavailable");
+        }
+      }
+
       const masterClock = getMasterClock();
       masterClock.setDuration(actualEndTime);
       masterClock.seek(startPosition);
@@ -2690,7 +2614,8 @@ export const Preview: React.FC = () => {
       audioGraph.seekTo(startPosition);
 
       let isActive = true;
-      let rafId: number | null = null;
+      let stopFrames: (() => void) | undefined;
+      const syncVideo = createNativeVideoSync();
 
       const findClipAtTime = (time: number) => {
         for (const { clip, mediaItem } of clips) {
@@ -2703,82 +2628,6 @@ export const Preview: React.FC = () => {
 
       const findNativeClipById = (clipId: string) =>
         clips.find(({ clip }) => clip.id === clipId) ?? null;
-
-      const waitForDrawableVideoFrame = async (
-        video: HTMLVideoElement,
-        timeoutMs = 300,
-      ): Promise<void> => {
-        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-          return;
-        }
-
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          let timeoutId: ReturnType<typeof setTimeout> | null = null;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            if (timeoutId) clearTimeout(timeoutId);
-            video.removeEventListener("loadeddata", finish);
-            video.removeEventListener("canplay", finish);
-            resolve();
-          };
-          video.addEventListener("loadeddata", finish);
-          video.addEventListener("canplay", finish);
-          timeoutId = setTimeout(finish, timeoutMs);
-        });
-      };
-
-      const syncVideoToClipTime = async (
-        video: HTMLVideoElement,
-        clip: (typeof clips)[0]["clip"],
-        time: number,
-      ): Promise<void> => {
-        const localTime = Math.max(
-          0,
-          Math.min(clip.duration, time - clip.startTime),
-        );
-        const sourceTime = sourceTimeForClip(clip, localTime);
-        const videoTime = sourceTime;
-
-        let needsDrawableWait = video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA;
-        if (Math.abs(video.currentTime - videoTime) > 0.1) {
-          needsDrawableWait = true;
-          await new Promise<void>((resolve) => {
-            let settled = false;
-            let timeoutId: ReturnType<typeof setTimeout> | null = null;
-            const finish = () => {
-              if (settled) return;
-              settled = true;
-              if (timeoutId) clearTimeout(timeoutId);
-              video.removeEventListener("seeked", finish);
-              resolve();
-            };
-            video.addEventListener("seeked", finish);
-            timeoutId = setTimeout(finish, 250);
-            video.currentTime = videoTime;
-          });
-        } else if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-          needsDrawableWait = true;
-          video.currentTime = videoTime;
-        }
-
-        if (needsDrawableWait) {
-          await waitForDrawableVideoFrame(video);
-        }
-      };
-
-      const playVideoElement = async (video: HTMLVideoElement): Promise<void> => {
-        if (video.playbackRate !== rateRef.current) video.playbackRate = rateRef.current;
-        if (!video.paused) {
-          return;
-        }
-        try {
-          await video.play();
-        } catch {
-          // The canvas renderer can still draw the current frame if autoplay is blocked.
-        }
-      };
 
       const drawFrame = async () => {
         if (!isActive || !nativePlaybackActiveRef.current) return;
@@ -2820,7 +2669,6 @@ export const Preview: React.FC = () => {
             currentPlayhead >= clip.startTime && currentPlayhead < clip.startTime + clip.duration);
           if (hasImageLayer && await drawComposedTransition(ctx, currentPlayhead,
             () => isActive && nativePlaybackActiveRef.current)) {
-            if (isActive && nativePlaybackActiveRef.current) rafId = requestAnimationFrame(drawFrame);
             return;
           }
           const clipARecord = findNativeClipById(transitionInfo.clipA.id);
@@ -2830,16 +2678,6 @@ export const Preview: React.FC = () => {
 
           if (clipARecord && (!transitionInfo.clipB || clipBRecord)) {
             warmNativeWindow(clipIndex.get(clipARecord.clip.id)!, clipBRecord ?? undefined);
-            const records = clipBRecord
-              ? [clipARecord, clipBRecord]
-              : [clipARecord];
-            await Promise.all(
-              records.map((record) =>
-                loadVideoForClip(record.clip, record.mediaItem),
-              ),
-            );
-            if (!isActive || !nativePlaybackActiveRef.current) return;
-
             const clipACacheId = clipARecord.clip.id;
             const clipBCacheId = clipBRecord?.clip.id;
             const clipAVideo = videoCache.get(clipACacheId)?.video;
@@ -2856,28 +2694,13 @@ export const Preview: React.FC = () => {
               const incomingHeld =
                 Boolean(clipBVideo) && !sameElement && currentPlayhead < cutTime;
 
-              if (outgoingHeld) clipAVideo.pause();
-              if (incomingHeld && clipBVideo) clipBVideo.pause();
-
-              await Promise.all([
-                syncVideoToClipTime(
-                  clipAVideo,
-                  clipARecord.clip,
-                  currentPlayhead,
-                ),
-                clipBVideo && clipBRecord
-                  ? syncVideoToClipTime(
-                      clipBVideo,
-                      clipBRecord.clip,
-                      currentPlayhead,
-                    )
-                  : Promise.resolve(),
-              ]);
-              if (!isActive || !nativePlaybackActiveRef.current) return;
-              if (!outgoingHeld) await playVideoElement(clipAVideo);
-              if (!incomingHeld && clipBVideo) {
-                await playVideoElement(clipBVideo);
-              }
+              // Prepare both sides even if one is seeking. The next tick will
+              // use the live clock, never the time from an earlier decode.
+              const readyA = syncVideo(clipAVideo, sourceAt(clipARecord.clip, currentPlayhead),
+                rateRef.current, outgoingHeld);
+              const readyB = !clipBRecord || !clipBVideo || syncVideo(clipBVideo,
+                sourceAt(clipBRecord.clip, currentPlayhead), rateRef.current, incomingHeld);
+              if (!readyA || !readyB) return;
 
               const blank = transitionInfo.clipB
                 ? null
@@ -2957,9 +2780,6 @@ export const Preview: React.FC = () => {
                 lastPlayheadUpdateRef.current = nowTransition;
                 setPlayheadPosition(currentPlayhead);
               }
-              rafId = requestAnimationFrame(() => {
-                drawFrame();
-              });
               return;
             }
           }
@@ -3059,7 +2879,6 @@ export const Preview: React.FC = () => {
             lastPlayheadUpdateRef.current = nowNoClip;
             setPlayheadPosition(currentPlayhead);
           }
-          rafId = requestAnimationFrame(() => { drawFrame(); });
           return;
         }
 
@@ -3069,14 +2888,7 @@ export const Preview: React.FC = () => {
         const cached = videoCache.get(playbackCacheId);
 
         if (!cached) {
-          await loadVideoForClip(clip, mediaItem);
-          if (!isActive || !nativePlaybackActiveRef.current) return;
-          const nowNoCached = performance.now();
-          if (nowNoCached - lastPlayheadUpdateRef.current >= editingFrameDuration) {
-            lastPlayheadUpdateRef.current = nowNoCached;
-            setPlayheadPosition(currentPlayhead);
-          }
-          rafId = requestAnimationFrame(() => { drawFrame(); });
+          void loadVideoForClip(clip, mediaItem);
           return;
         }
 
@@ -3092,10 +2904,7 @@ export const Preview: React.FC = () => {
 
         const clipLocalTime = currentPlayhead - latestClip.startTime;
         const sourceTime = sourceTimeForClip(latestClip, clipLocalTime);
-        await syncVideoToClipTime(video, latestClip, currentPlayhead);
-        if (!isActive || !nativePlaybackActiveRef.current) return;
-        await playVideoElement(video);
-        if (!isActive || !current()) return;
+        if (!syncVideo(video, sourceTime, rateRef.current)) return;
 
         let transform = scaleTransformPositionForPreview(
           getAnimatedTransform(
@@ -3257,30 +3066,21 @@ export const Preview: React.FC = () => {
             currentPlayhead,
           );
         }
-
-        rafId = requestAnimationFrame(() => {
-          drawFrame();
-        });
       };
 
       const cleanup = (preserveCaches = false) => {
+        if (!isActive) return;
         isActive = false;
         nativePlaybackActiveRef.current = false;
-        if (rafId) cancelAnimationFrame(rafId);
+        stopFrames?.();
+        stopFrames = undefined;
 
         if (preserveCaches) {
           for (const [, entry] of videoCache) {
             entry.video.pause();
           }
         } else {
-          for (const id of videoCache.keys()) releaseNativeVideo(id);
-        }
-
-        if (!preserveCaches) {
-          for (const [, bitmap] of imageBitmapCache) {
-            bitmap.close();
-          }
-          imageBitmapCache.clear();
+          releaseNativeCaches();
         }
 
         videoElementRef.current = null;
@@ -3293,21 +3093,17 @@ export const Preview: React.FC = () => {
         audioGraph.stopScheduler();
       };
 
-      if (activeStartClip) {
-        const startupCacheId = activeStartClip.clip.id;
-        const startupVideo = videoCache.get(startupCacheId)?.video;
-        if (startupVideo) {
-          await syncVideoToClipTime(startupVideo, activeStartClip.clip, startPosition);
-          if (!current()) return () => {};
-          await playVideoElement(startupVideo);
-          if (!current()) return () => {};
-        }
-      }
-
+      // The first decoded frame is ready. Confirmation of play() can be
+      // delayed independently of decoding, just as it can on a later cut.
+      if (startupVideo) syncVideo(startupVideo, startupTime, rateRef.current);
       await masterClock.play();
       if (!current()) return () => {};
       audioGraph.startScheduler(getAudioClipsForScheduler);
-      rafId = requestAnimationFrame(() => { drawFrame(); });
+      stopFrames = startNativeFrameLoop(drawFrame, error => {
+        console.error("[Preview] Native playback failed:", error);
+        cleanup();
+        onEnd();
+      });
 
       return cleanup;
     },
@@ -4287,7 +4083,7 @@ export const Preview: React.FC = () => {
         startPositionRef.current = masterClock.currentTime;
       }
       if (!nativeCleanup && nativePlaybackActiveRef.current) {
-        // Startup may still be waiting for play(). Pause that element now,
+        // Startup may still be waiting for the clock. Pause the element now,
         // before a subsequent playback effect can reuse the cache.
         for (const { video } of nativeVideos.values()) video.pause();
       }
@@ -4317,6 +4113,7 @@ export const Preview: React.FC = () => {
     };
   }, [
     isPlaying,
+    rendererRef,
     canUseNativeVideoPlayback,
     startNativeVideoPlayback,
     actualEndTime,
@@ -4488,14 +4285,17 @@ export const Preview: React.FC = () => {
 
   const activeTextClip = selectedTextClip;
 
+  const viewport = useMemo(
+    () => previewViewport(canvasSize, settings.width, settings.height),
+    [canvasSize, settings.width, settings.height],
+  );
+
   const clipBounds = useMemo(() => {
     const clip = selectedClip || clipAtPlayhead;
-    if (!clip || !canvasRef.current || !overlayRef.current) return null;
+    if (!clip || !viewport) return null;
 
-    const canvas = canvasRef.current;
-    const overlay = overlayRef.current;
-    const overlayRect = overlay.getBoundingClientRect();
-    const canvasRect = canvas.getBoundingClientRect();
+    const { canvasWidth, canvasHeight, actualWidth, actualHeight, displayScale,
+      canvasOffsetX, canvasOffsetY } = viewport;
 
     const clipTransform = clip.transform || {
       position: { x: 0, y: 0 },
@@ -4513,71 +4313,20 @@ export const Preview: React.FC = () => {
         }
       : clipTransform;
 
-    const canvasWidth = settings.width;
-    const canvasHeight = settings.height;
-
-    const canvasAspect = canvasWidth / canvasHeight;
-    const elementAspect = canvasRect.width / canvasRect.height;
-
-    let actualWidth: number;
-    let actualHeight: number;
-    let letterboxOffsetX = 0;
-    let letterboxOffsetY = 0;
-
-    if (elementAspect > canvasAspect) {
-      actualHeight = canvasRect.height;
-      actualWidth = actualHeight * canvasAspect;
-      letterboxOffsetX = (canvasRect.width - actualWidth) / 2;
-    } else {
-      actualWidth = canvasRect.width;
-      actualHeight = actualWidth / canvasAspect;
-      letterboxOffsetY = (canvasRect.height - actualHeight) / 2;
-    }
-
-    const displayScale = actualWidth / canvasWidth;
-
-    const fitMode =
-      !clipTransform.fitMode || clipTransform.fitMode === "none"
-        ? "contain"
-        : clipTransform.fitMode;
     const mediaItem = getMediaItem(clip.mediaId);
-    const mediaWidth = mediaItem?.metadata?.width ?? canvasWidth;
-    const mediaHeight = mediaItem?.metadata?.height ?? canvasHeight;
-
-    let baseWidth: number;
-    let baseHeight: number;
-
-    if (fitMode === "stretch") {
-      baseWidth = canvasWidth;
-      baseHeight = canvasHeight;
-    } else if (fitMode === "cover") {
-      const mediaAspect = mediaWidth / mediaHeight;
-      if (mediaAspect > canvasAspect) {
-        baseHeight = canvasHeight;
-        baseWidth = canvasHeight * mediaAspect;
-      } else {
-        baseWidth = canvasWidth;
-        baseHeight = canvasWidth / mediaAspect;
-      }
-    } else {
-      const mediaAspect = mediaWidth / mediaHeight;
-      if (mediaAspect > canvasAspect) {
-        baseWidth = canvasWidth;
-        baseHeight = canvasWidth / mediaAspect;
-      } else {
-        baseHeight = canvasHeight;
-        baseWidth = canvasHeight * mediaAspect;
-      }
-    }
+    const { width: baseWidth, height: baseHeight } = resolveCanvasFitDimensions(
+      clipTransform.fitMode,
+      mediaItem?.metadata?.width ?? canvasWidth,
+      mediaItem?.metadata?.height ?? canvasHeight,
+      canvasWidth,
+      canvasHeight,
+    );
 
     const clipWidth = baseWidth * transform.scale.x * displayScale;
     const clipHeight = baseHeight * transform.scale.y * displayScale;
 
     const offsetX = transform.position.x * displayScale;
     const offsetY = transform.position.y * displayScale;
-
-    const canvasOffsetX = canvasRect.left - overlayRect.left + letterboxOffsetX;
-    const canvasOffsetY = canvasRect.top - overlayRect.top + letterboxOffsetY;
 
     const centerX = canvasOffsetX + actualWidth / 2 + offsetX;
     const centerY = canvasOffsetY + actualHeight / 2 + offsetY;
@@ -4594,46 +4343,15 @@ export const Preview: React.FC = () => {
   }, [
     selectedClip,
     clipAtPlayhead,
-    settings.width,
-    settings.height,
-    canvasSize,
+    viewport,
     liveTransform,
     getMediaItem,
   ]);
 
   const textClipBounds = useMemo(() => {
-    if (!selectedTextClip || !canvasRef.current || !overlayRef.current)
-      return null;
-
-    const canvas = canvasRef.current;
-    const overlay = overlayRef.current;
-    const overlayRect = overlay.getBoundingClientRect();
-    const canvasRect = canvas.getBoundingClientRect();
-
+    if (!selectedTextClip || !viewport) return null;
     const { transform, style, text } = selectedTextClip;
-
-    const canvasWidth = settings.width;
-    const canvasHeight = settings.height;
-
-    const canvasAspect = canvasWidth / canvasHeight;
-    const elementAspect = canvasRect.width / canvasRect.height;
-
-    let actualWidth: number;
-    let actualHeight: number;
-    let letterboxOffsetX = 0;
-    let letterboxOffsetY = 0;
-
-    if (elementAspect > canvasAspect) {
-      actualHeight = canvasRect.height;
-      actualWidth = actualHeight * canvasAspect;
-      letterboxOffsetX = (canvasRect.width - actualWidth) / 2;
-    } else {
-      actualWidth = canvasRect.width;
-      actualHeight = actualWidth / canvasAspect;
-      letterboxOffsetY = (canvasRect.height - actualHeight) / 2;
-    }
-
-    const displayScale = actualWidth / canvasWidth;
+    const { canvasWidth, canvasHeight, displayScale, canvasOffsetX, canvasOffsetY } = viewport;
 
     const lines = text.split("\n");
     const lineHeight = style.fontSize * style.lineHeight;
@@ -4646,9 +4364,6 @@ export const Preview: React.FC = () => {
 
     const posX = transform.position.x * canvasWidth * displayScale;
     const posY = transform.position.y * canvasHeight * displayScale;
-
-    const canvasOffsetX = canvasRect.left - overlayRect.left + letterboxOffsetX;
-    const canvasOffsetY = canvasRect.top - overlayRect.top + letterboxOffsetY;
 
     const centerX = canvasOffsetX + posX;
     const centerY = canvasOffsetY + posY;
@@ -4663,7 +4378,7 @@ export const Preview: React.FC = () => {
       displayScale,
       isTextClip: true,
     };
-  }, [selectedTextClip, settings.width, settings.height, canvasSize]);
+  }, [selectedTextClip, viewport]);
 
   const selectedShapeClipId = useMemo(() => {
     const shapeClipSelection = selectedItems.find(
@@ -4787,117 +4502,11 @@ export const Preview: React.FC = () => {
     return getActiveShapeClips(allShapeClips, playheadPosition);
   }, [allShapeClips, playheadPosition]);
 
-  const shapeClipBounds = useMemo(() => {
-    if (!selectedShapeClip || !canvasRef.current || !overlayRef.current)
-      return null;
-
-    const canvas = canvasRef.current;
-    const overlay = overlayRef.current;
-    const overlayRect = overlay.getBoundingClientRect();
-    const canvasRect = canvas.getBoundingClientRect();
-
-    const { transform } = selectedShapeClip;
-
-    const canvasWidth = settings.width;
-    const canvasHeight = settings.height;
-
-    const canvasAspect = canvasWidth / canvasHeight;
-    const elementAspect = canvasRect.width / canvasRect.height;
-
-    let actualWidth: number;
-    let actualHeight: number;
-    let letterboxOffsetX = 0;
-    let letterboxOffsetY = 0;
-
-    if (elementAspect > canvasAspect) {
-      actualHeight = canvasRect.height;
-      actualWidth = actualHeight * canvasAspect;
-      letterboxOffsetX = (canvasRect.width - actualWidth) / 2;
-    } else {
-      actualWidth = canvasRect.width;
-      actualHeight = actualWidth / canvasAspect;
-      letterboxOffsetY = (canvasRect.height - actualHeight) / 2;
-    }
-
-    const displayScale = actualWidth / canvasWidth;
-
-    let baseWidth: number;
-    let baseHeight: number;
-
-    if (selectedShapeClip.type === "svg") {
-      const svgClip = selectedShapeClip as SVGClip;
-      const svgWidth = svgClip.viewBox?.width || 200;
-      const svgHeight = svgClip.viewBox?.height || 200;
-      const svgAspect = svgWidth / svgHeight;
-      if (svgAspect > 1) {
-        baseWidth = canvasWidth;
-        baseHeight = canvasWidth / svgAspect;
-      } else {
-        baseHeight = canvasHeight;
-        baseWidth = canvasHeight * svgAspect;
-      }
-    } else {
-      baseWidth = 200;
-      baseHeight = 200;
-    }
-
-    const shapeWidth = baseWidth * transform.scale.x * displayScale;
-    const shapeHeight = baseHeight * transform.scale.y * displayScale;
-
-    const posX = transform.position.x * canvasWidth * displayScale;
-    const posY = transform.position.y * canvasHeight * displayScale;
-
-    const canvasOffsetX = canvasRect.left - overlayRect.left + letterboxOffsetX;
-    const canvasOffsetY = canvasRect.top - overlayRect.top + letterboxOffsetY;
-
-    const centerX = canvasOffsetX + posX;
-    const centerY = canvasOffsetY + posY;
-
-    return {
-      x: centerX - shapeWidth / 2,
-      y: centerY - shapeHeight / 2,
-      width: shapeWidth,
-      height: shapeHeight,
-      centerX,
-      centerY,
-      displayScale,
-      isShapeClip: true,
-    };
-  }, [selectedShapeClip, settings.width, settings.height, canvasSize]);
-
   const getGraphicClipDisplayBounds = useCallback(
     (clip: ShapeClip | SVGClip | StickerClip) => {
-      if (!canvasRef.current || !overlayRef.current) return null;
-
-      const canvas = canvasRef.current;
-      const overlay = overlayRef.current;
-      const overlayRect = overlay.getBoundingClientRect();
-      const canvasRect = canvas.getBoundingClientRect();
-
+      if (!viewport) return null;
       const { transform } = clip;
-
-      const canvasWidth = settings.width;
-      const canvasHeight = settings.height;
-
-      const canvasAspect = canvasWidth / canvasHeight;
-      const elementAspect = canvasRect.width / canvasRect.height;
-
-      let actualWidth: number;
-      let actualHeight: number;
-      let letterboxOffsetX = 0;
-      let letterboxOffsetY = 0;
-
-      if (elementAspect > canvasAspect) {
-        actualHeight = canvasRect.height;
-        actualWidth = actualHeight * canvasAspect;
-        letterboxOffsetX = (canvasRect.width - actualWidth) / 2;
-      } else {
-        actualWidth = canvasRect.width;
-        actualHeight = actualWidth / canvasAspect;
-        letterboxOffsetY = (canvasRect.height - actualHeight) / 2;
-      }
-
-      const displayScale = actualWidth / canvasWidth;
+      const { canvasWidth, canvasHeight, displayScale, canvasOffsetX, canvasOffsetY } = viewport;
 
       let baseWidth: number;
       let baseHeight: number;
@@ -4925,9 +4534,6 @@ export const Preview: React.FC = () => {
       const posX = transform.position.x * canvasWidth * displayScale;
       const posY = transform.position.y * canvasHeight * displayScale;
 
-      const canvasOffsetX = canvasRect.left - overlayRect.left + letterboxOffsetX;
-      const canvasOffsetY = canvasRect.top - overlayRect.top + letterboxOffsetY;
-
       const centerX = canvasOffsetX + posX;
       const centerY = canvasOffsetY + posY;
 
@@ -4938,9 +4544,15 @@ export const Preview: React.FC = () => {
         height: shapeHeight,
         centerX,
         centerY,
+        displayScale,
       };
     },
-    [settings.width, settings.height],
+    [viewport],
+  );
+
+  const shapeClipBounds = useMemo(
+    () => selectedShapeClip && getGraphicClipDisplayBounds(selectedShapeClip),
+    [selectedShapeClip, getGraphicClipDisplayBounds],
   );
 
   const findGraphicClipAtPoint = useCallback(
@@ -4982,47 +4594,20 @@ export const Preview: React.FC = () => {
   }, [selectedSubtitleId, allSubtitles]);
 
   const subtitleBounds = useMemo(() => {
-    if (!selectedSubtitleObj || !canvasRef.current || !overlayRef.current)
-      return null;
+    if (!selectedSubtitleObj || !viewport) return null;
     if (
       playheadPosition < selectedSubtitleObj.startTime ||
       playheadPosition >= selectedSubtitleObj.endTime
     )
       return null;
 
-    const canvas = canvasRef.current;
-    const overlay = overlayRef.current;
-    const overlayRect = overlay.getBoundingClientRect();
-    const canvasRect = canvas.getBoundingClientRect();
-
+    const { canvasWidth, canvasHeight, actualWidth, displayScale,
+      canvasOffsetX, canvasOffsetY } = viewport;
     const fontSize = selectedSubtitleObj.style?.fontSize || 24;
     const position = selectedSubtitleObj.style?.position || "bottom";
     const lines = selectedSubtitleObj.text.split("\n");
     const lineHeight = fontSize * 1.3;
     const totalHeight = lines.length * lineHeight;
-
-    const canvasWidth = settings.width;
-    const canvasHeight = settings.height;
-
-    const canvasAspect = canvasWidth / canvasHeight;
-    const elementAspect = canvasRect.width / canvasRect.height;
-
-    let actualWidth: number;
-    let actualHeight: number;
-    let letterboxOffsetX = 0;
-    let letterboxOffsetY = 0;
-
-    if (elementAspect > canvasAspect) {
-      actualHeight = canvasRect.height;
-      actualWidth = actualHeight * canvasAspect;
-      letterboxOffsetX = (canvasRect.width - actualWidth) / 2;
-    } else {
-      actualWidth = canvasRect.width;
-      actualHeight = actualWidth / canvasAspect;
-      letterboxOffsetY = (canvasRect.height - actualHeight) / 2;
-    }
-
-    const displayScale = actualWidth / canvasWidth;
 
     let baseY: number;
     if (position === "top") {
@@ -5036,9 +4621,6 @@ export const Preview: React.FC = () => {
     const subtitleWidth = canvasWidth * 0.8 * displayScale;
     const subtitleHeight = totalHeight * displayScale;
 
-    const canvasOffsetX = canvasRect.left - overlayRect.left + letterboxOffsetX;
-    const canvasOffsetY = canvasRect.top - overlayRect.top + letterboxOffsetY;
-
     const centerX = canvasOffsetX + actualWidth / 2;
     const topY = canvasOffsetY + baseY * displayScale;
 
@@ -5051,13 +4633,7 @@ export const Preview: React.FC = () => {
       centerY: topY + subtitleHeight / 2,
       displayScale,
     };
-  }, [
-    selectedSubtitleObj,
-    settings.width,
-    settings.height,
-    canvasSize,
-    playheadPosition,
-  ]);
+  }, [selectedSubtitleObj, viewport, playheadPosition]);
 
   const handleHandleMouseDown = useCallback(
     (e: React.MouseEvent, handle: HandlePosition) => {

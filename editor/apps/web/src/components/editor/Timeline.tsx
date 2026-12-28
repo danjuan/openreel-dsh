@@ -96,6 +96,16 @@ const TRACK_LAYER_FILTERS: readonly {
   { id: "graphics", label: "Graphics" },
 ];
 
+function groupByTrack<T extends { trackId: string }>(clips: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const clip of clips) {
+    const group = groups.get(clip.trackId);
+    if (group) group.push(clip);
+    else groups.set(clip.trackId, [clip]);
+  }
+  return groups;
+}
+
 const ADD_TRACK_ROW_HEIGHT = 36;
 const TIMELINE_SCROLLBAR_SIZE = 10;
 
@@ -225,6 +235,7 @@ export const Timeline: React.FC = () => {
     zoomOut,
     setZoom,
     trackHeight,
+    trackHeights,
     setTrackHeight,
     setTrackHeightById,
     getTrackHeight,
@@ -291,33 +302,23 @@ export const Timeline: React.FC = () => {
     selectedMediaClipIds.length > 0 &&
     selectedMediaClipIds.length === selectedClipIds.length;
 
-  const { getTitleEngine, getGraphicsEngine } = useEngineStore();
-  const titleEngine = getTitleEngine();
-  const allTextClips = useMemo(() => {
-    return titleEngine?.getAllTextClips() ?? [];
-  }, [titleEngine, project.modifiedAt]);
-
-  const getTextClipsForTrack = useCallback(
-    (trackId: string) => {
-      return allTextClips.filter((tc) => tc.trackId === trackId);
-    },
-    [allTextClips],
+  // Project arrays change on edit, undo and reload even when two commits
+  // share a timestamp. Older projects may still have engine-only overlays.
+  const titleEngine = useEngineStore(state => state.getTitleEngine());
+  const graphicsEngine = useEngineStore(state => state.getGraphicsEngine());
+  const allTextClips = useMemo(
+    () => project.textClips ?? titleEngine?.getAllTextClips() ?? [],
+    [project.textClips, titleEngine],
   );
+  const allShapeClips = useMemo(() => [
+    ...(project.shapeClips ?? graphicsEngine?.getAllShapeClips() ?? []),
+    ...(project.svgClips ?? graphicsEngine?.getAllSVGClips() ?? []),
+    ...(project.stickerClips ?? graphicsEngine?.getAllStickerClips() ?? []),
+  ], [project.shapeClips, project.svgClips, project.stickerClips, graphicsEngine]);
 
-  const graphicsEngine = getGraphicsEngine();
-  const allShapeClips = useMemo(() => {
-    const shapes = graphicsEngine?.getAllShapeClips() ?? [];
-    const svgs = graphicsEngine?.getAllSVGClips() ?? [];
-    const stickers = graphicsEngine?.getAllStickerClips() ?? [];
-    return [...shapes, ...svgs, ...stickers];
-  }, [graphicsEngine, project.modifiedAt]);
+  const textByTrack = useMemo(() => groupByTrack(allTextClips), [allTextClips]);
+  const graphicsByTrack = useMemo(() => groupByTrack(allShapeClips), [allShapeClips]);
 
-  const getShapeClipsForTrack = useCallback(
-    (trackId: string) => {
-      return allShapeClips.filter((sc) => sc.trackId === trackId);
-    },
-    [allShapeClips],
-  );
   const [isBoxSelecting, setIsBoxSelecting] = React.useState(false);
   const [selectionBox, setSelectionBox] = React.useState<{
     startX: number;
@@ -356,21 +357,16 @@ export const Timeline: React.FC = () => {
     return Array.from(points).sort((a, b) => a - b);
   }, [tracks, allTextClips, allShapeClips]);
 
-  const totalTracksHeight = useMemo(() => {
-    let height = 0;
+  const { totalTracksHeight, trackHeightsMap } = useMemo(() => {
+    const trackHeightsMap = new Map<string, number>();
+    let totalTracksHeight = 0;
     for (const track of tracks) {
-      height += getTrackHeight(track.id, track.type);
+      const height = trackHeights[track.id] ?? trackHeight;
+      trackHeightsMap.set(track.id, height);
+      totalTracksHeight += height;
     }
-    return height;
-  }, [tracks, getTrackHeight]);
-
-  const trackHeightsMap = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const track of tracks) {
-      map.set(track.id, getTrackHeight(track.id, track.type));
-    }
-    return map;
-  }, [tracks, getTrackHeight]);
+    return { totalTracksHeight, trackHeightsMap };
+  }, [tracks, trackHeight, trackHeights]);
 
   useEffect(() => {
     const el = tracksRef.current;
@@ -1660,8 +1656,8 @@ export const Timeline: React.FC = () => {
                   allTracks={visualOrderTracks}
                   pixelsPerSecond={pixelsPerSecond}
                   selectedClipIds={selectedClipIds}
-                  textClips={getTextClipsForTrack(track.id)}
-                  shapeClips={getShapeClipsForTrack(track.id)}
+                  textClips={textByTrack.get(track.id) ?? []}
+                  shapeClips={graphicsByTrack.get(track.id) ?? []}
                   trackHeights={trackHeightsMap}
                   timelineRef={tracksRef}
                   onSelectClip={handleSelectClip}
