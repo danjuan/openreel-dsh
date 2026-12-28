@@ -15,5 +15,6 @@ export function planEdit(project: Project, revision: number, command: unknown, o
 }): {
   project?: Project;
   review?: Review;
+  caption?: { clipId: string; language: "auto" | "zh" | "en" };
   result: { revision: number; action?: string };
 };

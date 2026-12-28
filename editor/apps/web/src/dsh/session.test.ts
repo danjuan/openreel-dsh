@@ -1,5 +1,5 @@
 import "../test/install-local-storage-mock";
-import { motionEngine, sourceTimeForClip, speedForClip } from "@openreel/core";
+import { createClip, createTrack, motionEngine, sourceTimeForClip, speedForClip } from "@openreel/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useEngineStore } from "../stores/engine-store";
 import { toast } from "../stores/notification-store";
@@ -9,6 +9,8 @@ import { useTimelineStore } from "../stores/timeline-store";
 import { createSession } from "./session";
 import { openStorage } from "./storage";
 import { confirmSaveForRead } from "./review";
+import { openCloudCaptions } from "../pi/environment";
+import type { CaptionTask } from "./caption-batches";
 
 vi.mock("./storage", () => ({ openStorage: vi.fn() }));
 vi.mock("./review", async importOriginal => ({
@@ -23,6 +25,8 @@ let editor: Awaited<ReturnType<typeof createSession>> | undefined;
 
 function mockStorage() {
   const storage = {
+    loadCaptionTasks: vi.fn<[], ReturnType<Storage["loadCaptionTasks"]>>().mockResolvedValue([]),
+    saveCaptionTask: vi.fn<Parameters<Storage["saveCaptionTask"]>, Promise<void>>().mockResolvedValue(undefined),
     load: vi.fn<Parameters<Storage["load"]>, ReturnType<Storage["load"]>>().mockResolvedValue({
       version: 1, revision: 3, project: createEmptyProject("Saved"),
     }),
@@ -46,6 +50,7 @@ afterEach(() => {
   editor?.dispose();
   editor = undefined;
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -324,4 +329,108 @@ it("reads a clean draft without disabling playback controls or skipping validati
   expect(changed).not.toHaveBeenCalled();
   expect(storage.commit).not.toHaveBeenCalled();
   unsubscribe();
+});
+
+function installCombinedSignal() {
+  // jsdom 24 lacks the combined signal used by Chromium.
+  if (!AbortSignal.any) vi.stubGlobal("AbortSignal", class extends AbortSignal {
+    static any(signals: AbortSignal[]) {
+      const abort = new AbortController();
+      for (const signal of signals) {
+        if (signal.aborted) abort.abort();
+        else signal.addEventListener("abort", () => abort.abort(), { once: true });
+      }
+      return abort.signal;
+    }
+  });
+}
+
+it("protects unsaved edits and replaces a damaged checkpoint using its original token", async () => {
+  installCombinedSignal();
+  const storage = mockStorage();
+  const project = createEmptyProject("Recording");
+  const track = createTrack("audio");
+  const clip = createClip("recording", track.id, 0, 320);
+  track.clips.push(clip);
+  project.timeline.tracks.push(track);
+  project.mediaLibrary.items.push({
+    id: clip.mediaId, name: "Recording.wav", type: "audio", blob: new Blob(["x"]),
+    metadata: { duration: 320, width: 0, height: 0, channels: 1, sampleRate: 16000, frameRate: 0, codec: "pcm", fileSize: 1 },
+    fileHandle: null, thumbnailUrl: null, waveformData: null,
+  });
+  const task: CaptionTask = {
+    clipId: clip.id, token: "old", source: "source", endpoint: "https://captions.example", language: "en",
+    updatedAt: 1, batches: [], completed: [],
+  };
+  storage.load.mockResolvedValueOnce({ version: 2, revision: 3, project });
+  storage.loadCaptionTasks.mockResolvedValueOnce([task]);
+  editor = await createSession(scope);
+  const transcribe = vi.fn();
+  editor.setCaptionBridge({ signal: new AbortController().signal, transcribe, settings: vi.fn(), configure: vi.fn() });
+  expect(editor.getState().captionReview).toBeUndefined();
+  await store().renameProject("New recording");
+  const pending = openCloudCaptions(clip.id);
+  const review = editor.getState().captionReview!;
+  expect(review.task).toBeUndefined();
+  await review.prepareDraft();
+  expect(storage.backup).toHaveBeenCalledWith(expect.objectContaining({ name: "New recording" }), 3, expect.any(Function), false);
+  const next = { ...task, token: "new", batches: [{ start: 0, end: 300 }, { start: 298, end: 320 }] };
+  await review.persist(next);
+  expect(storage.saveCaptionTask).toHaveBeenCalledWith(clip.id, "old", next, expect.any(Function));
+  expect(storage.backup.mock.calls[0][2]()).toBe(true);
+  review.finish();
+  await pending;
+  expect(storage.backup.mock.calls[0][2]()).toBe(false);
+  expect(storage.commit).not.toHaveBeenCalled();
+  expect(transcribe).not.toHaveBeenCalled();
+});
+
+it("only commits the reviewed captions once and protects the draft from stale settings, cancellation and failed saves", async () => {
+  installCombinedSignal();
+  const storage = mockStorage();
+  const project = createEmptyProject("Speech");
+  project.mediaLibrary.items.push({
+    id: "media", name: "voice.wav", type: "audio", blob: new File(["x"], "voice.wav"),
+    metadata: { duration: 10, width: 0, height: 0, channels: 1, sampleRate: 16000, frameRate: 0, codec: "pcm", fileSize: 1 },
+    fileHandle: null, thumbnailUrl: null, waveformData: null,
+  });
+  storage.load.mockResolvedValueOnce({ version: 2, revision: 3, project });
+  editor = await createSession(scope);
+  const call = { signal: new AbortController().signal, deadline: Date.now() + 30000, isActive: async () => true };
+  await editor.execute({ action: "insert", expectedRevision: 3, mediaId: "media", startTime: 10 }, call);
+  const clipId = store().project.timeline.tracks[0].clips[0].id;
+  const command = { action: "auto_caption", expectedRevision: 4, clipId, language: "en" };
+  const settings = async () => ({ endpoint: "https://captions.example", version: "one" });
+  const transcribe = vi.fn();
+  editor.setCaptionBridge({ signal: call.signal, settings, transcribe, configure: vi.fn() });
+  const preview = { version: "one", srt: "private", cues: [{ startTime: 1, endTime: 2, text: "Private transcript" }] };
+  const previous = store().actionHistory.peekUndo();
+  const cancelled = new AbortController();
+  const lost = editor.execute(command, { ...call, signal: cancelled.signal });
+  const review = editor.getState().captionReview!;
+  expect(review.language).toBe("en");
+  expect(transcribe).not.toHaveBeenCalled();
+  cancelled.abort();
+  review.finish(preview);
+  await expect(lost).rejects.toThrow("cancelled");
+  expect(review.signal.aborted).toBe(true);
+  const outdated = editor.execute(command, call);
+  editor.getState().captionReview!.finish({ ...preview, version: "old" });
+  await expect(outdated).rejects.toThrow(/变更|changed/);
+  expect(storage.commit).toHaveBeenCalledTimes(1);
+  storage.commit.mockRejectedValueOnce(new Error("quota"));
+  const failed = editor.execute(command, call);
+  editor.getState().captionReview!.finish(preview);
+  await expect(failed).rejects.toThrow("quota");
+  expect(store().getAllTextClips()).toHaveLength(0);
+  expect(store().actionHistory.peekUndo()).toBe(previous);
+  const pending = editor.execute(command, call);
+  const last = editor.getState().captionReview!;
+  last.finish(preview);
+  last.finish(preview);
+  await expect(pending).resolves.toEqual({ action: "auto_caption", revision: 5, captionCount: 1 });
+  expect(storage.commit).toHaveBeenCalledTimes(3);
+  expect(store().getAllTextClips()).toMatchObject([{ text: "Private transcript", startTime: 11 }]);
+  expect(editor.getState()).toEqual({ dirty: false, revision: 5, busy: false });
+  await expect(editor.execute(command, call)).rejects.toThrow(/revision/);
 });

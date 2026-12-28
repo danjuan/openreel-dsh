@@ -14,6 +14,8 @@ import { hydrateMediaThumbnails } from "./media-queue";
 import { compareDrafts } from "./draft-comparison";
 import { openStorage, type Recovery, type Session } from "./storage";
 import { confirmRemoval, confirmSaveForRead, type Call } from "./review";
+import { captionFailure, validTask, type CaptionTask, type CaptionBridge, type CaptionReview, type Preview } from "./caption-batches";
+import { cloudCaptionImpact } from "../stores/project/subtitle-slice";
 
 const store = useProjectStore.getState;
 const snapshot = () => store().getFullProject();
@@ -31,15 +33,18 @@ export async function createSession(scope: Session) {
   let recoveryDetails: string | undefined;
   let backupTimer: ReturnType<typeof setTimeout> | undefined;
   let backupError = false;
-  let state: { dirty: boolean; busy: boolean; revision: number; recoveryDetails?: string } =
+  let bridge: CaptionBridge | undefined;
+  let captionReview: CaptionReview | undefined;
+  const tasks = new Map<string, CaptionTask>();
+  let state: { dirty: boolean; busy: boolean; revision: number; recoveryDetails?: string; captionReview?: CaptionReview } =
     { dirty: false, busy, revision };
   const listeners = new Set<() => void>();
 
   function changed() {
     const dirty = serializeDraft(snapshot()) !== baseline;
     if (dirty === state.dirty && state.busy === busy && state.revision === revision &&
-        state.recoveryDetails === recoveryDetails) return;
-    state = { dirty, busy, revision, ...(recoveryDetails ? { recoveryDetails } : {}) };
+        state.recoveryDetails === recoveryDetails && state.captionReview === captionReview) return;
+    state = { dirty, busy, revision, ...(recoveryDetails ? { recoveryDetails } : {}), ...(captionReview ? { captionReview } : {}) };
     listeners.forEach(fn => fn());
   }
 
@@ -68,6 +73,16 @@ export async function createSession(scope: Session) {
     pendingConflict = undefined;
     revision = saved?.revision ?? 0;
     install(saved?.project);
+    tasks.clear();
+    try {
+      for (const task of await storage.loadCaptionTasks()) {
+        // Retain even a damaged checkpoint's token. It can be replaced by a
+        // fresh run, but only validated results are offered to the reviewer.
+        if (task?.clipId) tasks.set(task.clipId, task);
+      }
+    } catch (error) {
+      if (!disposed) report(error);
+    }
     if (saved) void hydrateMediaThumbnails(() => !disposed);
   }
 
@@ -171,6 +186,7 @@ export async function createSession(scope: Session) {
       recovery = undefined;
       recoveryDetails = undefined;
     }, true).catch(report);
+    promptToResume();
   }
 
   async function save() {
@@ -193,6 +209,7 @@ export async function createSession(scope: Session) {
       await load();
       await storage.discard(revision, () => !disposed);
     }).catch(report);
+    promptToResume();
   }
   async function saveLegacy() {
     if (state.dirty || !revision || pendingConflict || !window.confirm(zh()
@@ -211,8 +228,98 @@ export async function createSession(scope: Session) {
   }
   const pickFiles = async () => picker("import", async files => { await dropFiles(files); });
 
+  function promptToResume() {
+    if (disposed || busy || recovery || pendingConflict || !bridge || bridge.signal.aborted) return;
+    const task = [...tasks.values()].filter(validTask).sort((a, b) => b.updatedAt - a.updatedAt)
+      .find(item => store().getClip(item.clipId));
+    if (task) void exclusive(() => captions(task.clipId, task.language)).catch(report);
+  }
+
+  async function captions(clipId: string, language: CaptionReview["language"], call?: Call) {
+    const service = bridge;
+    if (!service || service.signal.aborted) throw new Error(zh() ? "请重新连接剪辑面板。" : "Reconnect the editing panel.");
+    const clip = store().getClip(clipId);
+    const media = clip && store().getMediaItem(clip.mediaId);
+    if (!clip || !media?.blob || media.isPlaceholder || media.type === "image") {
+      throw new Error(zh() ? "请选择有音频的本地片段。" : "Choose a local clip with audio.");
+    }
+    const project = snapshot();
+    const impact = cloudCaptionImpact(project, clip);
+    if (impact.locked) throw new Error(zh() ? "请先解锁片段和字幕轨道。" : "Unlock the clip and caption tracks first.");
+    if (pendingConflict) throw new Error(zh() ? "请先处理草稿版本冲突。" : "Resolve the draft conflict first.");
+    useTimelineStore.getState().pause();
+    const original = serializeDraft(project);
+    const signals = [service.signal];
+    if (call) signals.push(call.signal, AbortSignal.timeout(Math.max(0, call.deadline - Date.now())));
+    const active = AbortSignal.any(signals);
+    const current = () => !disposed && !active.aborted && bridge === service &&
+      (!call || Date.now() < call.deadline) && original === serializeDraft(snapshot());
+    const isCurrent = async () => current() && (!call || await call.isActive()) && current();
+    const dialog = new AbortController();
+    const live = () => !dialog.signal.aborted && current();
+    const checkpoint = tasks.get(clipId);
+    const task = checkpoint && validTask(checkpoint) ? checkpoint : undefined;
+    const prepareDraft = async () => {
+      // The regular recovery timer is paused while the review owns the editor.
+      if (original !== baseline) {
+        try { await storage.backup(project, revision, live, false); }
+        catch { throw captionFailure("caption-backup"); }
+      }
+    };
+    const persist = async (next?: CaptionTask) => {
+      try { await storage.saveCaptionTask(clipId, tasks.get(clipId)?.token, next, live); }
+      catch { throw captionFailure("caption-storage"); }
+      if (next) tasks.set(clipId, next);
+      else tasks.delete(clipId);
+    };
+    const preview = await new Promise<Preview | undefined>(resolve => {
+      const cancel = () => finish();
+      function finish(value?: Preview) {
+        active.removeEventListener("abort", cancel);
+        dialog.abort();
+        resolve(value);
+      }
+      captionReview = { bridge: service, clip, media, language: call ? language : task?.language ?? language,
+        task, prepareDraft, persist, signal: dialog.signal, isCurrent, finish,
+        replaceCount: impact.replaceIds.length, keptCount: impact.keptOverlapCount };
+      active.addEventListener("abort", cancel, { once: true });
+      changed();
+      if (!current()) cancel();
+    });
+    captionReview = undefined;
+    changed();
+    if (!preview) {
+      if (!disposed && call && Date.now() >= call.deadline && tasks.has(clipId)) {
+        toast.warning(zh() ? "聊天请求已超时，识别进度已保留。" : "Chat timed out. Caption progress was saved.",
+          zh() ? "选中片段，在「属性 → 字幕 → 云端自动字幕」中继续识别。" :
+            "Select the clip and resume in Properties → Captions → Cloud auto-captions.");
+      }
+      return;
+    }
+    if (!await isCurrent() || (await service.settings(active)).version !== preview.version || !current()) {
+      throw new Error(zh() ? "草稿或字幕设置已变更，请重新生成。" : "Draft or service changed. Generate captions again.");
+    }
+    const plan = store().prepareCloudCaptions(clipId, preview.cues);
+    if (!plan) throw new Error(zh() ? "无法应用字幕，请检查轨道和时间码。" : "Check the caption tracks and timing.");
+    revision = await storage.commit(plan.project, revision, current, 2, tasks.get(clipId));
+    tasks.delete(clipId);
+    if (!disposed && original === serializeDraft(snapshot())) {
+      plan.apply();
+      baseline = serializeDraft(snapshot());
+      toast.success(zh() ? "已保存可编辑字幕" : "Editable captions saved");
+    } else if (!disposed) {
+      pendingConflict = plan.project;
+      baseline = serializeDraft(plan.project);
+      toast.warning(zh() ? "已保留手动修改，请检查最新草稿" : "Check the latest draft before saving.");
+    }
+    return preview.cues.length;
+  }
+
   const unregister = registerPiDraftActions({
     save, dropFiles,
+    cloudCaptions: async id => {
+      await exclusive(() => captions(id, "auto")).catch(report);
+    },
     async replaceMedia(id) {
       const type = store().getMediaItem(id)?.type;
       if (!type) return;
@@ -241,6 +348,10 @@ export async function createSession(scope: Session) {
       return () => { listeners.delete(fn); };
     },
     getState: () => state,
+    setCaptionBridge(value: CaptionBridge) {
+      bridge = value;
+      promptToResume();
+    },
     save, saveLegacy, reload, pickFiles, resolveRecovery,
     async execute(command: unknown, call: Call) {
       // A clean read is synchronous and cannot race a mutation. Toggling
@@ -281,6 +392,11 @@ export async function createSession(scope: Session) {
             return splitClipAt(clip, time, rightId);
           },
         });
+        if (plan.caption) {
+          const count = await captions(plan.caption.clipId, plan.caption.language, call);
+          if (!count) throw new Error("The caption request was cancelled.");
+          return { ...plan.result, captionCount: count };
+        }
         if (!plan.project) return plan.result;
         if (plan.review) {
           useTimelineStore.getState().pause();
@@ -305,6 +421,7 @@ export async function createSession(scope: Session) {
     },
     dispose() {
       disposed = true;
+      captionReview?.finish();
       clearTimeout(backupTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("beforeunload", beforeUnload);

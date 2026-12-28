@@ -175,3 +175,21 @@ test("malformed editor results never become successful tool output", async t => 
     await assert.rejects(pending, { code: "openreel/result" });
   }
 });
+
+test("auto_caption is reviewed by the owner without model control of uploads or service settings", async t => {
+  const { rpc, call, panel } = harness(t);
+  const command = { action: "auto_caption", clipId: "first", expectedRevision: 5, language: "zh" };
+  const response = await rpc("captions", { sessionId: "a", workspaceId: "alpha", op: "settings" },
+    new AbortController().signal, { principal: { kind: "guest" } });
+  assert.equal(response.error.code, "openreel/forbidden");
+  for (const extra of [{ endpoint: "https://wrong.example" }, { language: "zh\r\n" }, { approved: true }, { audio: "private" }]) {
+    await assert.rejects(call({ ...command, ...extra }), { code: "INVALID_ARGUMENT" });
+  }
+  const editor = panel();
+  const pending = call(command);
+  const review = await editor("pull");
+  assert.deepEqual(review.command, command);
+  const result = { revision: 6, action: "auto_caption", captionCount: 2 };
+  await editor("resolve", { requestId: review.requestId, result });
+  assert.deepEqual(await pending, result);
+});

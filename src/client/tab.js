@@ -1,4 +1,5 @@
 import { readScope, serveEditor } from './connection.js'
+import { createCaptionBridge } from './captions.js'
 
 export function createEditorTab(React, html, connection, locale) {
   const h = React.createElement
@@ -51,6 +52,7 @@ export function createEditorTab(React, html, connection, locale) {
           return
         }
         signal.throwIfAborted()
+        editor.setCaptionBridge?.(createCaptionBridge(connection, scope, signal))
         setNotice(null)
         await serveEditor(connection, scope, editor, signal)
       }

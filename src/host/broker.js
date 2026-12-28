@@ -66,7 +66,8 @@ export function createBroker(workspaceOf) {
     if (calls.has(sessionId)) {
       throw failure("busy", "Finish the pending OpenReel action before starting another.");
     }
-    const timeout = ["delete", "ripple_delete"].includes(command.action) ? REVIEW_MS : EXECUTION_MS;
+    const timeout = command.action === "auto_caption" ? 600_000 + REVIEW_MS * 2 :
+      ["delete", "ripple_delete"].includes(command.action) ? REVIEW_MS : EXECUTION_MS;
     const call = parked(calls, sessionId, signal, {
       workspaceId, command, requestId: randomUUID(), deadline: Date.now() + timeout,
     }, timeout, () => call.finish(null, failure("expired", "OpenReel action timed out. Read the timeline before retrying.")));

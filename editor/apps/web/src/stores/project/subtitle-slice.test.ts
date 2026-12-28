@@ -2,6 +2,7 @@ import "../../test/install-local-storage-mock";
 import { createClip, createTrack } from "@openreel/core";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createEmptyProject } from "./project-helpers";
+import { cloudCaptionImpact } from "./subtitle-slice";
 import { useProjectStore } from "../project-store";
 import { useEngineStore } from "../engine-store";
 
@@ -12,6 +13,149 @@ const srt = (n: number) => Array.from({ length: n }, (_, i) =>
 ).join("\n");
 
 beforeEach(() => store().createNewProject());
+
+function dialogue() {
+  const project = createEmptyProject("Dialogue");
+  const track = createTrack("audio");
+  const source = { ...createClip("speech", track.id, 6, 3), inPoint: 15, outPoint: 21, speed: 2 };
+  const other = createClip("other", track.id, 9, 5);
+  track.clips.push(source, other);
+  project.timeline.tracks.push(track);
+  store().loadProject(project);
+  return { source, other };
+}
+
+const speech = [{ text: "Hello there", startTime: 0.5, endTime: 2.5 }];
+
+it("places previewed cloud captions relative to the selected clip and undoes the entire group", async () => {
+  const { source } = dialogue();
+  const rows = store().project.timeline.tracks;
+  const plan = store().prepareCloudCaptions(source.id, [
+    ...speech, { text: "Fin", startTime: 2.95, endTime: 3 },
+  ])!;
+  expect(plan.project.textClips).toHaveLength(2);
+  expect(store().getAllTextClips()).toEqual([]);
+  expect(store().project.timeline.tracks).toEqual(rows);
+  expect(store().canUndo()).toBe(false);
+  plan.apply();
+  expect(store().getFullProject()).toEqual(plan.project);
+  const [captions, audio] = store().project.timeline.tracks;
+  expect(captions.role).toBe("captions");
+  expect(captions.groupId).toBeTruthy();
+  expect(captions.groupId).toBe(audio.groupId);
+  const created = store().getAllTextClips();
+  expect(created).toMatchObject([
+    {
+      trackId: captions.id, text: "Hello there", startTime: 6.5, duration: 2,
+      metadata: { captionSource: "openreel-transcription", captionSourceClipId: source.id },
+      transform: { position: { x: 0.5, y: 0.86 } },
+    },
+    { text: "Fin", startTime: 8.95 },
+  ]);
+  expect(created[1].duration).toBeCloseTo(0.05);
+  expect(await store().exportSRT()).toContain("00:00:08,950 --> 00:00:09,000");
+  await store().undo();
+  expect(store().getAllTextClips()).toEqual([]);
+  expect(store().project.timeline.tracks).toEqual(rows);
+  expect(store().canUndo()).toBe(false);
+  await store().redo();
+  expect(store().getAllTextClips()).toEqual(created);
+});
+
+it("saves a merged long-clip transcript as one edit using the source duration for its batch limit", async () => {
+  const project = createEmptyProject("Long dialogue");
+  const track = createTrack("audio");
+  const source = { ...createClip("speech", track.id, 10, 275), inPoint: 15, outPoint: 565, speed: 2 };
+  track.clips.push(source);
+  project.timeline.tracks.push(track);
+  store().loadProject(project);
+  const cues = Array.from({ length: 550 }, (_, i) => ({
+    text: `字幕 ${i + 1}`, startTime: i / 2, endTime: (i + 1) / 2,
+  }));
+  expect(store().prepareCloudCaptions(source.id, [...cues, ...cues])).toBeUndefined();
+  expect(store().prepareCloudCaptions(source.id, [...cues, { ...cues[0], endTime: 276 }])).toBeUndefined();
+  const plan = store().prepareCloudCaptions(source.id, cues)!;
+  expect(store().getAllTextClips()).toHaveLength(0);
+  expect(plan.project.textClips).toHaveLength(550);
+  plan.apply();
+  expect(store().getAllTextClips().at(-1)).toMatchObject({ startTime: 284.5, duration: 0.5, text: "字幕 550" });
+  expect((await store().undo()).success).toBe(true);
+  expect(store().getAllTextClips()).toHaveLength(0);
+  expect(store().canUndo()).toBe(false);
+  expect((await store().redo()).success).toBe(true);
+  expect(store().getAllTextClips()).toHaveLength(550);
+});
+
+it("replaces only the same clip's generated captions and restores exact interleaved text on undo", async () => {
+  const { source, other } = dialogue();
+  await store().importSRT("1\n00:00:06,100 --> 00:00:07,000\nImported", { sourceClipId: source.id });
+  store().prepareCloudCaptions(source.id, speech)!.apply();
+  store().prepareCloudCaptions(other.id, speech)!.apply();
+  const [imported, original, unrelated] = store().getAllTextClips();
+  const manual = useEngineStore.getState().getTitleEngine()!.createTextClip({
+    trackId: original.trackId, text: "Manual", startTime: 7, duration: 1,
+  });
+  const before = store().getAllTextClips();
+  expect(cloudCaptionImpact(store().getFullProject(), source)).toMatchObject({
+    replaceIds: [original.id], keptOverlapCount: 2, locked: false,
+  });
+  const updates = vi.fn();
+  const off = useProjectStore.subscribe(state => state.project, updates);
+  const plan = store().prepareCloudCaptions(source.id, [{ text: "New", startTime: 0, endTime: 1 }])!;
+  expect(store().getAllTextClips()).toEqual(before);
+  expect(updates).not.toHaveBeenCalled();
+  plan.apply();
+  off();
+  expect(updates).toHaveBeenCalledTimes(1);
+  const after = store().getAllTextClips();
+  expect(after).toEqual([imported, unrelated, manual, expect.objectContaining({ text: "New", startTime: 6 })]);
+  await store().undo();
+  expect(store().getAllTextClips()).toEqual(before);
+  await store().redo();
+  expect(store().getAllTextClips()).toEqual(after);
+});
+
+it("keeps unrelated source groups and whole-project rows independent", async () => {
+  const project = createEmptyProject("Two voices");
+  const [first, second] = ["a", "b"].map(name => {
+    const row = createTrack("audio");
+    const clip = createClip(name, row.id);
+    row.clips.push(clip);
+    project.timeline.tracks.push(row);
+    return clip;
+  });
+  store().loadProject(project);
+  await store().importSRT(srt(1));
+  store().prepareCloudCaptions(first.id, speech)!.apply();
+  store().prepareCloudCaptions(second.id, speech)!.apply();
+  const [global, a, b] = store().getAllTextClips();
+  const group = (id: string) => store().project.timeline.tracks.find(row => row.id === id)?.groupId;
+  expect(group(global.trackId)).toBeUndefined();
+  expect(group(a.trackId)).toBe(group(first.trackId));
+  expect(group(b.trackId)).toBe(group(second.trackId));
+  expect(group(a.trackId)).not.toBe(group(b.trackId));
+});
+
+it("does not partially replace captions on invalid input, changed source or locked tracks", async () => {
+  const { source } = dialogue();
+  store().prepareCloudCaptions(source.id, speech)!.apply();
+  const before = store().getAllTextClips();
+  const previousEdit = store().actionHistory.peekUndo();
+  expect(store().prepareCloudCaptions("missing", speech)).toBeUndefined();
+  for (const invalid of [
+    [], Array(501).fill(speech[0]),
+    ...[{ text: " " }, { startTime: -1 }, { endTime: 3.1 }, { endTime: 0.5 }, { endTime: NaN }]
+      .map(patch => [...speech, { ...speech[0], ...patch }]),
+  ]) expect(store().prepareCloudCaptions(source.id, invalid)).toBeUndefined();
+  expect(store().actionHistory.peekUndo()).toEqual(previousEdit);
+  for (const trackId of [before[0].trackId, source.trackId]) {
+    expect((await store().lockTrack(trackId, true)).success).toBe(true);
+    expect(cloudCaptionImpact(store().getFullProject(), source).locked).toBe(true);
+    expect(store().prepareCloudCaptions(source.id, speech)).toBeUndefined();
+    expect(store().getAllTextClips()).toEqual(before);
+    await store().lockTrack(trackId, false);
+  }
+});
 
 it("publishes a 400-cue import once and undoes/redoes track creation, grouping and text together", async () => {
   const project = createEmptyProject("Episode");
@@ -203,4 +347,17 @@ it("leaves locked caption rows and redundant style changes out of history", asyn
   await store().undo();
   expect(store().getAllTextClips()).toEqual([fixed, editable]);
   expect(store().canUndo()).toBe(false);
+});
+
+it.each([[640, 360], [360, 640]])("fits cloud dialogue within the %d by %d frame", (width, height) => {
+  const { source } = dialogue();
+  const project = store().getFullProject();
+  store().loadProject({ ...project, settings: { ...project.settings, width, height } });
+  const text = "大家好，今天我们测试自动字幕功能。请确认所有文字都在画面内。";
+  const plan = store().prepareCloudCaptions(source.id, [{ ...speech[0], text }])!;
+  const [title] = plan.project.textClips!;
+  expect(title.text.replaceAll("\n", "")).toEqual(text);
+  const lines = title.text.split("\n");
+  expect(Math.max(...lines.map(line => line.length)) * title.style.fontSize).toBeLessThanOrEqual(width * 0.88);
+  expect(lines.length * title.style.lineHeight * title.style.fontSize).toBeLessThanOrEqual(height * 0.2);
 });

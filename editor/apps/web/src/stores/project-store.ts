@@ -10,6 +10,7 @@ import type {
   Transition,
   Action,
   ActionResult,
+  SingleLineCaptionCue,
   TextClip,
   TextStyle,
   TextAnimation,
@@ -372,6 +373,10 @@ export interface ProjectState {
     srtContent: string,
     options?: { sourceClipId?: string; maxWordsPerLine?: number },
   ) => Promise<{ success: boolean; errors: string[] }>;
+  prepareCloudCaptions: (
+    sourceClipId: string,
+    cues: readonly SingleLineCaptionCue[],
+  ) => { project: Project; apply: () => void } | undefined;
   exportSRT: () => Promise<string>;
   applySubtitleStylePreset: (presetName: string) => Promise<boolean>;
   getSubtitleStylePresets: () => Promise<string[]>;

@@ -14,11 +14,13 @@ import { usesChinesePiEditorCopy as zh } from "../pi/editor-copy-runtime";
 import { createSession } from "./session";
 import type { Session } from "./storage";
 import type { Call } from "./review";
+import { CloudCaptions } from "./CloudCaptions";
+import type { CaptionBridge } from "./caption-batches";
 
 type Editor = Awaited<ReturnType<typeof createSession>>;
 
 function Workbench({ editor }: { editor: Editor }) {
-  const { dirty, busy, revision, recoveryDetails } = useSyncExternalStore(editor.subscribe, editor.getState);
+  const { dirty, busy, revision, recoveryDetails, captionReview } = useSyncExternalStore(editor.subscribe, editor.getState);
   const recovery = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!recoveryDetails || !recovery.current) return;
@@ -29,6 +31,7 @@ function Workbench({ editor }: { editor: Editor }) {
     <main className="pi-draft-editor" inert={busy || undefined} aria-busy={busy}>
       <EditorInterface draft={{ dirty, busy, revision, pickFiles: editor.pickFiles, save: editor.save, saveLegacy: editor.saveLegacy, reload: editor.reload }} />
     </main>
+    {captionReview && <CloudCaptions review={captionReview} dirty={dirty} />}
     {recoveryDetails && <dialog ref={recovery} className="dsh-review" aria-labelledby="recovery-title"
       onCancel={event => event.preventDefault()}>
       <h2 id="recovery-title">{zh() ? "发现未保存的修改" : "Unsaved edits found"}</h2>
@@ -61,6 +64,9 @@ const api = {
     if (closed) return editor.dispose();
     active = editor;
     root.render(<AstryxProvider><Workbench editor={editor} /></AstryxProvider>);
+  },
+  setCaptionBridge(bridge: CaptionBridge) {
+    active?.setCaptionBridge(bridge);
   },
   async execute(command: unknown, call: Call) {
     if (!active || closed) throw new Error("Open the video editing panel first.");

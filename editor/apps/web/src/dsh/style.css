@@ -69,3 +69,35 @@
 .dsh-review footer { justify-content: flex-end; margin-top: 18px; }
 .dsh-review button:last-child { background: #be3434; color: white; }
 .dsh-review button.dsh-save { background: var(--accent); color: white; }
+
+.dsh-captions {
+  width: min(460px, 94vw);
+  max-width: 94vw;
+  padding: clamp(14px, 4vw, 24px);
+  line-height: 1.5;
+}
+.dsh-captions h2 { font-weight: 600; margin-bottom: 8px; }
+.dsh-captions small { display: block; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dsh-captions .caption-row, .dsh-captions footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.dsh-captions label { display: block; flex: 1; margin-top: 12px; font-size: 13px; }
+.dsh-captions select, .dsh-captions input {
+  display: block;
+  border-radius: 6px;
+  margin-top: 4px;
+  padding: 5px 8px;
+  width: 100%;
+  min-height: 32px;
+  background: var(--bg-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+}
+.dsh-captions button { min-height: 32px; font-size: 13px; }
+.dsh-captions button:not(.dsh-save) { background: var(--bg-2); color: var(--fg); }
+.dsh-captions button:disabled { opacity: .55; cursor: default; }
+.dsh-captions ol { overflow: auto; max-height: min(34vh, 320px); }
+.dsh-captions li { padding-block: 8px; border-block-start: 1px solid var(--border); }
+.dsh-captions li div { white-space: pre-wrap; }
+.dsh-captions li button { float: right; margin-left: 6px; }
+.dsh-captions [role=alert] { color: var(--danger, #da5945); }
+.dsh-captions .caption-progress { margin-top: 16px; font-variant-numeric: tabular-nums; }
+.dsh-captions progress { display: block; width: 100%; height: 8px; margin: 6px 0; accent-color: var(--accent); }

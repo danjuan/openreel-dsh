@@ -5,6 +5,7 @@ interface PiDraftActions {
   dropFiles: (files: readonly File[]) => Promise<MediaItem[]>;
   replaceMedia: (mediaId: string) => Promise<void>;
   separateAudio: (clipId: string) => Promise<void>;
+  cloudCaptions: (clipId: string) => Promise<void>;
 }
 
 let draftActions: PiDraftActions | null = null;
@@ -35,4 +36,8 @@ export function replacePiDraftMedia(mediaId: string): Promise<void> {
 
 export function separatePiDraftAudio(clipId: string): Promise<void> {
   return getDraftActions().separateAudio(clipId);
+}
+
+export function openCloudCaptions(clipId: string) {
+  return getDraftActions().cloudCaptions(clipId);
 }

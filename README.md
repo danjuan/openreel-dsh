@@ -46,11 +46,67 @@ clip's inspector for clip-relative captions. A batch import or style change
 can be undone in one step. The media panel offers relinking for a missing
 source. Restore all missing sources before saving.
 
+## Cloud auto-captions
+
+Select an audio or video clip on the timeline and open **Properties → Captions
+→ Cloud auto-captions** (**属性 → 字幕 → 云端自动字幕**). The first time you open
+it, the panel suggests the existing OpenReel Preview address if available.
+Check the address and select **Save and enable caption service**. Change or
+disable it later under **Service settings**. Harness saves the setting in
+`$DSH_HOME/openreel-caption-service.json` (normally under `~/.dsh`) and leaves
+`~/.pi-desktop-openreel-preview/openreel-caption-service.json` untouched.
+
+Choose automatic language detection, Chinese or English. **Generate cloud
+captions** sends only the selected source audio range through the Harness host
+to the displayed service. This uses the original audio before effects and
+volume changes. Use a trusted network for unencrypted LAN HTTP. The service
+must accept multipart `POST /transcribe` with a 16 kHz mono 16-bit FLAC
+`file`, optional `language` (`zh` or `en`), and return UTF-8
+`application/x-subrip` relative to the uploaded audio. Use a direct LAN or
+HTTPS address without credentials, query parameters or redirects.
+
+The editor sends up to five minutes of source audio at a time. Longer clips
+are processed sequentially, with a two-second overlap and cuts near pauses
+where possible. The editor uses the overlap to match repeated dialogue,
+filters lines over digital silence and combines the results. Review the joins
+if the service transcribed a phrase differently in each batch.
+
+Each completed batch is saved on this device with the cut points, language
+and service address. The checkpoint belongs to this workspace, session and
+clip. **Cancel** stops the current request and retains completed batches.
+Reopen the draft and choose **Resume transcription** (**继续识别**) to send
+only unfinished batches. Restore unsaved edits first if prompted. Reopening
+alone never sends audio. A completed preview can be reopened without another
+upload. **Clear progress** discards the checkpoint without changing saved
+captions. Clearing client storage also removes progress.
+
+Moving the clip or changing a constant playback speed reuses the results
+and recalculates timeline times. A new source, trim, audio track, language
+or service requires starting over. If a chat request expires or the panel
+disconnects, resume from **Properties → Captions → Cloud auto-captions**.
+
+Preview and listen at timeline times. **Save clip SRT** downloads the original
+single response or the merged SRT with clip-relative source timecodes.
+**Save editable captions**
+commits the captions and any unsaved edits together. Regenerating replaces
+only automatic captions from that clip, including any edits to them. Other
+captions stay in place. Undo restores the previous batch. Cancel before saving
+to leave the draft unchanged. Cancellation cannot recall audio already sent.
+
+Use a forward, constant-speed clip.
+Select the separated audio if detached. The primary audio track must be
+decodable in the current client. The service can return up to 500 cues in
+1 MiB of SRT per batch. Local subtitle import, playback and export work without a service.
+
 ## Chat editing
 
 The native `openreel` tool reads a saved timeline and applies one edit per
 revision. Insert, trim, split and move apply directly. Delete and ripple delete
 require a click in the editor. Ripple delete closes a gap on the same track.
+Ask the editing expert to caption a clip with `auto_caption`. The editor asks
+you to start the upload and review the result before saving. Chat receives
+the revision and caption count. The service address, audio and transcript
+are excluded from the tool result.
 The plugin rejects stale revisions, conflicts, locked tracks and unsupported
 linked edits. Chat can split a consistent speed curve or freeze at an absolute
 timeline time. Use the editor to trim a retimed clip or split clips with

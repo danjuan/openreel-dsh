@@ -8,6 +8,7 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import assert from 'node:assert/strict'
 import { startModel } from './loopback-model.mjs'
+import { testCloudCaptions } from './captions-browser.mjs'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
 const cli = join(resolve(process.env.DSH_RUNTIME_ROOT), 'node_modules/@deepseek-ai/dsh/lib/bin.js')
@@ -198,6 +199,14 @@ async function testEditor(url) {
   await reopened.editor.getByTestId('timeline-tracks-scroll').getByText('two.mp4').first().waitFor()
   assert.deepEqual(errors, [])
   console.log('Deletion, cancellation, stale revisions and saved draft recovery after browser restart passed.')
+  await testCloudCaptions(reopened, home, artifacts, async () => {
+    await browser.close()
+    const next = await connect(url)
+    await next.composer.waitFor()
+    if (!await next.frame.count()) await next.selectExpert()
+    return next
+  })
+  assert.deepEqual(errors, [])
 }
 
 try {

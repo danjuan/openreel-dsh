@@ -153,7 +153,7 @@ describe("InspectorPanel (no tabs, collapsible sections by clip type)", () => {
     expect(screen.getByText("Fade out")).toBeTruthy();
   });
 
-  it.each(["audio", "video"] as const)("retains local subtitle import without host-only analysis for %s", async (trackType) => {
+  it.each(["audio", "video"] as const)("offers cloud captions alongside local subtitle import for %s", async (trackType) => {
     seedClip({ mediaId: "spoken", trackType });
     const { container } = render(<InspectorPanel />);
     const controls = within(screen.getByRole("group", { name: "片段常用操作" }));
@@ -168,7 +168,7 @@ describe("InspectorPanel (no tabs, collapsible sections by clip type)", () => {
     expect(toggle).toHaveFocus();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(await within(captions).findByRole("button", { name: "Import SRT / VTT as Text" })).toBeEnabled();
-    expect(screen.queryByText("云端自动字幕")).toBeNull();
+    expect(within(captions).getByRole("button", { name: "云端自动字幕" })).toBeEnabled();
     expect(screen.queryByRole("textbox", { name: "字幕服务地址" })).toBeNull();
   });
 

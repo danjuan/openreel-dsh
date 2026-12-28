@@ -8,6 +8,7 @@ const fields = {
   move: ["clipId", "startTime", "trackId"],
   delete: ["clipId"],
   ripple_delete: ["clipId"],
+  auto_caption: ["clipId", "language"],
 };
 
 export const ACTIONS = Object.freeze(Object.keys(fields));
@@ -36,7 +37,9 @@ export function validateRequest(request) {
   for (const [key, value] of Object.entries(request)) {
     if (key === "action" || (action !== "read" && key === "expectedRevision")) continue;
     if (!fields[action].includes(key)) invalid(`Unexpected field for ${action}.`);
-    if (key.endsWith("Id")) checkId(key, value);
+    if (key === "language") {
+      if (!["auto", "zh", "en"].includes(value)) invalid("Choose auto, zh or en for captions.");
+    } else if (key.endsWith("Id")) checkId(key, value);
     // The timeline allocates display resources in proportion to its duration.
     else if (!Number.isFinite(value) || value < 0 || value > 86400 || (key === "duration" && value === 0)) {
       invalid(`${key} must be finite seconds within one day. Duration must be positive.`);

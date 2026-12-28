@@ -28,6 +28,7 @@ describe("draft toolbar", () => {
       dropFiles,
       replaceMedia: vi.fn(),
       separateAudio: vi.fn(),
+      cloudCaptions: vi.fn(),
     });
     useProjectStore.setState({ project: createEmptyProject("Test project") });
   });

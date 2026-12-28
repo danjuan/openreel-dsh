@@ -48,7 +48,7 @@ async function deliver(exchange, editor, call, lifetime) {
   try {
     validateRequest(command)
     if (!await isActive()) return
-    if (command.action === 'delete' || command.action === 'ripple_delete') {
+    if (['delete', 'ripple_delete', 'auto_caption'].includes(command.action)) {
       timer = setTimeout(monitor, 1500)
     }
     const result = await editor.execute(command, { deadline, isActive, signal })

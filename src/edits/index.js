@@ -262,6 +262,14 @@ export function planEdit(project, revision, request, { id = newId, now = Date.no
     fail("REVISION_CONFLICT", "The draft changed. Read the latest revision before editing.");
   }
   if (!project) fail("NO_PROJECT", "Create a project and import local media first.");
+  // Only the editor can generate and approve subtitles. The model receives
+  // a count after commit, never audio, service settings or the transcript.
+  if (request.action === "auto_caption") {
+    return {
+      caption: { clipId: request.clipId, language: request.language ?? "auto" },
+      result: { revision: revision + 1, action: request.action },
+    };
+  }
 
   // Copy the mutable timeline containers, retaining local media handles and
   // preserving every untouched clip. The original stays valid until commit.

@@ -731,6 +731,7 @@ export const InspectorPanel: React.FC = () => {
 
               {tabIds.includes("captions") && (
                 <CaptionsTab
+                  clipId={clipId}
                   onImport={event => importCaptionFile(event.currentTarget, {
                     sourceClipId: selectedTimelineClip?.id, maxWordsPerLine: captionWordsPerLine,
                   })}

@@ -4,18 +4,27 @@ import { ToolcraftButton as Button } from "@openreel/ui";
 import { CAPTION_FORMATS } from "../../caption-file";
 import { CaptionEditorPanel } from "../CaptionEditorPanel";
 import { InspectorSection } from "../shell/InspectorSection";
+import { openCloudCaptions } from "../../../../pi/environment";
+import { usesChinesePiEditorCopy as zh } from "../../../../pi/editor-copy-runtime";
 
 interface CaptionsTabProps {
+  clipId: string;
   onImport: ChangeEventHandler<HTMLInputElement>;
   captionWordsPerLine: number;
   onCaptionWordsPerLineChange: (value: number) => void;
 }
 
-export function CaptionsTab({ onImport, captionWordsPerLine, onCaptionWordsPerLineChange }: CaptionsTabProps) {
+export function CaptionsTab({ clipId, onImport, captionWordsPerLine, onCaptionWordsPerLineChange }: CaptionsTabProps) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <InspectorSection title="Captions" sectionId="auto-captions">
+        <Button
+          label={zh() ? "云端自动字幕" : "Cloud auto-captions"}
+          onClick={() => void openCloudCaptions(clipId)}
+          size="sm"
+          className="mb-2 w-full justify-center"
+        />
         <input
           ref={input}
           hidden

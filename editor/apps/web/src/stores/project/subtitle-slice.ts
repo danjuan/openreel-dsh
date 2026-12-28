@@ -1,4 +1,5 @@
 import { piEditorLabel } from "../../pi/editor-copy";
+import { captionBatchCount } from "../../dsh/caption-limits";
 import { v4 as uuidv4 } from "uuid";
 import type { StoreApi } from "zustand";
 import type { ProjectState } from "../project-store";
@@ -7,8 +8,11 @@ import {
   calculateProjectDuration,
   recordTrackEdit,
   splitCaptionIntoSingleLineCues,
+  TitleEngine,
   withUniversalTracksCapability,
+  type Clip,
   type ClipMetadata,
+  type Project,
   type Subtitle,
   type Track,
 } from "@openreel/core";
@@ -18,6 +22,69 @@ type Get = StoreApi<ProjectState>["getState"];
 type Set = StoreApi<ProjectState>["setState"];
 export const isCaptionsTrack = (track: Track) => track.role === "captions" || track.name === "Captions";
 
+const cloudSource = "openreel-transcription";
+
+// Title rendering only breaks at explicit newlines. Fit dialogue to the
+// project's safe area, including scripts with no spaces between words.
+function captionLayout({ width, height }: Project["settings"]) {
+  const base = Math.max(1, Math.floor(Math.min(height * 0.055, width * 0.058)));
+  const limit = width * 0.88;
+  const context = typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1).getContext("2d");
+  if (context) context.font = 'bold ' + base + 'px "Inter"';
+  const measure = (value: string) => context?.measureText(value).width || Array.from(value).length * base;
+  return (text: string) => {
+    const lines = text.split("\n").flatMap(paragraph => {
+      const full = measure(paragraph);
+      if (full <= limit) return [paragraph];
+      const target = Math.min(limit, full / Math.ceil(full / limit) + base * 0.5);
+      const rows: string[] = [];
+      let line = "";
+      for (const token of paragraph.match(/[a-zA-Z0-9'’-]+|./gu) ?? []) {
+        if (line && measure(line + token) > target) {
+          rows.push(line.trimEnd());
+          line = "";
+        }
+        if (line || token.trim()) line += token;
+      }
+      return line ? [...rows, line] : rows;
+    });
+    const widest = Math.max(1, ...lines.map(measure));
+    const fontSize = Math.max(1, Math.floor(Math.min(base, base * limit / widest, height * 0.2 / (1.2 * lines.length))));
+    return { text: lines.join("\n"), style: { fontSize, strokeWidth: Math.max(1, fontSize / 22) } };
+  };
+}
+
+/** Preview and apply must agree on precisely which titles will be replaced. */
+export function cloudCaptionImpact(project: Project, clip: Clip) {
+  const { tracks, subtitles } = project.timeline;
+  const source = tracks.find(track => track.id === clip.trackId);
+  const rows = tracks.filter(isCaptionsTrack);
+  const rowIds = new Set(rows.map(track => track.id));
+  const writable = new Set(tracks.filter(track => !track.locked).map(track => track.id));
+  const overlaps = (start: number, end: number) =>
+    start < clip.startTime + clip.duration && end > clip.startTime;
+  const replaceIds: string[] = [];
+  const occupied = new Set<string>();
+  const replacedRows = new Set<string>();
+  let locked = !source || source.locked;
+  let keptOverlapCount = subtitles.filter(cue => overlaps(cue.startTime, cue.endTime)).length;
+  for (const title of project.textClips ?? []) {
+    occupied.add(title.trackId);
+    if (title.metadata?.captionSource === cloudSource && title.metadata.captionSourceClipId === clip.id) {
+      replaceIds.push(title.id);
+      replacedRows.add(title.trackId);
+      if (!writable.has(title.trackId)) locked = true;
+    } else if (rowIds.has(title.trackId) && overlaps(title.startTime, title.startTime + title.duration)) {
+      keptOverlapCount++;
+    }
+  }
+  // Avoid merging the source with an unrelated track group or whole-project subtitles.
+  const target = rows.find(row => replacedRows.has(row.id) && (!row.groupId || row.groupId === source?.groupId))
+    ?? rows.find(row => row.groupId && row.groupId === source?.groupId)
+    ?? rows.find(row => !row.groupId && !occupied.has(row.id));
+  return { replaceIds, keptOverlapCount, locked: locked || !!target?.locked, targetTrackId: target?.id };
+}
+
 export type SubtitleSlice = Pick<
   ProjectState,
   | "addSubtitle"
@@ -25,18 +92,22 @@ export type SubtitleSlice = Pick<
   | "updateSubtitle"
   | "getSubtitle"
   | "importSRT"
+  | "prepareCloudCaptions"
   | "exportSRT"
   | "applySubtitleStylePreset"
   | "getSubtitleStylePresets"
 >;
 
 export function createSubtitleSlice(set: Set, get: Get): SubtitleSlice {
-  function addCaptions(cues: Subtitle[], metadata?: ClipMetadata) {
-    const { project, actionHistory } = get();
+  function prepareCaptions(
+    cues: Omit<Subtitle, "id">[], metadata?: ClipMetadata, cloud?: ReturnType<typeof cloudCaptionImpact>,
+    project = get().getFullProject(),
+  ) {
+    const { actionHistory } = get();
     const titleEngine = useEngineStore.getState().getTitleEngine();
-    if (!titleEngine || !cues.length) return false;
+    if (!titleEngine || !cues.length) return;
     // Include edits that have not yet been mirrored into the project snapshot.
-    const previous = titleEngine.getAllTextClips();
+    const previous = project.textClips ?? [];
     let tracks = project.timeline.tracks;
     // Keep whole-project imports off clip groups, even when the two entry
     // points are used in reverse order. Reuse manually positioned empty rows.
@@ -44,9 +115,10 @@ export function createSubtitleSlice(set: Set, get: Get): SubtitleSlice {
     const globalRows = new Set(previous.filter(clip =>
       clip.metadata?.captionSource && !clip.metadata.captionSourceClipId,
     ).map(clip => clip.trackId));
-    const existing = tracks.find(track => isCaptionsTrack(track) &&
-      (bound ? !globalRows.has(track.id) : !track.groupId));
-    if (existing?.locked) return false;
+    const existing = cloud
+      ? tracks.find(track => track.id === cloud.targetTrackId)
+      : tracks.find(track => isCaptionsTrack(track) && (bound ? !globalRows.has(track.id) : !track.groupId));
+    if (existing?.locked) return;
     const captions: Track = existing ?? {
       id: `track-${uuidv4()}`, name: piEditorLabel("Captions"),
       type: "video", mode: "standard", role: "captions",
@@ -57,42 +129,50 @@ export function createSubtitleSlice(set: Set, get: Get): SubtitleSlice {
       const source = tracks.find(track =>
         track.clips.some(clip => clip.id === metadata.captionSourceClipId),
       );
-      if (!source) return false;
+      if (!source) return;
       tracks = groupTrackPair(tracks, source, captions);
     }
 
-    try {
-      const added = cues.map(({ startTime, endTime, text, style }) => titleEngine.createTextClip({
-        id: `text-${uuidv4()}`, trackId: captions.id, startTime, duration: endTime - startTime, text,
-        style: style ? {
-          fontFamily: style.fontFamily,
-          fontSize: style.fontSize,
-          color: style.color,
-          backgroundColor: style.backgroundColor || undefined,
-        } : undefined,
-        metadata: metadata && { ...metadata },
-      }));
-      const next = withUniversalTracksCapability({
-        ...project, modifiedAt: Date.now(), timeline: { ...project.timeline, tracks },
-        textClips: titleEngine.getAllTextClips(),
-      });
-      recordTrackEdit(actionHistory, project.timeline.tracks, tracks, piEditorLabel("Captions"), {
-        added, before: project, after: next,
-      });
-      set({
-        project: { ...next, timeline: { ...next.timeline, duration: calculateProjectDuration(next) } },
-        clipRedoStack: [], templateRedoStack: [], redoJournal: [],
-      });
-      return true;
-    } catch (error) {
-      titleEngine.loadTextClips(previous);
-      throw error;
-    }
+    // Build new titles in isolation. A cloud save may still fail or conflict,
+    // so neither live overlays nor history can change until apply().
+    const builder = new TitleEngine();
+    const layout = cloud && captionLayout(project.settings);
+    const removed = cloud?.replaceIds.length ? new Set(cloud.replaceIds) : undefined;
+    const added = cues.map(({ startTime, endTime, text, style }) => builder.createTextClip({
+      id: `text-${uuidv4()}`, trackId: captions.id, startTime, duration: endTime - startTime, text,
+      transform: cloud ? { position: { x: 0.5, y: 0.86 } } : undefined,
+      style: style ? {
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize,
+        color: style.color,
+        backgroundColor: style.backgroundColor || undefined,
+      } : undefined,
+      ...(layout && layout(text)),
+      metadata: metadata && { ...metadata },
+    }));
+    const textClips = previous.filter(title => !removed?.has(title.id)).concat(added);
+    const updated = withUniversalTracksCapability({
+      ...project, modifiedAt: Date.now(), timeline: { ...project.timeline, tracks }, textClips,
+    });
+    const next = { ...updated, timeline: { ...updated.timeline, duration: calculateProjectDuration(updated) } };
+    return {
+      project: next,
+      apply() {
+        recordTrackEdit(actionHistory, project.timeline.tracks, tracks, piEditorLabel("Captions"), {
+          added, removed, before: project, after: next,
+        });
+        titleEngine.loadTextClips(textClips);
+        set({
+          project: { ...next, mediaLibrary: get().project.mediaLibrary },
+          clipRedoStack: [], templateRedoStack: [], redoJournal: [],
+        });
+      },
+    };
   }
 
   return {
     addSubtitle: async (subtitle, metadata) => {
-      addCaptions([subtitle], metadata);
+      prepareCaptions([subtitle], metadata)?.apply();
     },
 
     removeSubtitle: (subtitleId) => {
@@ -152,13 +232,37 @@ export function createSubtitleSlice(set: Set, get: Get): SubtitleSlice {
             subtitle.text, subtitle.startTime, subtitle.endTime, maxWordsPerLine,
           ).map(cue => ({ ...subtitle, text: cue.text, startTime: cue.startTime, endTime: cue.endTime })))
         : result.subtitles;
-      const success = addCaptions(cues, {
+      const plan = prepareCaptions(cues, {
         captionSource: normalizedCaptionSource(srtContent),
         captionSourceClipId: options?.sourceClipId,
         captionMaxWordsPerLine: maxWordsPerLine,
       });
-      if (!success) errorMessages.push("The captions track is locked or unavailable.");
-      return { success, errors: errorMessages };
+      if (!plan) errorMessages.push("The captions track is locked or unavailable.");
+      plan?.apply();
+      return { success: !!plan, errors: errorMessages };
+    },
+
+    prepareCloudCaptions: (sourceClipId, cues) => {
+      const project = get().getFullProject();
+      const source = project.timeline.tracks.flatMap(track => track.clips).find(clip => clip.id === sourceClipId);
+      if (!source || !cues.length) return;
+      // Each service response can contain 500 cues. The preview combines all
+      // batches into one edit, even for a clip played at a different speed.
+      const duration = source.outPoint - source.inPoint;
+      if (!Number.isFinite(duration) || duration <= 0 || cues.length > 500 * captionBatchCount(duration)) return;
+      const impact = cloudCaptionImpact(project, source);
+      if (impact.locked) return;
+      const captions: Omit<Subtitle, "id">[] = [];
+      for (const { text, startTime, endTime } of cues) {
+        if (typeof text !== "string" || !text.trim() || text.length > 4096 ||
+            !Number.isFinite(startTime) || !Number.isFinite(endTime) ||
+            startTime < 0 || startTime >= source.duration || endTime <= startTime || endTime > source.duration + 1e-6) return;
+        captions.push({
+          text: text.trim(), startTime: source.startTime + startTime,
+          endTime: source.startTime + Math.min(source.duration, endTime),
+        });
+      }
+      return prepareCaptions(captions, { captionSource: cloudSource, captionSourceClipId: sourceClipId }, impact, project);
     },
 
     exportSRT: async () => {

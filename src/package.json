@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-openreel",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "description": "Edit local videos in DeepSeek Harness with the OpenReel timeline and chat tools.",
   "private": true,
   "license": "MIT",

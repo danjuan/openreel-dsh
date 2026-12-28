@@ -12,6 +12,7 @@ interface TrackPatch {
   captions?: {
     remove?: string[];
     add?: TextClip[];
+    restore?: { index: number; clip: TextClip }[];
     styles?: Array<[string, Pick<TextClip["style"], "fontFamily" | "fontSize" | "color" | "backgroundColor">]>;
     capabilities?: Project["capabilities"];
     minimumReaderVersion?: string;
@@ -36,6 +37,8 @@ registerActionHandler({
         const patch = styles.get(clip.id);
         return patch ? { ...clip, style: { ...clip.style, ...patch } } : clip;
       });
+      // Replaced captions may be interleaved with unrelated overlays.
+      for (const { index, clip } of captions.restore ?? []) textClips.splice(index, 0, structuredClone(clip));
       Object.assign(project, {
         textClips: textClips.concat(structuredClone(captions.add ?? [])),
         capabilities: captions.capabilities,
@@ -47,7 +50,7 @@ registerActionHandler({
 
 export function recordTrackEdit(
   history: ActionHistory, before: Track[], after: Track[], label: string,
-  batch?: { added?: TextClip[]; styled?: ReadonlySet<string>; before: Project; after: Project },
+  batch?: { added?: TextClip[]; removed?: ReadonlySet<string>; styled?: ReadonlySet<string>; before: Project; after: Project },
 ) {
   const next = new Map(after.map(track => [track.id, track]));
   const changed = new Set<string>();
@@ -56,7 +59,7 @@ export function recordTrackEdit(
     next.delete(track.id);
   }
   for (const id of next.keys()) changed.add(id);
-  if (!changed.size && !batch?.added?.length && !batch?.styled?.size) return;
+  if (!changed.size && !batch?.added?.length && !batch?.removed?.size && !batch?.styled?.size) return;
   const styles = (project: Project): NonNullable<TrackPatch["captions"]>["styles"] =>
     batch?.styled && project.textClips
       ?.filter(clip => batch.styled!.has(clip.id))
@@ -72,10 +75,13 @@ export function recordTrackEdit(
   });
   history.push(
     snapshot(after, batch && {
+      remove: batch.removed && [...batch.removed],
       add: structuredClone(batch.added), styles: styles(batch.after), capabilities: batch.after.capabilities,
       minimumReaderVersion: batch.after.minimumReaderVersion,
     }),
     snapshot(before, batch && {
+      restore: batch.removed && batch.before.textClips?.flatMap((clip, index) =>
+        batch.removed!.has(clip.id) ? [{ index, clip: structuredClone(clip) }] : []),
       remove: batch.added?.map(clip => clip.id), styles: styles(batch.before), capabilities: batch.before.capabilities,
       minimumReaderVersion: batch.before.minimumReaderVersion,
     }),

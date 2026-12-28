@@ -2,6 +2,7 @@ import { v4 as uuid } from "uuid";
 import type { MediaItem, Project } from "@openreel/core";
 import { assertDraftMedia, recoverDraftMedia } from "./draft-media";
 import { restoreDraftMedia } from "./media-queue";
+import type { CaptionTask } from "./caption-batches";
 
 export type Session = { workspaceId: string; sessionId: string; locale?: string };
 export type Snapshot = { project: Project; revision: number; version: 1 | 2 };
@@ -25,6 +26,8 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
   if (typeof workspaceId !== "string" || !sessionId) throw new Error("A Harness session is required.");
   const key = [workspaceId, sessionId];
   const recoveryKey = [...key, "recovery"];
+  const captionKey = (clipId: string) => [...key, "captions", clipId];
+  const captionRange = () => IDBKeyRange.bound([...key, "captions"], [...key, "captions", []]);
   let copyId: string | undefined;
   const sourceKey = (item: MediaItem) => [...key, "media", item.id, item.sourceRevision ?? ""];
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -39,6 +42,35 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
     db.close();
   }
   db.onversionchange = close;
+
+  // One independent checkpoint per clip. Never copy the source blob into it.
+  // Compare the token inside the transaction so a late response cannot revive
+  // a discarded task or overwrite progress made in a different editor.
+  function loadCaptionTasks(): Promise<CaptionTask[]> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("projects");
+      const request = tx.objectStore("projects").getAll(captionRange());
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error ?? new Error("Could not read caption progress."));
+    });
+  }
+
+  function saveCaptionTask(clipId: string, previous: string | undefined, next: CaptionTask | undefined,
+    current: () => boolean): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("projects", "readwrite");
+      const store = tx.objectStore("projects");
+      const id = captionKey(clipId);
+      const request = store.get(id);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error("Could not save caption progress."));
+      request.onsuccess = () => {
+        if (closed || !current() || request.result?.token !== previous) return tx.abort();
+        if (next) store.put(next, id);
+        else store.delete(id);
+      };
+    });
+  }
 
   // Queue all source reads from the metadata request's success callback.
   // The transaction must not close between reading revisions and their blobs.
@@ -80,7 +112,7 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
   // that neither version still needs, in one transaction.
   function write(
     mode: "save" | "backup" | "discard", revision: number, current: () => boolean,
-    project?: Project, version: Snapshot["version"] = 2, conflict = false,
+    project?: Project, version: Snapshot["version"] = 2, conflict = false, completed?: CaptionTask,
   ) {
     if (project) assertDraftMedia(project);
     const record = project && {
@@ -101,6 +133,7 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
       const tx = db.transaction("projects", "readwrite");
       const store = tx.objectStore("projects");
       const main = store.get(key);
+      const task = completed && store.get(captionKey(completed.clipId));
       const backup = store.get(recoveryKey);
       tx.oncomplete = () => {
         copyId = record?.copyId;
@@ -113,6 +146,12 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
           const recovery = backup.result as Recovery | undefined;
           if (closed || !current() || (saved?.revision ?? 0) !== revision) {
             throw new Error("Draft changed. Reload the saved draft before editing.");
+          }
+          // Consume the checkpoint atomically with the reviewed draft. If
+          // either write fails, the entire preview is available on reopening.
+          if (completed) {
+            if (task?.result?.token !== completed.token) throw new Error("Caption progress changed. Reload the draft.");
+            store.delete(captionKey(completed.clipId));
           }
           // A second tab can edit without incrementing the saved revision.
           // Never replace its newer local copy or collect the media it owns.
@@ -157,7 +196,7 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
   }
 
   return {
-    close,
+    close, loadCaptionTasks, saveCaptionTask,
     async load() {
       const saved = await read();
       if (saved) return { ...saved, project: await restore(saved) };
@@ -178,8 +217,9 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
     async discard(revision: number, current: () => boolean) {
       if (copyId) await write("discard", revision, current);
     },
-    async commit(project: Project, revision: number, current: () => boolean, version: Snapshot["version"] = 2) {
-      return write("save", revision, current, project, version);
+    async commit(project: Project, revision: number, current: () => boolean, version: Snapshot["version"] = 2,
+      completed?: CaptionTask) {
+      return write("save", revision, current, project, version, false, completed);
     },
   };
 }

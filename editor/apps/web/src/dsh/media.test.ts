@@ -34,6 +34,7 @@ beforeEach(() => {
     dropFiles: files => importFiles(files, () => true),
     replaceMedia: async () => {}, save: async () => {},
     separateAudio: async () => {},
+    cloudCaptions: async () => {},
   });
 });
 
