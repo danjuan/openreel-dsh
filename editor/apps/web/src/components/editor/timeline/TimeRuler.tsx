@@ -214,7 +214,7 @@ export const TimeRuler: React.FC<TimeRulerProps> = ({
           <span
             key={`tick-${tick.time}`}
             className="absolute top-[9px] text-[11px] font-medium text-fg-muted whitespace-nowrap pointer-events-none"
-            style={{ left: `${tick.time * safePixelsPerSecond + 6}px` }}
+            style={{ left: `${tick.time * safePixelsPerSecond - scrollX + 6}px`, willChange: "transform" }}
           >
             {formatTimecode(Math.max(0, tick.time)).slice(3, 8)}
           </span>
@@ -229,7 +229,7 @@ export const TimeRuler: React.FC<TimeRulerProps> = ({
               ? "w-[2px] h-5 bg-orange-500"
               : "w-px h-3 bg-orange-400/50"
           }`}
-          style={{ left: `${marker.time * safePixelsPerSecond}px` }}
+          style={{ left: `${marker.time * safePixelsPerSecond - scrollX}px` }}
         />
       ))}
 

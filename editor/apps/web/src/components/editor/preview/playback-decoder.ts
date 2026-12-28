@@ -89,3 +89,52 @@ export class PlaybackDecoder {
     }
   }
 }
+
+export type PlaybackResource = { decoder: PlaybackDecoder; width: number; dispose(): void };
+
+// A single incoming side per session. Keep ownership through the first read
+// so pausing or changing the target can interrupt a pending decode.
+export class IncomingPlayback {
+  private pending?: {
+    id: string;
+    resource?: PlaybackResource;
+    ready: Promise<void>;
+    claimed?: boolean;
+  };
+
+  prepare(id: string, time: number, width: number, open: () => Promise<PlaybackResource | null>) {
+    if (this.pending?.id === id) return;
+    this.clear();
+    const pending: NonNullable<typeof this.pending> = {
+      id,
+      ready: open().then(async resource => {
+        if (!resource) return;
+        if (this.pending !== pending || resource.width !== width) {
+          resource.dispose();
+          return;
+        }
+        pending.resource = resource;
+        await resource.decoder.read(time, true);
+      }).catch(() => {
+        if (this.pending === pending) this.clear();
+      }),
+    };
+    this.pending = pending;
+  }
+
+  async take(id: string) {
+    const pending = this.pending;
+    if (!pending || pending.id !== id || pending.claimed) return null;
+    pending.claimed = true;
+    await pending.ready;
+    if (this.pending !== pending) return null;
+    this.pending = undefined;
+    return pending.resource ?? null;
+  }
+
+  clear() {
+    const pending = this.pending;
+    this.pending = undefined;
+    pending?.resource?.dispose();
+  }
+}

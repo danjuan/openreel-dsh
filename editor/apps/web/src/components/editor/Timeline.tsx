@@ -1,3 +1,5 @@
+import { clipLayers } from "./timeline/clip-layers";
+import { followPlayhead } from "./timeline/follow-playhead";
 import { useShallow } from "zustand/react/shallow";
 import { placeLocalFileDrop } from "./timeline/place-local-file-drop";
 import { piEditorLabel } from "../../pi/editor-copy";
@@ -113,7 +115,8 @@ const TIMELINE_SCROLLBAR_SIZE = 10;
 
 // Only the cursor and scroll follower need every clock tick. Keep the lanes
 // mounted when the cursor moves within the same viewport.
-function TimelineCursor({ tracksRef, headerWidth }: {
+function TimelineCursor({ tracksRef, headerWidth, duration }: {
+  duration: number;
   tracksRef: React.RefObject<HTMLDivElement | null>;
   headerWidth: number;
 }) {
@@ -128,19 +131,11 @@ function TimelineCursor({ tracksRef, headerWidth }: {
     const el = tracksRef.current;
     if (!el) return;
 
-    const playheadPixels = playheadPosition * pixelsPerSecond;
-    // Keep the playhead in the left portion of the viewport during playback so
-    // most of the upcoming timeline stays visible. When it crosses near the
-    // right edge (or jumps out of view via a seek/loop), page the view so the
-    // playhead lands back near the left with the rest as lookahead — instead of
-    // pinning it at the end on a long timeline.
-    const leftMargin = Math.min(Math.max(viewportWidth * 0.12, 60), 220);
-    const followThreshold = scrollX + viewportWidth - leftMargin;
-
-    if (playheadPixels > followThreshold || playheadPixels < scrollX) {
-      el.scrollLeft = Math.max(0, playheadPixels - leftMargin);
-    }
-  }, [playheadPosition, playbackState, pixelsPerSecond, scrollX, viewportWidth, tracksRef]);
+    const target = followPlayhead(
+      playheadPosition * pixelsPerSecond, scrollX, viewportWidth - headerWidth, duration * pixelsPerSecond,
+    );
+    if (target !== scrollX) el.scrollLeft = target;
+  }, [playheadPosition, playbackState, pixelsPerSecond, scrollX, viewportWidth, headerWidth, duration, tracksRef]);
 
   return <Playhead position={playheadPosition} pixelsPerSecond={pixelsPerSecond}
     scrollX={scrollX} headerOffset={headerWidth} />;
@@ -893,6 +888,10 @@ export const Timeline: React.FC = () => {
   );
 
   const visualOrderTracks = useMemo(() => tracks, [tracks]);
+  const layeredClips = useMemo(
+    () => clipLayers(tracks, pixelsPerSecond, scrollX, viewportWidth - headerWidth),
+    [tracks, pixelsPerSecond, scrollX, viewportWidth, headerWidth],
+  );
   const addTrackItems: DropdownMenuOption[] = useMemo(
     () => [
       {
@@ -1474,12 +1473,8 @@ export const Timeline: React.FC = () => {
         <div className="flex shrink-0">
           <div style={{ width: headerWidth }} className="h-[34px] bg-bg-1 border-b border-r border-border shrink-0" />
           <div className="flex-1 overflow-hidden relative bg-bg-1 border-b border-border">
-            <div
-              style={{
-                width: `${timelineDuration * pixelsPerSecond}px`,
-                transform: `translateX(-${scrollX}px)`,
-              }}
-            >
+            {/* The ruler paints visible ticks in viewport coordinates. */}
+            <div className="w-full">
               <TimeRuler
                 duration={timelineDuration}
                 pixelsPerSecond={pixelsPerSecond}
@@ -1666,6 +1661,7 @@ export const Timeline: React.FC = () => {
                   key={track.id}
                   track={track}
                   allTracks={visualOrderTracks}
+                  layeredClips={layeredClips}
                   pixelsPerSecond={pixelsPerSecond}
                   selectedClipIds={selectedClipIds}
                   textClips={textByTrack.get(track.id) ?? noOverlays}
@@ -1751,7 +1747,7 @@ export const Timeline: React.FC = () => {
           </div>
         </div>
 
-        <TimelineCursor tracksRef={tracksRef} headerWidth={headerWidth} />
+        <TimelineCursor tracksRef={tracksRef} headerWidth={headerWidth} duration={timelineDuration} />
       </div>
     </div>
   );

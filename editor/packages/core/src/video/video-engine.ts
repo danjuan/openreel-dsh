@@ -81,6 +81,15 @@ import {
   getVisibleTrackRenderOrder,
 } from "../timeline/timeline-items";
 
+// Per-render preview hook. A non-null result transfers an owned bitmap
+// with the supplied effects applied. Grading and composition stay in Core.
+type PreviewVideoFrame = (
+  clip: Clip,
+  sourceTime: number,
+  effects: Effect[],
+  width: number,
+) => Promise<ImageBitmap | null>;
+
 const DEFAULT_CACHE_CONFIG: FrameCacheConfig = {
   maxFrames: 100,
   maxSizeBytes: 500 * 1024 * 1024, // 500MB
@@ -595,8 +604,10 @@ export class VideoEngine {
     time: number,
     targetWidth?: number,
     targetHeight?: number,
+    previewFrame?: PreviewVideoFrame,
   ): Promise<RenderedFrame> {
     this.ensureInitialized();
+    const provide = this.exportMode ? undefined : previewFrame;
 
     const { timeline, mediaLibrary, settings } = project;
     const width = targetWidth ?? settings.width;
@@ -673,6 +684,7 @@ export class VideoEngine {
           width,
           height,
           ctx,
+          provide,
         );
 
         const clips = this.getClipsAtTime(track, time).filter((clip) =>
@@ -743,6 +755,7 @@ export class VideoEngine {
 
           let bitmap: ImageBitmap | null = null;
           let bitmapFromCache = false;
+          let effects = clipInfo.effects;
 
           if (mediaItem.type === "image") {
             if (!mediaItem.blob) continue;
@@ -789,6 +802,12 @@ export class VideoEngine {
             const shouldInterpolate =
               clip.smoothSlowMo === true && effectiveSpeed < 1;
 
+            if (provide && mediaItem.type === "video" && !shouldInterpolate) {
+              bitmap = await this.readPreviewFrame(
+                provide, clip, clipInfo.sourceTime, effects, settings.width,
+              );
+              if (bitmap) effects = [];
+            }
             if (shouldInterpolate && mediaItem.metadata?.frameRate) {
               bitmap = await this.decodeInterpolatedFrame(
                 clip,
@@ -867,44 +886,43 @@ export class VideoEngine {
               scale: { ...finalTransform.scale },
             };
 
-            const processedBitmap = await this.applyClipVideoProcessing(
-              clip.id,
-              bitmap,
-              bitmap,
-              clipInfo.effects ?? [],
-              clip.colorGrading,
-              width,
-              height,
-            );
+            let processedBitmap = bitmap;
+            try {
+              processedBitmap = await this.applyClipVideoProcessing(
+                clip.id,
+                bitmap,
+                bitmap,
+                effects,
+                clip.colorGrading,
+                width,
+                height,
+              );
 
-            const drawTransform = getStabilizedTransform(
-              clip,
-              scaledTransform,
-              clipInfo.sourceTime,
-              {
-                canvasWidth: width,
-                canvasHeight: height,
-                sourceWidth: processedBitmap.width,
-                sourceHeight: processedBitmap.height,
-              },
-            );
+              const drawTransform = getStabilizedTransform(
+                clip,
+                scaledTransform,
+                clipInfo.sourceTime,
+                {
+                  canvasWidth: width,
+                  canvasHeight: height,
+                  sourceWidth: processedBitmap.width,
+                  sourceHeight: processedBitmap.height,
+                },
+              );
 
-            await this.drawClipFrameToContext(
-              ctx,
-              processedBitmap,
-              drawTransform,
-              finalTransform.opacity,
-              width,
-              height,
-              (project.masks ?? []).filter((mask) => mask.clipId === clip.id),
-              time,
-            );
-
-            if (processedBitmap !== bitmap) {
-              processedBitmap.close();
-            }
-            if (!bitmapFromCache) {
-              bitmap.close();
+              await this.drawClipFrameToContext(
+                ctx,
+                processedBitmap,
+                drawTransform,
+                finalTransform.opacity,
+                width,
+                height,
+                (project.masks ?? []).filter((mask) => mask.clipId === clip.id),
+                time,
+              );
+            } finally {
+              if (processedBitmap !== bitmap) processedBitmap.close();
+              if (!bitmapFromCache) bitmap.close();
             }
           }
         }
@@ -1750,6 +1768,7 @@ export class VideoEngine {
     progress: number;
   } | null {
     const transitions = track.transitions || [];
+    if (!transitions.length) return null;
     if (
       !this.transitionEngine ||
       this.transitionEngine.getEngineDimensions().width <= 0 ||
@@ -1862,6 +1881,25 @@ export class VideoEngine {
     return bitmap;
   }
 
+  private async readPreviewFrame(
+    provide: PreviewVideoFrame,
+    clip: Clip,
+    sourceTime: number,
+    effects: Effect[],
+    width: number,
+  ): Promise<ImageBitmap | null> {
+    try {
+      const frame = await provide(clip, sourceTime, effects.filter(e => e.enabled), width);
+      // The reference decoder scales to the requested width before effects.
+      // Don't change the sharpening kernel's sampling scale on a mismatch.
+      if (frame && frame.width === width && frame.height > 0) return frame;
+      frame?.close();
+    } catch (error) {
+      console.warn("[VideoEngine] Preview frame unavailable, retrying original decoder", error);
+    }
+    return null;
+  }
+
   private async renderActiveTransition(
     track: Track,
     time: number,
@@ -1870,6 +1908,7 @@ export class VideoEngine {
     width: number,
     height: number,
     ctx: OffscreenCanvasRenderingContext2D,
+    provide?: PreviewVideoFrame,
   ): Promise<Set<string>> {
     const rendered = new Set<string>();
 
@@ -1897,12 +1936,29 @@ export class VideoEngine {
     let processedB: ImageBitmap | null = null;
 
     try {
-      [bitmapA, bitmapB] = await Promise.all([
-        this.decodeClipBitmap(clipA, mediaA, time, width, height),
+      const readSide = async (clip: Clip, media: MediaItem) => {
+        const localTime = time - clip.startTime;
+        const effects = this.getAnimatedEffects(clip, localTime);
+        if (provide && media.type === "video") {
+          const bitmap = await this.readPreviewFrame(
+            provide, clip, sourceTimeForClip(clip, localTime), effects, width,
+          );
+          if (bitmap) return { bitmap, effects: [] };
+        }
+        return { bitmap: await this.decodeClipBitmap(clip, media, time, width, height), effects };
+      };
+      // Even if one side fails, wait for the other so finally can close it.
+      const [a, b] = await Promise.allSettled([
+        readSide(clipA, mediaA),
         clipB && mediaB
-          ? this.decodeClipBitmap(clipB, mediaB, time, width, height)
-          : this.createTransparentTransitionBitmap(width, height),
+          ? readSide(clipB, mediaB)
+          : this.createTransparentTransitionBitmap(width, height)
+              .then(bitmap => ({ bitmap, effects: [] })),
       ]);
+      if (a.status === "fulfilled") bitmapA = a.value.bitmap;
+      if (b.status === "fulfilled") bitmapB = b.value.bitmap;
+      if (a.status === "rejected") throw a.reason;
+      if (b.status === "rejected") throw b.reason;
       if (!bitmapA || !bitmapB) {
         return rendered;
       }
@@ -1910,7 +1966,7 @@ export class VideoEngine {
         clipA.id,
         bitmapA,
         bitmapA,
-        this.getAnimatedEffects(clipA, time - clipA.startTime),
+        a.value.effects,
         clipA.colorGrading,
         width,
         height,
@@ -1921,7 +1977,7 @@ export class VideoEngine {
               clipB.id,
               bitmapB,
               bitmapB,
-              this.getAnimatedEffects(clipB, time - clipB.startTime),
+              b.value.effects,
               clipB.colorGrading,
               width,
               height,
@@ -1941,16 +1997,21 @@ export class VideoEngine {
       const incomingBitmap =
         !clipB && transition.edge === "in" ? processedA : processedB;
 
-      const result = await this.transitionEngine.renderTransition(
-        outgoingBitmap,
-        incomingBitmap,
-        transition,
-        progress,
-      );
-
-      if (result.frame) {
-        ctx.drawImage(result.frame, 0, 0, width, height);
-        result.frame.close();
+      if (provide) {
+        // Draw immediately before the next track reuses the blend surface.
+        const canvas = await this.transitionEngine.renderTransitionToCanvas(
+          outgoingBitmap, incomingBitmap, transition, progress,
+        );
+        ctx.drawImage(canvas, 0, 0, width, height);
+      } else {
+        const result = await this.transitionEngine.renderTransition(
+          outgoingBitmap, incomingBitmap, transition, progress,
+        );
+        try {
+          if (result.frame) ctx.drawImage(result.frame, 0, 0, width, height);
+        } finally {
+          result.frame?.close();
+        }
       }
 
       rendered.add(clipA.id);

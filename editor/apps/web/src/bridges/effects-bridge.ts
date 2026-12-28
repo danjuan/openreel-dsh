@@ -440,6 +440,17 @@ export class EffectsBridge {
     const grading = this.getColorGrading(clipId);
     if (Object.keys(grading).length && !isNeutralColorGrading(grading)) return null;
     const effects = withChromaKey(this.getEffects(clipId).filter(effect => effect.enabled), key);
+    return this.processPreviewCanvas(canvas, effects);
+  }
+
+  // During a transition Core has already resolved animated parameters.
+  // Only consume this frame when the complete stack can run in the worker.
+  async processPreviewCanvas(
+    canvas: HTMLCanvasElement | OffscreenCanvas,
+    effects: Effect[],
+  ): Promise<ImageBitmap | null> {
+    const engine = this.videoEffectsEngine;
+    if (!this.initialized || !engine) return null;
     const output = await this.worker.process(canvas, effects);
     if (engine === this.videoEffectsEngine) return output;
     output?.close();

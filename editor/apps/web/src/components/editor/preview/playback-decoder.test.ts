@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { PlaybackDecoder, compositionTime } from "./playback-decoder";
+import { IncomingPlayback, PlaybackDecoder, compositionTime } from "./playback-decoder";
 
 function fakeSink(times: number[]) {
   const frames = times.map((timestamp) => ({
@@ -72,4 +72,74 @@ it("never rewinds a rounded frame during a stationary or slowly advancing audio 
   const sample = compositionTime(0, 1 / 30);
   const times = [0.005, 0.031, 0.031, 0.031, 0.032, 0.062, 0.099, 0.01];
   expect(times.map(t => Math.round(sample(t) * 30))).toEqual([0, 1, 1, 1, 1, 2, 3, 0]);
+});
+
+it("hands off a single warmed decoder after its pending first read", async () => {
+  const incoming = new IncomingPlayback();
+  const sink = fakeSink([1, 1.033333, 1.066667]);
+  const resource = { width: 1920, decoder: new PlaybackDecoder(sink), dispose: vi.fn() };
+  const open = vi.fn(async () => resource);
+  incoming.prepare("next", 1, 1920, open);
+  incoming.prepare("next", 1, 1920, open);
+  expect(await incoming.take("other")).toBeNull();
+  const decoder = incoming.take("next");
+  expect(await decoder).toBe(resource);
+  incoming.clear();
+  expect(await resource.decoder.read(1, true)).toBe(sink.frames[0]);
+  expect(open).toHaveBeenCalledOnce();
+  expect(sink.canvases).toHaveBeenCalledOnce();
+  expect(resource.dispose).not.toHaveBeenCalled();
+  resource.decoder.dispose();
+});
+
+it("releases replaced or cancelled warm-ups, even if the open finishes late", async () => {
+  const incoming = new IncomingPlayback();
+  const dispose = vi.fn();
+  const sink = fakeSink([0]);
+  const open = async () => ({ width: 1920, decoder: new PlaybackDecoder(sink), dispose });
+  incoming.prepare("a", 0, 1920, open);
+  incoming.prepare("b", 0, 1920, open);
+  incoming.clear();
+  expect(await incoming.take("b")).toBeNull();
+  await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(2));
+  expect(sink.canvases).not.toHaveBeenCalled();
+});
+
+it("allows a normal open after a failed incoming decode", async () => {
+  const incoming = new IncomingPlayback();
+  const sink = fakeSink([]);
+  sink.canvases.mockImplementationOnce(() => { throw new Error("unavailable"); });
+  sink.getCanvas.mockRejectedValueOnce(new Error("unavailable"));
+  const dispose = vi.fn();
+  incoming.prepare("next", 0, 1920, async () => ({ width: 1920, decoder: new PlaybackDecoder(sink), dispose }));
+  expect(await incoming.take("next")).toBeNull();
+  expect(dispose).toHaveBeenCalledOnce();
+});
+
+it("cancels a claimed read immediately without a second disposal after completion", async () => {
+  const incoming = new IncomingPlayback();
+  const decoder = new PlaybackDecoder(fakeSink([]));
+  let finish!: () => void;
+  vi.spyOn(decoder, "read").mockImplementation(() => new Promise(resolve => {
+    finish = () => resolve(null);
+  }));
+  const dispose = vi.fn();
+  incoming.prepare("in", 0, 1920, async () => ({ width: 1920, decoder, dispose }));
+  const claimed = incoming.take("in");
+  await Promise.resolve();
+  incoming.clear();
+  expect(dispose).toHaveBeenCalledOnce();
+  finish();
+  expect(await claimed).toBeNull();
+  expect(dispose).toHaveBeenCalledOnce();
+});
+
+it("does not decode a full-size warm-up when the compositor needs a different scale", async () => {
+  const incoming = new IncomingPlayback();
+  const sink = fakeSink([0]);
+  const dispose = vi.fn();
+  incoming.prepare("in", 0, 1920, async () => ({ width: 3840, decoder: new PlaybackDecoder(sink), dispose }));
+  expect(await incoming.take("in")).toBeNull();
+  expect(sink.canvases).not.toHaveBeenCalled();
+  expect(dispose).toHaveBeenCalledOnce();
 });

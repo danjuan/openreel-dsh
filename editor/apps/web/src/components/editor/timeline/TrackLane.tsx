@@ -28,6 +28,7 @@ type GraphicClipUnion = ShapeClip | SVGClip | StickerClip;
 interface TrackLaneProps {
   track: Track;
   allTracks: Track[];
+  layeredClips: ReadonlySet<string>;
   pixelsPerSecond: number;
   selectedClipIds: string[];
   textClips: TextClip[];
@@ -76,6 +77,7 @@ interface TrackLaneProps {
 export const TrackLane = React.memo(function TrackLane({
   track,
   allTracks,
+  layeredClips,
   pixelsPerSecond,
   selectedClipIds,
   textClips,
@@ -304,6 +306,7 @@ export const TrackLane = React.memo(function TrackLane({
               clip={clip}
               track={track}
               allTracks={allTracks}
+              layered={layeredClips.has(clip.id)}
               pixelsPerSecond={pixelsPerSecond}
               isSelected={selected.has(clip.id)}
               trackHeights={trackHeights}

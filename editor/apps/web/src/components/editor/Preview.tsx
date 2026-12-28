@@ -1,6 +1,6 @@
-import { PlaybackDecoder, compositionTime } from "./preview/playback-decoder";
+import { IncomingPlayback, PlaybackDecoder, compositionTime, type PlaybackResource } from "./preview/playback-decoder";
 import { playbackProject } from "../../stores/project/media-jobs";
-import { drawTransitionComposition } from "./preview/transition-composition";
+import { drawTransitionComposition, type PreviewFrameProvider } from "./preview/transition-composition";
 import { PreviewImageWindow } from "./preview/image-window";
 import { createPausedFrameQueue } from "./preview/paused-frame-queue";
 import { seekFrame } from "./preview/seek-frame";
@@ -125,6 +125,11 @@ interface PreparedPreviewFrame {
 }
 
 type PreviewClip = Track["clips"][number];
+
+function canStream(clip: PreviewClip) {
+  return (clip.speed ?? 1) === 1 && !clip.reversed &&
+    !clip.speedKeyframes?.length && !clip.freezeFrames?.length;
+}
 type PreviewFrameSource = Parameters<typeof drawFrameWithTransform>[1];
 type PreviewCompositeOperation =
   CanvasRenderingContext2D["globalCompositeOperation"];
@@ -481,10 +486,11 @@ const drawComposedTransition = (
   ctx: CanvasRenderingContext2D,
   time: number,
   active: () => boolean = () => true,
+  provide?: PreviewFrameProvider,
 ) => {
   const project = playbackProject(useProjectStore.getState().project);
   return drawTransitionComposition(ctx, useEngineStore.getState().videoEngine, project, time,
-    () => active() && playbackProject(useProjectStore.getState().project) === project);
+    () => active() && playbackProject(useProjectStore.getState().project) === project, provide);
 };
 
 const renderOverlayLayerWithEffects = async (
@@ -576,10 +582,13 @@ function PreviewTime() {
 
 function PreviewProgress({ duration }: { duration: number }) {
   const time = useTimelineStore(state => state.playheadPosition);
+  // The preview panel clips the translated fill at its left edge. Keep the
+  // painted size constant so the glow and handle can move as a single layer.
+  const fraction = duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0;
   return (
     <div
-      className="h-full bg-accent relative pointer-events-none shadow-glow"
-      style={{ width: `${duration > 0 ? time / duration * 100 : 0}%` }}
+      className="h-full w-full bg-accent relative pointer-events-none shadow-glow"
+      style={{ transform: `translateX(${(fraction - 1) * 100}%)`, willChange: "transform" }}
     >
       <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow-md opacity-0 group-hover:opacity-100 transition-opacity transform scale-0 group-hover:scale-100 duration-100 border border-black/20" />
     </div>
@@ -1216,7 +1225,7 @@ export const Preview: React.FC = () => {
 
   // MediaBunny playback resources - map of clipId to resources for multi-track playback
   const playbackResourcesRef = useRef(
-    new Map<string, { decoder: PlaybackDecoder; dispose: () => void }>(),
+    new Map<string, PlaybackResource>(),
   );
 
   useEffect(() => {
@@ -3114,6 +3123,7 @@ export const Preview: React.FC = () => {
         const decoder = new PlaybackDecoder(sink);
         return {
           decoder,
+          width: videoTrack.displayWidth,
           dispose() {
             decoder.dispose();
             input[Symbol.dispose]?.();
@@ -3138,6 +3148,30 @@ export const Preview: React.FC = () => {
         return blob ? [{ clip, trackIndex, blob }] : [];
       }),
     ) : []);
+
+    const incoming = new IncomingPlayback();
+    const resourcesFor = async (clip: PreviewClip) => {
+      if (!isActive) return null;
+      const existing = playbackResourcesRef.current.get(clip.id);
+      if (existing) return existing;
+      const warmed = await incoming.take(clip.id);
+      const resources = warmed ?? (isActive ? await initClipResources(clip) : null);
+      if (!isActive) {
+        resources?.dispose();
+        return null;
+      }
+      if (resources) playbackResourcesRef.current.set(clip.id, resources);
+      return resources;
+    };
+
+    const releaseInactive = (keep: Set<string>) => {
+      for (const [id, resources] of playbackResourcesRef.current) {
+        if (!keep.has(id)) {
+          resources.dispose();
+          playbackResourcesRef.current.delete(id);
+        }
+      }
+    };
 
     const startMultiTrackPlayback = async () => {
       const initialClips = findAllClipsAtTime(playbackStartPosition);
@@ -3174,18 +3208,8 @@ export const Preview: React.FC = () => {
         return;
       }
 
-      for (const { clip } of initialClips) {
-        if (!playbackResourcesRef.current.has(clip.id)) {
-          const resources = await initClipResources(clip);
-          if (!isActive) {
-            resources?.dispose();
-            return;
-          }
-          if (resources) {
-            playbackResourcesRef.current.set(clip.id, resources);
-          }
-        }
-      }
+      await Promise.all(initialClips.map(({ clip }) => resourcesFor(clip)));
+      if (!isActive) return;
 
       const hasTextOrShapeContent =
         activeTextClips.length > 0 ||
@@ -3265,6 +3289,7 @@ export const Preview: React.FC = () => {
       const step = editingFrameDuration / 1000;
       let sampleTime = compositionTime(playbackStartPosition, step);
       let lastPresented: number | undefined;
+      let nextProbe = -Infinity;
       const processMultiTrackFrame = async () => {
         if (isActive) {
           const clockTime = masterClock.currentTime;
@@ -3375,35 +3400,57 @@ export const Preview: React.FC = () => {
             ({ clip }) => typeof clip.metadata?.compoundClipId === "string",
           );
           const transition = getTransitionAtTime(currentPlayhead, timelineTracksRef.current, mediaClipHasVisual);
-          if (hasActiveCompound || (transition &&
-              await drawComposedTransition(mainCtx, currentPlayhead, () => isActive))) {
-            if (hasActiveCompound) await renderFrameDirectlyRef.current(currentPlayhead, () => isActive);
-            masterClock.reportVideoTime(currentPlayhead);
+          if (hasActiveCompound) {
+            await renderFrameDirectlyRef.current(currentPlayhead, () => isActive);
+            if (isActive) masterClock.reportVideoTime(currentPlayhead);
             return;
           }
 
-          for (const { clip } of activeClips) {
-            if (!playbackResourcesRef.current.has(clip.id)) {
-              const resources = await initClipResources(clip);
-              if (!isActive) {
-                resources?.dispose();
-                return;
-              }
-              if (resources) {
-                playbackResourcesRef.current.set(clip.id, resources);
-              }
+          const activeClipIds = new Set(activeClips.map(({ clip }) => clip.id));
+          // Open the next video shortly before its first blended frame, without
+          // making the current frame wait for demux or decoder startup.
+          if (!transition && currentPlayhead >= nextProbe) {
+            nextProbe = currentPlayhead + 3 * step;
+            const next = getTransitionAtTime(currentPlayhead + 4 * step, timelineTracksRef.current, mediaClipHasVisual)?.clipB;
+            if (next && !activeClipIds.has(next.id) && !playbackResourcesRef.current.has(next.id) &&
+                canStream(next) && getMediaItem(next.mediaId)?.type === "video") {
+              incoming.prepare(next.id, sourceTimeForClip(next, 0), canvas.width, () => initClipResources(next));
+            } else {
+              incoming.clear();
             }
+          }
+          if (transition) {
+            // The two sides straddle a cut. Keep both streams (including a
+            // held side) until Core stops requesting them for this composition.
+            const provide: PreviewFrameProvider = async (clip, time, effects, width) => {
+              if (!canStream(clip) || (effects.length && (effects[0].type !== "chromaKey" ||
+                  effects.length > 2 || (effects.length === 2 && effects[1].type !== "sharpen")))) return null;
+              activeClipIds.add(clip.id);
+              const resource = await resourcesFor(clip);
+              if (!resource || !isActive || resource.width !== width) return null;
+              const decoded = await resource.decoder.read(time, true);
+              if (!isActive || !decoded || decoded.canvas.width !== width) return null;
+              if (!effects.length) return createImageBitmap(decoded.canvas);
+              return getEffectsBridge().processPreviewCanvas(decoded.canvas, effects);
+            };
+            const drawn = await drawComposedTransition(mainCtx, currentPlayhead, () => isActive, provide);
+            if (!isActive) return;
+            if (drawn) {
+              releaseInactive(activeClipIds);
+              lastPresented = currentPlayhead;
+              masterClock.reportVideoTime(currentPlayhead);
+              return;
+            }
+          }
+
+          for (const { clip } of activeClips) {
+            if (!playbackResourcesRef.current.has(clip.id)) await resourcesFor(clip);
+            if (!isActive) return;
           }
 
           const activeShapeClips = currentShapeClips;
           const activeTextClips = currentTextClips;
-          const activeClipIds = new Set(activeClips.map((c) => c.clip.id));
-          for (const [clipId, resources] of playbackResourcesRef.current) {
-            if (!activeClipIds.has(clipId)) {
-              resources.dispose();
-              playbackResourcesRef.current.delete(clipId);
-            }
-          }
+          releaseInactive(activeClipIds);
 
           const sortedClips = [...activeClips].sort(
             (a, b) => b.trackIndex - a.trackIndex,
@@ -3509,9 +3556,7 @@ export const Preview: React.FC = () => {
                 const sourceTime = sourceTimeForClip(clip, clipLocalTime);
 
                 try {
-                  const sequential = (clip.speed ?? 1) === 1 && !clip.reversed &&
-                    !clip.speedKeyframes?.length && !clip.freezeFrames?.length;
-                  const frameResult = await resources.decoder.read(sourceTime, sequential);
+                  const frameResult = await resources.decoder.read(sourceTime, canStream(clip));
 
                   if (!isActive) return null;
 
@@ -3877,6 +3922,7 @@ export const Preview: React.FC = () => {
       isActive = false;
       stopCompositing?.();
       cleanupPlaybackResources();
+      incoming.clear();
       images.dispose();
       const masterClock = getMasterClock();
       if (masterClock.isPlaying || masterClock.isPaused) {

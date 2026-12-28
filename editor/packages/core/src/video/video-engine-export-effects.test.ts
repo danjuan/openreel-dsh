@@ -334,6 +334,118 @@ describe("VideoEngine export frame effects", () => {
     }
   });
 
+  const sharpen: Effect = { id: "sharp", type: "sharpen", enabled: true, params: { amount: 50 } };
+  function keyedTransition(): Project {
+    const first: Clip = {
+      ...makeClip([sharpen, { ...sharpen, id: "off", enabled: false }], {}),
+      id: "a", duration: 2, inPoint: 1, outPoint: 3,
+      chromaKey: {
+        enabled: true, keyColor: { r: 0, g: 1, b: 0 },
+        tolerance: 0.3, edgeSoftness: 0.1, spillSuppression: 0.5,
+      },
+    };
+    const second: Clip = { ...first, id: "b", startTime: 2, inPoint: 3, outPoint: 5 };
+    const project = makeProject(first);
+    const base = project.timeline.tracks[0];
+    const overlay: Clip = {
+      ...makeClip([sharpen], { colorWheels }), id: "pip", trackId: "overlay",
+      transform: { ...transform, scale: { x: 0.5, y: 0.5 } },
+    };
+    return {
+      ...project,
+      timeline: {
+        ...project.timeline,
+        tracks: [
+          { ...base, id: "overlay", clips: [overlay] },
+          {
+            ...base, clips: [first, second],
+            transitions: [{
+              id: "dissolve", type: "crossfade", clipAId: "a", clipBId: "b",
+              duration: 1, params: {},
+            }],
+          },
+        ],
+      },
+    };
+  }
+
+  it.each([[1.75, 2.75, 3], [2.25, 3, 3.25]])(
+    "reuses preview frames for both sides and the other video track at %s",
+    async (time, left, right) => {
+      const { VideoEngine } = await import("./video-engine");
+      const engine = new VideoEngine();
+      Object.assign(engine, { initialized: true, mediabunny: {} });
+      const decode = vi.spyOn(engine, "decodeFrameWithMediaBunny").mockResolvedValue(null);
+      const snapshot = vi.fn().mockResolvedValue(makeBitmap("composite"));
+      vi.stubGlobal("createImageBitmap", snapshot);
+      const frames = [makeBitmap("a"), makeBitmap("b"), makeBitmap("pip")];
+      const graded = makeBitmap("graded");
+      mocks.applyColorWheels.mockResolvedValueOnce({ image: graded });
+      const provide = vi.fn()
+        .mockResolvedValueOnce(frames[0])
+        .mockResolvedValueOnce(frames[1])
+        .mockResolvedValueOnce(frames[2]);
+
+      await engine.renderFrame(keyedTransition(), time, 640, 360, provide);
+
+      const keyed = [expect.objectContaining({ type: "chromaKey" }), sharpen];
+      expect(provide).toHaveBeenCalledTimes(3);
+      expect(provide).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: "a" }), left, keyed, 640);
+      expect(provide).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: "b" }), right, keyed, 640);
+      expect(provide).toHaveBeenNthCalledWith(3, expect.objectContaining({ id: "pip" }), time, [sharpen], 640);
+      expect(decode).not.toHaveBeenCalled();
+      expect(mocks.effectsApply).not.toHaveBeenCalled();
+      expect(mocks.applyColorWheels).toHaveBeenCalledWith(frames[2], colorWheels);
+      expect(ctx.drawImage).toHaveBeenCalledWith(frames[0], 0, 0, 640, 360);
+      expect(ctx.drawImage).toHaveBeenCalledWith(frames[1], 0, 0, 640, 360);
+      expect(ctx.drawImage).toHaveBeenCalledWith(graded, -320, -180, 640, 360);
+      expect(snapshot).toHaveBeenCalledTimes(1);
+      for (const frame of [...frames, graded]) expect(frame.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("rejects a differently scaled preview, restores its effect and keeps export isolated", async () => {
+    const { VideoEngine } = await import("./video-engine");
+    const engine = new VideoEngine();
+    Object.assign(engine, { initialized: true, mediabunny: {} });
+    const original = makeBitmap("source");
+    const invalid = makeBitmap("wrong-size", 320, 180);
+    const provide = vi.fn().mockResolvedValue(invalid);
+    const decode = vi.spyOn(engine, "decodeFrameWithMediaBunny").mockResolvedValue(original);
+    mocks.effectsApply.mockImplementation(async () => ({ image: makeBitmap("sharp") }));
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(makeBitmap("final")));
+    const project = makeProject(makeClip([sharpen], {}));
+
+    await engine.renderFrame(project, 1, 640, 360, provide);
+    expect(invalid.close).toHaveBeenCalledOnce();
+    expect(mocks.effectsApply).toHaveBeenCalledWith(original, [sharpen]);
+    engine.exportMode = true;
+    await engine.renderFrame(project, 2, 640, 360, provide);
+    expect(provide).toHaveBeenCalledOnce();
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(mocks.effectsApply).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes a completed transition side if its peer cannot be decoded", async () => {
+    const { VideoEngine } = await import("./video-engine");
+    const engine = new VideoEngine();
+    Object.assign(engine, { initialized: true, mediabunny: {} });
+    vi.spyOn(engine, "decodeFrameWithMediaBunny").mockRejectedValue(new Error("decoder lost"));
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(makeBitmap("final")));
+    const first = makeBitmap("a");
+    const provide = vi.fn().mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(null).mockImplementation(async () => makeBitmap("fallback"));
+    mocks.applyColorWheels.mockResolvedValueOnce({ image: makeBitmap("graded") });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await engine.renderFrame(keyedTransition(), 1.75, 640, 360, provide);
+      expect(first.close).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("transition render failed"), expect.any(Error));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("exports active clip effects and every color-grading stage", async () => {
     const sourceBitmap = makeBitmap("source");
     const effectsBitmap = makeBitmap("effects");

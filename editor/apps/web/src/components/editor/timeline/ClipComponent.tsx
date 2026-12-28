@@ -23,6 +23,7 @@ interface ClipComponentProps {
   clip: Clip;
   track: Track;
   allTracks: Track[];
+  layered: boolean;
   pixelsPerSecond: number;
   isSelected: boolean;
   trackHeights: Map<string, number>;
@@ -49,6 +50,7 @@ export const ClipComponent = React.memo(function ClipComponent({
   clip,
   track,
   allTracks,
+  layered,
   pixelsPerSecond,
   isSelected,
   trackHeights,
@@ -762,7 +764,7 @@ export const ClipComponent = React.memo(function ClipComponent({
               ? `translate(${left}px, ${dragYOffset}px)`
               : `translateX(${left}px)`,
             width: `${width}px`,
-            willChange: isInteracting ? 'transform, width' : 'auto',
+            willChange: isInteracting ? "transform, width" : layered ? "transform" : "auto",
             transition: isInteracting ? 'none' : 'opacity 150ms, box-shadow 150ms',
             pointerEvents: isDragging ? 'none' : 'auto',
           }}
