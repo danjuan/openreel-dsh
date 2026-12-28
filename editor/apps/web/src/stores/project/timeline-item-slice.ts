@@ -9,7 +9,6 @@ import {
 import type { ProjectState } from "../project-store";
 import type { ProjectStoreHelpers } from "./store-helpers";
 import { moveLinkedAudio } from "./linked-audio";
-import { isPiEmbedded } from "../../pi/environment";
 
 type Get = StoreApi<ProjectState>["getState"];
 type Set = StoreApi<ProjectState>["setState"];
@@ -45,7 +44,7 @@ export function createTimelineItemSlice(
     }
     const failed = results.find((result) => !result.success);
     if (failed) return failed;
-    if (isPiEmbedded && get().project !== project) {
+    if (get().project !== project) {
       return failure("INVALID_PARAMS", "The selected Pi draft changed before the clip could be placed");
     }
 

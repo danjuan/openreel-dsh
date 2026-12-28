@@ -1,9 +1,11 @@
+import { v4 as uuid } from "uuid";
 import type { MediaItem, Project } from "@openreel/core";
 import { assertDraftMedia, recoverDraftMedia } from "./draft-media";
 import { restoreDraftMedia } from "./media-queue";
 
 export type Session = { workspaceId: string; sessionId: string; locale?: string };
 export type Snapshot = { project: Project; revision: number; version: 1 | 2 };
+export type Recovery = Snapshot & { copyId: string; savedAt: number; conflict: boolean };
 type StoredSource = { blob: Blob; thumbnailUrl: string | null };
 
 function snapshot(value: Snapshot | undefined) {
@@ -22,6 +24,8 @@ function snapshot(value: Snapshot | undefined) {
 export async function openStorage({ workspaceId, sessionId }: Session) {
   if (typeof workspaceId !== "string" || !sessionId) throw new Error("A Harness session is required.");
   const key = [workspaceId, sessionId];
+  const recoveryKey = [...key, "recovery"];
+  let copyId: string | undefined;
   const sourceKey = (item: MediaItem) => [...key, "media", item.id, item.sourceRevision ?? ""];
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open("openreel.dsh", 1);
@@ -38,11 +42,11 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
 
   // Queue all source reads from the metadata request's success callback.
   // The transaction must not close between reading revisions and their blobs.
-  function read(): Promise<Snapshot | undefined> {
+  function read(recordKey = key): Promise<Snapshot | undefined> {
     return new Promise((resolve, reject) => {
       const tx = db.transaction("projects");
       const store = tx.objectStore("projects");
-      const request = store.get(key);
+      const request = store.get(recordKey);
       let saved: Snapshot | undefined;
       tx.oncomplete = () => resolve(saved);
       tx.onabort = () => reject(tx.error ?? new Error("Could not load draft."));
@@ -66,45 +70,70 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
     });
   }
 
-  return {
-    close,
-    async load() {
-      const saved = await read();
-      if (!saved) return;
-      const items = await restoreDraftMedia(recoverDraftMedia(saved.project), () => !closed);
-      return { ...saved, project: { ...saved.project, mediaLibrary: { ...saved.project.mediaLibrary, items } } };
-    },
-    async commit(project: Project, revision: number, current: () => boolean, version: Snapshot["version"] = 2) {
-      assertDraftMedia(project);
-      const items = project.mediaLibrary.items.map(item => ({
-        ...item, fileHandle: null, blob: version === 1 ? item.blob : null, thumbnailUrl: null, waveformData: null,
-        filmstripThumbnails: undefined, openReelMediaUrl: undefined,
-      }));
-      const record: Snapshot = { version, revision: revision + 1,
-        project: { ...project, mediaLibrary: { ...project.mediaLibrary, items } } };
-      return new Promise<number>((resolve, reject) => {
-        const tx = db.transaction("projects", "readwrite");
-        const store = tx.objectStore("projects");
-        const request = store.get(key);
-        tx.oncomplete = () => resolve(record.revision);
-        tx.onabort = () => reject(tx.error ?? new Error("Could not save the draft."));
-        request.onsuccess = () => {
-          try {
-            const saved = snapshot(request.result);
-            if (closed || !current() || (saved?.revision ?? 0) !== revision) {
-              throw new Error("Draft changed. Reload the saved draft before editing.");
+  async function restore(saved: Snapshot) {
+    const items = await restoreDraftMedia(recoverDraftMedia(saved.project), () => !closed);
+    return { ...saved.project, mediaLibrary: { ...saved.project.mediaLibrary, items } };
+  }
+
+  // The saved revision and the recovery copy are separate roots of the same
+  // immutable media library. Update both references and collect only sources
+  // that neither version still needs, in one transaction.
+  function write(
+    mode: "save" | "backup" | "discard", revision: number, current: () => boolean,
+    project?: Project, version: Snapshot["version"] = 2, conflict = false,
+  ) {
+    if (project) assertDraftMedia(project);
+    const record = project && {
+      version, revision: revision + 1,
+      ...(mode === "backup" ? { copyId: uuid(), savedAt: Date.now(), conflict } : {}),
+      project: {
+        ...project, mediaLibrary: {
+          ...project.mediaLibrary,
+          items: project.mediaLibrary.items.map(item => ({
+            ...item, fileHandle: null, blob: version === 1 ? item.blob : null,
+            thumbnailUrl: null, waveformData: null,
+            filmstripThumbnails: undefined, openReelMediaUrl: undefined,
+          })),
+        },
+      },
+    };
+    return new Promise<number>((resolve, reject) => {
+      const tx = db.transaction("projects", "readwrite");
+      const store = tx.objectStore("projects");
+      const main = store.get(key);
+      const backup = store.get(recoveryKey);
+      tx.oncomplete = () => {
+        copyId = record?.copyId;
+        resolve(record?.revision ?? revision);
+      };
+      tx.onabort = () => reject(tx.error ?? new Error("Could not write the draft."));
+      backup.onsuccess = () => {
+        try {
+          const saved = snapshot(main.result);
+          const recovery = backup.result as Recovery | undefined;
+          if (closed || !current() || (saved?.revision ?? 0) !== revision) {
+            throw new Error("Draft changed. Reload the saved draft before editing.");
+          }
+          // A second tab can edit without incrementing the saved revision.
+          // Never replace its newer local copy or collect the media it owns.
+          const foreign = recovery?.copyId !== copyId;
+          if (foreign && mode !== "save") {
+            throw new Error("Another editor changed the local recovery copy.");
+          }
+          const identity = (item: MediaItem) => JSON.stringify(sourceKey(item));
+          const unused = new Map<string, MediaItem>();
+          const retain = (value: Snapshot | undefined, keep: boolean) => {
+            if (value?.version !== 2) return;
+            for (const item of value.project.mediaLibrary.items) {
+              if (keep) unused.delete(identity(item));
+              else unused.set(identity(item), item);
             }
-            const existing = new Map(saved?.version === 2
-              ? saved.project.mediaLibrary.items.map(item => [item.id, item]) : []);
-            // Explicit downgrade writes the inline v1 draft and removes its
-            // separate sources in this same transaction.
-            for (const item of version === 2 ? project.mediaLibrary.items : []) {
-              const prior = existing.get(item.id);
-              if (prior && prior.sourceRevision === item.sourceRevision) {
-                existing.delete(item.id);
-                continue;
-              }
-              // Imports get a unique ID. Replacements always get a new sourceRevision.
+          };
+          retain(saved, false);
+          retain(recovery, false);
+          if (project && version === 2) {
+            for (const item of project.mediaLibrary.items) {
+              if (unused.delete(identity(item))) continue;
               const preview = item.thumbnailUrl;
               const source: StoredSource = {
                 blob: item.blob!,
@@ -112,16 +141,45 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
               };
               store.put(source, sourceKey(item));
             }
-            // Deletion, replacement and metadata changes are one atomic write.
-            // Undo can reinsert a removed source from the in-memory media history.
-            for (const stale of existing.values()) store.delete(sourceKey(stale));
-            store.put(record, key);
-          } catch (error) {
-            reject(error);
-            tx.abort();
           }
-        };
-      });
+          if (mode !== "save") retain(saved, true);
+          if (foreign) retain(recovery, true);
+          for (const stale of unused.values()) store.delete(sourceKey(stale));
+          if (mode === "backup") store.put(record, recoveryKey);
+          else if (recovery && !foreign) store.delete(recoveryKey);
+          if (mode === "save") store.put(record, key);
+        } catch (error) {
+          reject(error);
+          tx.abort();
+        }
+      };
+    });
+  }
+
+  return {
+    close,
+    async load() {
+      const saved = await read();
+      if (saved) return { ...saved, project: await restore(saved) };
+    },
+    async loadRecovery() {
+      const saved = await read(recoveryKey) as Recovery | undefined;
+      if (!saved) return;
+      if (!saved.copyId || !Number.isFinite(saved.savedAt)) throw new Error("Invalid recovery copy.");
+      // Decode thumbnails only after the user chooses to restore this copy.
+      const items = recoverDraftMedia(saved.project);
+      const project = { ...saved.project, mediaLibrary: { ...saved.project.mediaLibrary, items } };
+      copyId = saved.copyId;
+      return { ...saved, project };
+    },
+    async backup(project: Project, revision: number, current: () => boolean, conflict: boolean) {
+      await write("backup", revision, current, project, 2, conflict);
+    },
+    async discard(revision: number, current: () => boolean) {
+      if (copyId) await write("discard", revision, current);
+    },
+    async commit(project: Project, revision: number, current: () => boolean, version: Snapshot["version"] = 2) {
+      return write("save", revision, current, project, version);
     },
   };
 }

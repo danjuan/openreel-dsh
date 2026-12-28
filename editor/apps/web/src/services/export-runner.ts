@@ -5,7 +5,7 @@ import {
   type ExportResult,
   type Project,
 } from "@openreel/core";
-import { isPiEmbedded } from "../pi/environment";
+import { usesChinesePiEditorCopy } from "../pi/editor-copy-runtime";
 import { piEditorError } from "../pi/editor-copy";
 
 export interface ExportRunnerState {
@@ -93,7 +93,7 @@ const PI_EXPORT_PHASES: Readonly<Record<string, string>> = {
 };
 
 export function progressPhaseLabel(phase: string): string {
-  if (isPiEmbedded) {
+  if (usesChinesePiEditorCopy()) {
     return Object.hasOwn(PI_EXPORT_PHASES, phase) ? PI_EXPORT_PHASES[phase] : "正在导出…";
   }
   return phase === "complete" ? "Complete!" : `${phase}...`;
@@ -307,7 +307,7 @@ export function useExportRunner(options: ExportRunnerOptions): UseExportRunner {
     setState({
       isExporting: true,
       progress: 0,
-      phase: isPiEmbedded ? "正在初始化…" : "Initializing...",
+      phase: usesChinesePiEditorCopy() ? "正在初始化…" : "Initializing...",
       error: null,
       complete: false,
     });
@@ -323,7 +323,7 @@ export function useExportRunner(options: ExportRunnerOptions): UseExportRunner {
   }, []);
 
   const markComplete = useCallback(() => {
-    setState((prev) => ({ ...prev, isExporting: false, complete: true, phase: isPiEmbedded ? "已保存！" : "Saved!" }));
+    setState((prev) => ({ ...prev, isExporting: false, complete: true, phase: usesChinesePiEditorCopy() ? "已保存！" : "Saved!" }));
   }, []);
 
   const finishExportSoon = useCallback(() => {

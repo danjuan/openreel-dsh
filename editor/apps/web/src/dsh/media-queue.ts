@@ -1,6 +1,6 @@
 import type { MediaItem } from "@openreel/core";
 import { useProjectStore } from "../stores/project-store";
-import { runMediaJobs } from "../stores/project/media-jobs";
+import { runMediaJobs, withMediaPreviews } from "../stores/project/media-jobs";
 import { generateThumbnailFromBlob } from "../utils/media-recovery";
 
 const pageSize = 6;
@@ -65,6 +65,6 @@ export async function hydrateMediaThumbnails(current: () => boolean) {
       items[target] = { ...items[target], thumbnailUrl };
       changed = true;
     });
-    if (changed) setState({ project: { ...latest, mediaLibrary: { ...latest.mediaLibrary, items } } });
+    if (changed) setState({ project: withMediaPreviews(latest, items) });
   }
 }

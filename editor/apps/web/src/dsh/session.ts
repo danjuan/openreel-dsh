@@ -1,4 +1,5 @@
-import type { Project } from "@openreel/core";
+import { playbackProject } from "../stores/project/media-jobs";
+import { type Project, speedForClip, splitClipAt } from "@openreel/core";
 import { planEdit } from "../../../../../src/edits/index.js";
 import { useEngineStore } from "../stores/engine-store";
 import { useProjectStore } from "../stores/project-store";
@@ -10,7 +11,8 @@ import { setPiEditorLocale, usesChinesePiEditorCopy as zh } from "../pi/editor-c
 import { serializeDraft } from "./draft";
 import { importFiles, picker } from "./media";
 import { hydrateMediaThumbnails } from "./media-queue";
-import { openStorage, type Session } from "./storage";
+import { compareDrafts } from "./draft-comparison";
+import { openStorage, type Recovery, type Session } from "./storage";
 import { confirmRemoval, confirmSaveForRead, type Call } from "./review";
 
 const store = useProjectStore.getState;
@@ -24,14 +26,20 @@ export async function createSession(scope: Session) {
   let baseline = "";
   let busy = false;
   let disposed = false;
-  let pendingConflict = false;
-  let state = { dirty: false, busy, revision };
+  let pendingConflict: Project | undefined;
+  let recovery: Recovery | undefined;
+  let recoveryDetails: string | undefined;
+  let backupTimer: ReturnType<typeof setTimeout> | undefined;
+  let backupError = false;
+  let state: { dirty: boolean; busy: boolean; revision: number; recoveryDetails?: string } =
+    { dirty: false, busy, revision };
   const listeners = new Set<() => void>();
 
   function changed() {
     const dirty = serializeDraft(snapshot()) !== baseline;
-    if (dirty === state.dirty && state.busy === busy && state.revision === revision) return;
-    state = { dirty, busy, revision };
+    if (dirty === state.dirty && state.busy === busy && state.revision === revision &&
+        state.recoveryDetails === recoveryDetails) return;
+    state = { dirty, busy, revision, ...(recoveryDetails ? { recoveryDetails } : {}) };
     listeners.forEach(fn => fn());
   }
 
@@ -57,7 +65,7 @@ export async function createSession(scope: Session) {
   async function load() {
     const saved = await storage.load();
     if (disposed) return;
-    pendingConflict = false;
+    pendingConflict = undefined;
     revision = saved?.revision ?? 0;
     install(saved?.project);
     if (saved) void hydrateMediaThumbnails(() => !disposed);
@@ -66,25 +74,75 @@ export async function createSession(scope: Session) {
   try {
     await useEngineStore.getState().initialize();
     await load();
+    // Loading the optional copy must never prevent opening the saved edit.
+    try {
+      recovery = await storage.loadRecovery();
+      if (recovery) {
+        const date = new Date(recovery.savedAt).toLocaleString(zh() ? "zh-CN" : "en");
+        const version = recovery.revision - 1;
+        recoveryDetails = (zh() ? `${date}，基于 v${version}` : `${date}, based on v${version}`) +
+          "\n" + compareDrafts(snapshot(), revision, recovery.project);
+        changed();
+      }
+    } catch (error) {
+      report(error);
+    }
   } catch (error) {
     storage.close();
     throw error;
   }
+  // Debounce edits, including undo back to the saved version. Never publish a
+  // local copy as the official chat revision, even if a save or import races it.
+  async function checkpoint() {
+    if (disposed || busy || recovery) return;
+    const project = snapshot();
+    const content = serializeDraft(project);
+    const current = () => !disposed && !busy && content === serializeDraft(snapshot());
+    try {
+      if (content !== baseline) await storage.backup(project, revision, current, !!pendingConflict);
+      else await storage.discard(revision, current);
+      backupError = false;
+    } catch (error) {
+      if (current() && !backupError) {
+        backupError = true;
+        toast.warning(zh() ? "本地恢复副本未更新，请手动保存。" : "Local recovery failed. Save your changes manually.",
+          error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
+  function scheduleBackup() {
+    clearTimeout(backupTimer);
+    if (!busy && !disposed && !recovery) backupTimer = setTimeout(checkpoint, 1500);
+  }
+  function onVisibilityChange() {
+    if (document.visibilityState === "hidden") {
+      clearTimeout(backupTimer);
+      void checkpoint();
+    }
+  }
+  document.addEventListener("visibilitychange", onVisibilityChange);
   const off = useProjectStore.subscribe((next, previous) => {
-    if (next.project !== previous.project) changed();
+    if (playbackProject(next.project) !== playbackProject(previous.project)) {
+      changed();
+      scheduleBackup();
+    }
   });
 
-  async function exclusive<T>(run: () => Promise<T>) {
-    if (disposed || busy || useUIStore.getState().exportState.isExporting) {
+  async function exclusive<T>(run: () => Promise<T>, choosingRecovery = false) {
+    if (disposed || busy || (recovery && !choosingRecovery) || useUIStore.getState().exportState.isExporting) {
       throw new Error("The editor is busy or closed. Try again when it is ready.");
     }
+    clearTimeout(backupTimer);
     busy = true;
     changed();
     try {
       return await run();
     } finally {
       busy = false;
-      if (!disposed) changed();
+      if (!disposed) {
+        changed();
+        scheduleBackup();
+      }
     }
   }
 
@@ -93,21 +151,44 @@ export async function createSession(scope: Session) {
       error instanceof Error ? error.message : String(error));
   }
 
+  async function resolveRecovery(restore: boolean) {
+    await exclusive(async () => {
+      if (!recovery) return;
+      if (restore) {
+        const original = snapshot();
+        const savedBaseline = baseline;
+        install(recovery.project);
+        baseline = savedBaseline;
+        if (recovery.conflict || recovery.revision - 1 !== revision) pendingConflict = original;
+        void hydrateMediaThumbnails(() => !disposed);
+      } else {
+        await storage.discard(revision, () => !disposed);
+      }
+      recovery = undefined;
+      recoveryDetails = undefined;
+    }, true).catch(report);
+  }
+
   async function save() {
     await exclusive(async () => {
-      if (pendingConflict && !window.confirm(zh()
-        ? "对话修改已另存为新版本。用当前手动修改覆盖它？取消会保留本地未保存的修改，重新载入会丢弃这些修改。"
-        : "A newer chat edit is saved. Replace it with your manual changes? Cancel to keep both until you reload.")) return;
+      if (pendingConflict) {
+        const prompt = zh() ? "用本地修改覆盖已保存的版本？取消可保留两个版本。"
+          : "Replace the saved version with local changes? Cancel to keep both.";
+        if (!window.confirm(compareDrafts(pendingConflict, revision, snapshot()) + "\n\n" + prompt)) return;
+      }
       const project = snapshot();
       const before = serializeDraft(project);
       revision = await storage.commit(project, revision, () => !disposed && before === serializeDraft(snapshot()));
-      pendingConflict = false;
+      pendingConflict = undefined;
       baseline = before;
     }).catch(report);
   }
   async function reload() {
     if (state.dirty && !window.confirm(zh() ? "放弃未保存的更改并重新载入？" : "Discard unsaved changes and reload?")) return;
-    await exclusive(load).catch(report);
+    await exclusive(async () => {
+      await load();
+      await storage.discard(revision, () => !disposed);
+    }).catch(report);
   }
   async function saveLegacy() {
     if (state.dirty || !revision || pendingConflict || !window.confirm(zh()
@@ -156,7 +237,7 @@ export async function createSession(scope: Session) {
       return () => { listeners.delete(fn); };
     },
     getState: () => state,
-    save, saveLegacy, reload, pickFiles,
+    save, saveLegacy, reload, pickFiles, resolveRecovery,
     async execute(command: unknown, call: Call) {
       return exclusive(async () => {
         const previous = snapshot();
@@ -178,7 +259,13 @@ export async function createSession(scope: Session) {
           if (!current() || !(await call.isActive()) || !current()) throw new Error("The read is no longer current.");
           return read.result;
         }
-        const plan = planEdit(previous, revision, command);
+        const plan = planEdit(previous, revision, command, {
+          splitRetimed(clip, time, rightId) {
+            const duration = speedForClip(clip).getEffectiveDuration(clip.id);
+            if (!Number.isFinite(duration) || Math.abs(duration - clip.duration) > 1e-6) return;
+            return splitClipAt(clip, time, rightId);
+          },
+        });
         if (!plan.project) return plan.result;
         if (plan.review) {
           useTimelineStore.getState().pause();
@@ -194,7 +281,7 @@ export async function createSession(scope: Session) {
           changed();
         } else if (!disposed) {
           // Don't overwrite newer input if it arrived during IndexedDB commit.
-          pendingConflict = true;
+          pendingConflict = plan.project;
           baseline = serializeDraft(plan.project);
           toast.warning(zh() ? "已保留手动修改，请检查最新草稿" : "Check the latest draft before saving.");
         }
@@ -203,6 +290,8 @@ export async function createSession(scope: Session) {
     },
     dispose() {
       disposed = true;
+      clearTimeout(backupTimer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("beforeunload", beforeUnload);
       off();
       unregister();

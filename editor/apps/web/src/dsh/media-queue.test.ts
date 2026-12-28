@@ -1,3 +1,4 @@
+import { playbackProject } from "../stores/project/media-jobs";
 import "../test/install-local-storage-mock";
 import { afterEach, expect, it, vi } from "vitest";
 import type { MediaItem } from "@openreel/core";
@@ -48,6 +49,25 @@ it("restores the first rows only, reuses cached images, tolerates decode failure
   expect(store().getMediaItem("6")?.thumbnailUrl).toBeNull();
   expect(store().getMediaItem("7")?.thumbnailUrl).toBe("blob:ready");
   expect(serializeDraft(store().project)).toBe(original);
+});
+
+it("publishes thumbnail batches to the library without resetting the playback clock", async () => {
+  const items = Array.from({ length: 24 }, (_, i) => media(i));
+  const project = { ...createEmptyProject("Playing"), mediaLibrary: { items } };
+  useProjectStore.setState({ project });
+  const restart = vi.fn();
+  const unsubscribe = useProjectStore.subscribe(state => playbackProject(state.project), restart);
+  try {
+    vi.mocked(generateThumbnailFromBlob).mockResolvedValue("blob:ready");
+    await hydrateMediaThumbnails(() => true);
+    expect(store().getMediaItem("23")?.thumbnailUrl).toBe("blob:ready");
+    expect(restart).not.toHaveBeenCalled();
+    const edited = { ...store().project, name: "Cut" };
+    useProjectStore.setState({ project: edited });
+    expect(restart).toHaveBeenCalledWith(edited, project);
+  } finally {
+    unsubscribe();
+  }
 });
 
 it.each(["replaced", "disposed", "switched"])("ignores late previews if the source was %s", async state => {

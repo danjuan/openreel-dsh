@@ -16,7 +16,6 @@ import { ToolcraftPopover as Popover } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
-import { useEngineStore } from "../../../stores/engine-store";
 import { usePiEditorCopy } from "../../../pi/editor-copy";
 import {
   KeyframeEngine,
@@ -399,6 +398,8 @@ const KeyframeItem: React.FC<{
   );
 };
 
+const EMPTY_KEYFRAMES: Keyframe[] = [];
+
 interface KeyframesSectionProps {
   clipId: string;
 }
@@ -412,34 +413,17 @@ interface KeyframesSectionProps {
 export const KeyframesSection: React.FC<KeyframesSectionProps> = ({
   clipId,
 }) => {
-  const { getClip, updateClipKeyframes, project } = useProjectStore();
+  const store = useProjectStore();
+  const { updateClipKeyframes } = store;
   const playheadPosition = useTimelineStore((state) => state.playheadPosition);
-  const getGraphicsEngine = useEngineStore((state) => state.getGraphicsEngine);
-  const getTitleEngine = useEngineStore((state) => state.getTitleEngine);
-
   const [selectedProperty, setSelectedProperty] = useState<string | null>(null);
 
-  const clip = useMemo(() => {
-    const timelineClip = getClip(clipId);
-    if (timelineClip) return timelineClip;
-
-    const graphicsEngine = getGraphicsEngine();
-    const svgClip = graphicsEngine?.getSVGClip(clipId);
-    if (svgClip) return svgClip;
-
-    const shapeClip = graphicsEngine?.getShapeClip(clipId);
-    if (shapeClip) return shapeClip;
-
-    const stickerClip = graphicsEngine?.getStickerClip(clipId);
-    if (stickerClip) return stickerClip;
-
-    const titleEngine = getTitleEngine();
-    const textClip = titleEngine?.getTextClip(clipId);
-    if (textClip) return textClip;
-
-    return undefined;
-  }, [clipId, getClip, getGraphicsEngine, getTitleEngine, project.modifiedAt]);
-  const keyframes = clip?.keyframes || [];
+  const clip = useMemo(() =>
+    store.getClip(clipId) ?? store.getSVGClip(clipId) ?? store.getShapeClip(clipId) ??
+    store.getStickerClip(clipId) ?? store.getTextClip(clipId),
+    [store, clipId],
+  );
+  const keyframes = clip?.keyframes ?? EMPTY_KEYFRAMES;
 
   const propertiesWithKeyframes = useMemo(() => {
     return [...new Set(keyframes.map((kf) => kf.property))];

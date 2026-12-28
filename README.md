@@ -30,6 +30,15 @@ Switching sidebar tabs or collapsing the sidebar retains unsaved work.
 timeline and its media live in IndexedDB for this client profile, origin,
 workspace and conversation. Clearing site data removes the saved draft.
 Keep original media and export important results.
+
+After 1.5 seconds without edits the editor attempts a local recovery copy.
+On reopening, compare it with the saved draft and choose **Restore unsaved
+edits** or **Discard local copy**. Restoring leaves the saved revision intact
+until you save. Chat cannot read the local copy. The two versions share
+unchanged media in the current storage format. Closing immediately, clearing
+site data, missing media or a full disk can prevent recovery. When a newer
+chat version conflicts with your edits, review the clip counts, duration
+and changes before confirming replacement.
 Drafts made with earlier project templates keep their timeline contents.
 The editor no longer offers templates that replace the entire timeline.
 Import SRT or VTT in the media panel for project timecodes. Use the selected
@@ -43,7 +52,9 @@ The native `openreel` tool reads a saved timeline and applies one edit per
 revision. Insert, trim, split and move apply directly. Delete and ripple delete
 require a click in the editor. Ripple delete closes a gap on the same track.
 The plugin rejects stale revisions, conflicts, locked tracks and unsupported
-linked or retimed edits. Audio separated from a clip stays linked for moves
+linked edits. Chat can split a consistent speed curve or freeze at an absolute
+timeline time. Use the editor to trim a retimed clip or split clips with
+dependent transitions, fades or animation. Audio separated from a clip stays linked for moves
 until you explicitly unlink it. Chat edits share manual undo and redo history.
 Save after undoing a chat edit to keep the restored timeline across restarts.
 

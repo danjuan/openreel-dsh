@@ -192,16 +192,19 @@ export const EditorInterface: React.FC<{ draft: DraftControls }> = ({ draft }) =
     import("@openreel/core").Keyframe[]
   >([]);
 
+  const selectedClipId = getSelectedClipIds()[0];
   const selectedClip = React.useMemo(() => {
-    const selectedIds = getSelectedClipIds();
-    if (selectedIds.length === 0) return null;
-    const clipId = selectedIds[0];
+    if (!selectedClipId) return null;
     for (const track of tracks) {
-      const clip = track.clips.find((c) => c.id === clipId);
+      const clip = track.clips.find((c) => c.id === selectedClipId);
       if (clip) return clip;
     }
     return null;
-  }, [getSelectedClipIds, tracks]);
+  }, [selectedClipId, tracks]);
+
+  useEffect(() => {
+    setSelectedKeyframeIds((ids) => ids.length ? [] : ids);
+  }, [selectedClipId]);
 
   const handleUpdateKeyframe = React.useCallback(
     (
@@ -483,6 +486,7 @@ export const EditorInterface: React.FC<{ draft: DraftControls }> = ({ draft }) =
               <div className="pi-timeline-keyframes shrink-0 min-w-0 border-l border-border">
                 <PanelErrorBoundary name="Keyframe Editor">
                   <KeyframeEditorPanel
+                    key={selectedClip?.id}
                     clip={selectedClip}
                     onClose={() => setKeyframeEditorOpen(false)}
                     onUpdateKeyframe={handleUpdateKeyframe}

@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
 import "@astryxdesign/theme-neutral/theme.css";
@@ -10,6 +10,7 @@ import { AstryxProvider } from "../components/astryx/AstryxProvider";
 import { EditorInterface } from "../components/editor/EditorInterface";
 import { ToastContainer } from "../components/Toast";
 import { initCustomFonts } from "../components/editor/inspector/font-options";
+import { usesChinesePiEditorCopy as zh } from "../pi/editor-copy-runtime";
 import { createSession } from "./session";
 import type { Session } from "./storage";
 import type { Call } from "./review";
@@ -17,11 +18,32 @@ import type { Call } from "./review";
 type Editor = Awaited<ReturnType<typeof createSession>>;
 
 function Workbench({ editor }: { editor: Editor }) {
-  const { dirty, busy, revision } = useSyncExternalStore(editor.subscribe, editor.getState);
+  const { dirty, busy, revision, recoveryDetails } = useSyncExternalStore(editor.subscribe, editor.getState);
+  const recovery = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!recoveryDetails || !recovery.current) return;
+    recovery.current.showModal();
+    recovery.current.querySelector<HTMLButtonElement>(".dsh-save")?.focus();
+  }, [recoveryDetails]);
   return <div className="pi-draft-app" data-pi-draft-revision={revision} data-pi-draft-dirty={dirty}>
     <main className="pi-draft-editor" inert={busy || undefined} aria-busy={busy}>
       <EditorInterface draft={{ dirty, busy, revision, pickFiles: editor.pickFiles, save: editor.save, saveLegacy: editor.saveLegacy, reload: editor.reload }} />
     </main>
+    {recoveryDetails && <dialog ref={recovery} className="dsh-review" aria-labelledby="recovery-title"
+      onCancel={event => event.preventDefault()}>
+      <h2 id="recovery-title">{zh() ? "发现未保存的修改" : "Unsaved edits found"}</h2>
+      <p style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{recoveryDetails}</p>
+      <small>{zh() ? "恢复后仍需手动保存。放弃将删除此恢复副本。" :
+        "Restoring keeps the saved draft intact until you save. Discarding deletes the local copy."}</small>
+      <footer>
+        <button disabled={busy} onClick={() => editor.resolveRecovery(false)}>
+          {zh() ? "放弃恢复副本" : "Discard local copy"}
+        </button>
+        <button className="dsh-save" disabled={busy} onClick={() => editor.resolveRecovery(true)}>
+          {zh() ? "恢复未保存的修改" : "Restore unsaved edits"}
+        </button>
+      </footer>
+    </dialog>}
     <ToastContainer />
   </div>;
 }

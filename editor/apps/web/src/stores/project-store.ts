@@ -1767,7 +1767,6 @@ export const useProjectStore = create<ProjectState>()(
         );
         if (placeholders.length > 0 && "FileSystemFileHandle" in window) {
           (async () => {
-            let restored = 0;
             const stillMissing: typeof placeholders = [];
 
             // Tier 1: try individual file handles (follow file across folder moves)
@@ -1778,8 +1777,7 @@ export const useProjectStore = create<ProjectState>()(
                 if (!handle) { stillMissing.push(item); continue; }
                 const file = await handle.getFile();
                 const result = await get().replaceMediaAsset(item.id, file, item.sourceFile.folder);
-                if (result.success) restored++;
-                else stillMissing.push(item);
+                if (!result.success) stillMissing.push(item);
               } catch {
                 stillMissing.push(item); // stale handle
               }
@@ -1803,17 +1801,12 @@ export const useProjectStore = create<ProjectState>()(
                     const entry = fileMap.get(`${item.sourceFile.name.toLowerCase()}:${item.sourceFile.size}`);
                     if (entry) {
                       try {
-                        const result = await get().replaceMediaAsset(item.id, entry.file, entry.folder);
-                        if (result.success) restored++;
+                        await get().replaceMediaAsset(item.id, entry.file, entry.folder);
                       } catch { /* skip */ }
                     }
                   }
                 }
               } catch { /* dir handle stale or unavailable */ }
-            }
-
-            if (restored > 0) {
-              console.info(`[ProjectStore] Auto-restored ${restored} asset(s) from file handles`);
             }
           })();
         }

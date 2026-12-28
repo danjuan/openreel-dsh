@@ -4,7 +4,7 @@ import { checkMediaSource, mediaReferences, type Action, type ActionError, type 
 import { usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
 import type { ProjectState } from "../project-store";
 import { getMediaBridge, initializeMediaBridge } from "../../bridges/media-bridge";
-import { runMediaJobs } from "./media-jobs";
+import { runMediaJobs, withMediaPreviews } from "./media-jobs";
 
 type Get = StoreApi<ProjectState>["getState"];
 type Set = StoreApi<ProjectState>["setState"];
@@ -178,7 +178,7 @@ function retryVideoThumbnails(set: Set, get: Get, items: MediaItem[], current = 
           thumbnailUrl: thumbs[0].dataUrl,
           filmstripThumbnails: thumbs.map(({ timestamp, dataUrl }) => ({ timestamp, url: dataUrl })),
         };
-        set({ project: { ...project, mediaLibrary: { ...project.mediaLibrary, items } } });
+        set({ project: withMediaPreviews(project, items) });
       } catch {
         // A missing preview does not prevent editing the media.
       }

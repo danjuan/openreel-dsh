@@ -26,7 +26,7 @@ interface ShapeClipComponentProps {
   timelineRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export const ShapeClipComponent: React.FC<ShapeClipComponentProps> = ({
+export const ShapeClipComponent = React.memo(function ShapeClipComponent({
   shapeClip,
   pixelsPerSecond,
   isSelected,
@@ -36,7 +36,7 @@ export const ShapeClipComponent: React.FC<ShapeClipComponentProps> = ({
   allTracks,
   trackHeights,
   timelineRef,
-}) => {
+}: ShapeClipComponentProps) {
   const clipRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [dragOffset, setDragOffset] = useState(0);
@@ -45,8 +45,7 @@ export const ShapeClipComponent: React.FC<ShapeClipComponentProps> = ({
   const pendingDropRef = useRef<{ time: number; targetTrackId?: string }>({
     time: shapeClip.startTime,
   });
-  const { snapSettings } = useUIStore();
-  const { playheadPosition } = useTimelineStore();
+  const snapSettings = useUIStore(state => state.snapSettings);
   const trimStartRef = useRef<{
     mouseX: number;
     startTime: number;
@@ -123,7 +122,7 @@ export const ShapeClipComponent: React.FC<ShapeClipComponentProps> = ({
         rawTime,
         shapeClip.id,
         allTracks,
-        playheadPosition,
+        useTimelineStore.getState().playheadPosition,
         dragSnapSettings,
         pixelsPerSecond,
         shapeClip.duration,
@@ -176,7 +175,6 @@ export const ShapeClipComponent: React.FC<ShapeClipComponentProps> = ({
     shapeClip.duration,
     onMoveClip,
     snapSettings,
-    playheadPosition,
     endTimingGesture,
     timelineRef,
     allTracks,
@@ -312,4 +310,4 @@ export const ShapeClipComponent: React.FC<ShapeClipComponentProps> = ({
         </div>
     </ContextMenu>
   );
-};
+});

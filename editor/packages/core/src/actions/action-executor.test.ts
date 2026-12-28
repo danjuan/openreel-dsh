@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { sourceTimeForClip, speedForClip, splitClipAt } from "../video/speed-engine";
+import { mappedSourceRange } from "../audio/clip-audio-time";
+import type { Clip } from "../types/timeline";
 import { ActionExecutor } from "./action-executor";
 import type { Project } from "../types/project";
 import type { Action } from "../types/actions";
@@ -1331,5 +1334,136 @@ describe("ActionExecutor project/registerGeneratedShader", () => {
         (d) => d.id,
       ),
     ).toEqual(["ai-example-abcd1234"]);
+  });
+});
+
+describe("nonlinear clip splits", () => {
+  const curve = [
+    { id: "one", time: 0, speed: 1, easing: "ease-in-out" },
+    { id: "two", time: 3.61, speed: 4.1, easing: "ease-out" },
+    { id: "three", time: 7, speed: 0.4, easing: "bezier" },
+    { id: "four", time: 10.123, speed: 2, easing: "linear" },
+  ];
+  const source = sourceTimeForClip;
+  const setup = (reversed: boolean, ramp: boolean) => {
+    const project = makeProjectWithClip({
+      startTime: 7, inPoint: 3, outPoint: 13.123, speed: 1.5, reversed,
+      speedKeyframes: ramp ? curve : undefined,
+    });
+    const clips = () => project.timeline.tracks[0].clips;
+    const clock = speedForClip(clips()[0]);
+    const freezeFrames = [1, 4].map((startTime, i) => ({
+      id: "hold" + i, startTime, clipId: "c1", duration: 2,
+      sourceTime: clock.getSourceTimeAtPlaybackTime("c1", startTime - 2 * i),
+    }));
+    clips()[0] = { ...clips()[0], freezeFrames, duration: clock.getEffectiveDuration("c1") + 4 };
+    const original = structuredClone(clips()[0]);
+    const executor = new ActionExecutor();
+    const split = (at: number) => {
+      const time = original.startTime + at;
+      const target = clips().find(c => time >= c.startTime && time < c.startTime + c.duration)!;
+      return executor.execute({
+        type: "clip/split", timestamp: Date.now(), id: "s-" + at, params: { clipId: target.id, time },
+      }, project);
+    };
+    return { project, clips, original, executor, split };
+  };
+
+  it.each([[false, true], [true, true], [false, false], [true, false]])(
+    "preserves source frames across repeated cuts, holds, reload and history (reverse %s, ramp %s)",
+    async (reverse, ramp) => {
+      const { project, clips, original, executor, split } = setup(reverse, ramp);
+      const cuts = [1.25, 0.713, 2.75, 3, 4, 6, 6.193, 3.54];
+      for (const time of cuts) expect((await split(time)).success).toBe(true);
+      const loaded: Clip[] = JSON.parse(JSON.stringify(clips()));
+      expect(loaded).toHaveLength(cuts.length + 1);
+      expect(loaded.reduce((n, c) => n + c.duration, 0)).toBeCloseTo(original.duration, 10);
+      for (const c of loaded) {
+        const local = c.startTime - original.startTime;
+        const clock = speedForClip(c);
+        expect(clock.getEffectiveDuration(c.id)).toBeCloseTo(c.duration, 9);
+        expect(c.inPoint).toBeGreaterThanOrEqual(original.inPoint);
+        expect(c.outPoint).toBeLessThanOrEqual(original.outPoint);
+        expect(c.inPoint).toBeLessThanOrEqual(c.outPoint);
+        for (const point of c.speedKeyframes ?? []) {
+          expect(point.time).toBeGreaterThanOrEqual(0);
+          expect(point.time).toBeLessThanOrEqual(c.outPoint - c.inPoint + 1e-9);
+        }
+        for (const hold of c.freezeFrames ?? []) {
+          expect(hold.clipId).toBe(c.id);
+          expect(hold.startTime).toBeGreaterThanOrEqual(0);
+          expect(hold.startTime + hold.duration).toBeLessThanOrEqual(c.duration + 1e-9);
+        }
+        for (let t = 0; t < c.duration; t += 0.017) {
+          expect(source(c, t)).toBeCloseTo(source(original, local + t), 8);
+          expect(Boolean(clock.getFreezeFrameAtTime(c.id, t))).toBe(
+            Boolean(speedForClip(original).getFreezeFrameAtTime(original.id, local + t)),
+          );
+        }
+      }
+      for (const _ of cuts) expect((await executor.undo(project)).success).toBe(true);
+      expect(clips()).toEqual([original]);
+      for (const _ of cuts) expect((await executor.redo(project)).success).toBe(true);
+      expect(clips()).toEqual(loaded);
+    },
+  );
+
+  it("splits the silent hold while resuming from the moving source, not the displayed image", async () => {
+    const { clips, original, split } = setup(false, true);
+    clips()[0] = { ...original, freezeFrames: [{ ...original.freezeFrames![0], sourceTime: 7 }, original.freezeFrames![1]] };
+    await split(2);
+    const [a, b] = clips();
+    expect(a.outPoint).toBeCloseTo(source(original, 1), 9);
+    expect(b.inPoint).toBeCloseTo(a.outPoint, 9);
+    expect(source(a, 1.5)).toBe(10);
+    expect(source(b, 0.5)).toBe(10);
+    expect(source(b, 1.5)).toBeCloseTo(source(original, 3.5), 9);
+    expect(mappedSourceRange(b, 0, 1).duration).toBeCloseTo(0, 9);
+  });
+
+  it("keeps the original integration sample across multiple cuts within one cell", () => {
+    const initial = makeProjectWithClip({
+      startTime: 0, inPoint: 0, outPoint: 5,
+      speedKeyframes: [
+        { id: "a", time: 0, speed: 0.1, easing: "linear" },
+        { id: "b", time: 1.001, speed: 1, easing: "linear" },
+        { id: "c", time: 1.002, speed: 3, easing: "linear" },
+        { id: "d", time: 5, speed: 1, easing: "linear" },
+      ],
+    }).timeline.tracks[0].clips[0];
+    const clip = { ...initial, duration: speedForClip(initial).getEffectiveDuration(initial.id) };
+    const [left] = splitClipAt(clip, 2.56022, "right");
+    const [first, second] = splitClipAt(left, 2.5601, "middle");
+    for (const part of [first, second]) {
+      expect(speedForClip(part).getEffectiveDuration(part.id)).toBeCloseTo(part.duration, 10);
+      expect(source(part, part.duration)).toBeCloseTo(source(clip, part.startTime + part.duration), 10);
+    }
+  });
+
+  it("retains one endpoint when reverse cuts round to slightly different source times", () => {
+    const initial = makeProjectWithClip({
+      startTime: 0, inPoint: 1.2, outPoint: 1.2 + 10.123, reversed: true,
+      speedKeyframes: [
+        { id: "a", time: 0, speed: 1, easing: "ease-in-out" },
+        { id: "b", time: 10.123, speed: 3, easing: "linear" },
+      ],
+    }).timeline.tracks[0].clips[0];
+    const clip = { ...initial, duration: speedForClip(initial).getEffectiveDuration(initial.id) };
+    const [left] = splitClipAt(clip, 5.2, "tail");
+    const [, middle] = splitClipAt(left, 0.1, "middle");
+    const [, kept] = splitClipAt(middle, 0.2, "kept");
+    expect(kept.speedKeyframes).toHaveLength(2);
+    expect(speedForClip(kept).getEffectiveDuration(kept.id)).toBeCloseTo(5, 10);
+    expect(source(kept, 4)).toBeCloseTo(source(clip, 4.2), 10);
+  });
+
+  it("rejects non-finite cuts before changing the timeline or undo stack", async () => {
+    const { project, clips, original, executor } = setup(false, true);
+    const result = await executor.execute({
+      type: "clip/split", id: "invalid", timestamp: 0, params: { clipId: "c1", time: NaN },
+    }, project);
+    expect(result.success).toBe(false);
+    expect(clips()).toEqual([original]);
+    expect(executor.getHistory().canUndo()).toBe(false);
   });
 });

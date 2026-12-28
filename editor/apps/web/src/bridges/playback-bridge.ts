@@ -1,3 +1,4 @@
+import { playbackProject } from "../stores/project/media-jobs";
 import type { PlaybackController, PlaybackEvent } from "@openreel/core";
 import { useTimelineStore, type PlaybackState } from "../stores/timeline-store";
 import { useEngineStore } from "../stores/engine-store";
@@ -37,7 +38,7 @@ export class PlaybackBridge {
 
     // Set up the project in the playback controller
     const projectState = useProjectStore.getState();
-    this.playbackController.setProject(projectState.project);
+    this.playbackController.setProject(playbackProject(projectState.project));
 
     // Subscribe to playback events from the controller
     this.setupPlaybackEventSubscriptions();
@@ -120,7 +121,7 @@ export class PlaybackBridge {
    */
   private setupProjectSubscription(): void {
     this.unsubscribeTimelineStore = useProjectStore.subscribe(
-      (state) => state.project,
+      (state) => playbackProject(state.project),
       (project) => {
         if (this.playbackController) {
           const timelineStore = useTimelineStore.getState();

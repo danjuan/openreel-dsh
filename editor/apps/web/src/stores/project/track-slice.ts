@@ -3,7 +3,6 @@ import type { StoreApi } from "zustand";
 import type { Action, Project, Track } from "@openreel/core";
 import { withUniversalTracksCapability } from "@openreel/core";
 import type { ProjectState } from "../project-store";
-import { isPiEmbedded } from "../../pi/environment";
 
 type Get = StoreApi<ProjectState>["getState"];
 type Set = StoreApi<ProjectState>["setState"];
@@ -57,7 +56,7 @@ export function createTrackSlice(set: Set, get: Get): TrackSlice {
         ...options,
         trackId,
       };
-      if (isPiEmbedded && params.name === undefined) {
+      if (params.name === undefined) {
         const count = project.timeline.tracks.filter((track) =>
           params.mode === "standard" ? track.mode === "standard" : track.type === trackType,
         ).length + 1;

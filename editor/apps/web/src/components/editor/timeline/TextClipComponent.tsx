@@ -24,7 +24,7 @@ interface TextClipComponentProps {
   timelineRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export const TextClipComponent: React.FC<TextClipComponentProps> = ({
+export const TextClipComponent = React.memo(function TextClipComponent({
   textClip,
   pixelsPerSecond,
   isSelected,
@@ -34,7 +34,7 @@ export const TextClipComponent: React.FC<TextClipComponentProps> = ({
   allTracks,
   trackHeights,
   timelineRef,
-}) => {
+}: TextClipComponentProps) {
   const clipRef = useRef<HTMLDivElement>(null);
   const [isTrimming, setIsTrimming] = useState<"left" | "right" | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -43,8 +43,7 @@ export const TextClipComponent: React.FC<TextClipComponentProps> = ({
   const pendingDropRef = useRef<{ time: number; targetTrackId?: string }>({
     time: textClip.startTime,
   });
-  const { snapSettings } = useUIStore();
-  const { playheadPosition } = useTimelineStore();
+  const snapSettings = useUIStore(state => state.snapSettings);
   const trimStartRef = useRef<{
     mouseX: number;
     startTime: number;
@@ -108,7 +107,7 @@ export const TextClipComponent: React.FC<TextClipComponentProps> = ({
         rawTime,
         textClip.id,
         allTracks,
-        playheadPosition,
+        useTimelineStore.getState().playheadPosition,
         dragSnapSettings,
         pixelsPerSecond,
         textClip.duration,
@@ -161,7 +160,6 @@ export const TextClipComponent: React.FC<TextClipComponentProps> = ({
     dragOffset,
     onMoveClip,
     snapSettings,
-    playheadPosition,
     endTimingGesture,
     timelineRef,
     allTracks,
@@ -292,4 +290,4 @@ export const TextClipComponent: React.FC<TextClipComponentProps> = ({
         </div>
     </ContextMenu>
   );
-};
+});

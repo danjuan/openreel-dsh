@@ -28,7 +28,6 @@ import type { ClipTransform } from "./types";
 import { DEFAULT_TRANSFORM } from "./types";
 import { ThreeJSLayerRenderer } from "./threejs-layer-renderer";
 
-let lastEffectsLogTime = 0;
 let threeJSRenderer: ThreeJSLayerRenderer | null = null;
 const animationEngine = new AnimationEngine();
 
@@ -824,13 +823,14 @@ const renderSVGClip = (
       case "fade":
         animationOpacity *= eased;
         break;
-      case "scale":
+      case "scale": {
         const scale = eased;
         animationScale = {
           x: animationScale.x * scale,
           y: animationScale.y * scale,
         };
         break;
+      }
       case "slide-left":
         animationTranslateX = -(1 - eased) * canvasWidth;
         break;
@@ -847,7 +847,7 @@ const renderSVGClip = (
         ctx.rotate((1 - eased) * Math.PI * 2);
         animationOpacity *= eased;
         break;
-      case "bounce":
+      case "bounce": {
         const bounceProgress =
           eased < 0.5 ? 2 * eased * eased : 1 - Math.pow(-2 * eased + 2, 2) / 2;
         animationScale = {
@@ -856,13 +856,15 @@ const renderSVGClip = (
         };
         animationOpacity *= eased;
         break;
-      case "pop":
+      }
+      case "pop": {
         const popScale = eased < 0.5 ? eased * 2.2 : 1 + (1 - eased) * 0.2;
         animationScale = {
           x: animationScale.x * popScale,
           y: animationScale.y * popScale,
         };
         break;
+      }
       case "draw":
         drawProgress = eased;
         animationOpacity *= Math.min(1, eased * 2);
@@ -899,7 +901,7 @@ const renderSVGClip = (
           height: (viewBox?.height || 200) * eased,
         };
         break;
-      case "reveal-center":
+      case "reveal-center": {
         const centerScale = eased;
         animationScale = {
           x: animationScale.x * centerScale,
@@ -912,6 +914,7 @@ const renderSVGClip = (
           height: (viewBox?.height || 200) * eased,
         };
         break;
+      }
       case "reveal-edges":
         clipRect = {
           x: (viewBox?.width || 200) * eased * 0.5,
@@ -920,17 +923,17 @@ const renderSVGClip = (
           height: (viewBox?.height || 200) * (1 - eased),
         };
         break;
-      case "elastic":
+      case "elastic": {
         const elasticScale =
           eased < 0.5
             ? 4 * eased * eased * eased
             : 1 - Math.pow(-2 * eased + 2, 3) / 2;
-        const overshoot = elasticScale > 1 ? elasticScale : elasticScale;
         animationScale = {
-          x: animationScale.x * overshoot,
-          y: animationScale.y * overshoot,
+          x: animationScale.x * elasticScale,
+          y: animationScale.y * elasticScale,
         };
         break;
+      }
       case "flip-horizontal":
         animationScale = {
           x: animationScale.x * Math.cos(eased * Math.PI),
@@ -961,13 +964,14 @@ const renderSVGClip = (
       case "fade":
         animationOpacity *= 1 - eased;
         break;
-      case "scale":
+      case "scale": {
         const scale = 1 - eased;
         animationScale = {
           x: animationScale.x * scale,
           y: animationScale.y * scale,
         };
         break;
+      }
       case "slide-left":
         animationTranslateX = -eased * canvasWidth;
         break;
@@ -984,7 +988,7 @@ const renderSVGClip = (
         ctx.rotate(eased * Math.PI * 2);
         animationOpacity *= 1 - eased;
         break;
-      case "bounce":
+      case "bounce": {
         const bounceOut =
           1 -
           (eased < 0.5
@@ -996,13 +1000,15 @@ const renderSVGClip = (
         };
         animationOpacity *= 1 - eased;
         break;
-      case "pop":
+      }
+      case "pop": {
         const popOutScale = eased < 0.5 ? 1 - eased * 0.2 : 1 - eased * 2.2;
         animationScale = {
           x: animationScale.x * Math.max(0, popOutScale),
           y: animationScale.y * Math.max(0, popOutScale),
         };
         break;
+      }
       case "draw":
         drawProgress = 1 - eased;
         animationOpacity *= Math.max(0, 1 - eased * 2);
@@ -1055,7 +1061,7 @@ const renderSVGClip = (
           height: (viewBox?.height || 200) * eased,
         };
         break;
-      case "elastic":
+      case "elastic": {
         const elasticOut =
           1 -
           (eased < 0.5
@@ -1066,6 +1072,7 @@ const renderSVGClip = (
           y: animationScale.y * Math.max(0, elasticOut),
         };
         break;
+      }
       case "flip-horizontal":
         animationScale = {
           x: animationScale.x * Math.cos((1 - eased) * Math.PI + Math.PI),
@@ -1766,15 +1773,9 @@ export const applyEffectsToFrame = async (
     const effects = effectsBridge.getEffects(clipId);
     const colorGrading = effectsBridge.getColorGrading(clipId);
 
-    const now = Date.now();
-    if (now - lastEffectsLogTime > 5000) {
-      lastEffectsLogTime = now;
-    }
-
-    const enabledEffects = effects.filter((e) => e.enabled);
     if (chromaKey?.enabled) {
       processedFrame = await effectsBridge.processEffectList(frame, withChromaKey(effects, chromaKey));
-    } else if (enabledEffects.length > 0) {
+    } else if (effects.some((effect) => effect.enabled)) {
       try {
         const effectsResult = await effectsBridge.processEffects(
           clipId,
@@ -1787,7 +1788,9 @@ export const applyEffectsToFrame = async (
         ) {
           processedFrame = effectsResult.image;
         }
-      } catch {}
+      } catch {
+        // The unfiltered frame is still available for grading if the effect failed.
+      }
     }
 
     if (
@@ -1806,7 +1809,9 @@ export const applyEffectsToFrame = async (
         ) {
           processedFrame = colorGradingResult.image;
         }
-      } catch {}
+      } catch {
+        // Keep the successfully rendered effects if the grading pass fails.
+      }
     }
 
     return processedFrame;

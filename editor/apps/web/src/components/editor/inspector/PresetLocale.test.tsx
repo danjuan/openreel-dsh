@@ -2,20 +2,14 @@ import "../../../test/install-local-storage-mock";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Clip, Track } from "@openreel/core";
-import { setPiEditorLocale } from "../../../pi/editor-copy-runtime";
+import { piEditorLabel, setPiEditorLocale } from "../../../pi/editor-copy-runtime";
 import { createEmptyProject } from "../../../stores/project/project-helpers";
 import { useProjectStore } from "../../../stores/project-store";
 import { EffectsPanel, TRANSITION_DRAG_MIME, TransitionsPanel } from "../panels/EffectsTransitionsPanel";
 import { TrackHeader } from "../timeline/TrackHeader";
-import { FilterPresetsPanel } from "./FilterPresetsPanel";
 import { KeyframesSection } from "./KeyframesSection";
 import { PiPSection } from "./PiPSection";
 import { VideoEffectsSection } from "./VideoEffectsSection";
-
-vi.mock("../../../pi/environment", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../../pi/environment")>(),
-  isPiEmbedded: true,
-}));
 
 const track: Track = {
   id: "author-track", type: "video", name: "Top Left", clips: [],
@@ -31,20 +25,19 @@ afterEach(() => {
 it("updates tool presets when the host language changes and leaves an authored track name intact", () => {
   render(<>
     <PiPSection clipId="video" />
-    <FilterPresetsPanel clipId="video" />
     <TrackHeader track={track} index={0} onDragStart={vi.fn()} onDragOver={vi.fn()} onDrop={vi.fn()} onDragEnd={vi.fn()} />
   </>);
 
   expect(screen.getByRole("button", { name: "左上角" })).toBeInTheDocument();
-  expect(screen.getByText("青橙色调")).toBeInTheDocument();
-  expect(screen.getByText("经典好莱坞调色")).toBeInTheDocument();
+  expect(piEditorLabel("Teal & Orange")).toBe("青橙色调");
+  expect(piEditorLabel("Classic Hollywood color grade")).toBe("经典好莱坞调色");
   expect(screen.getByText("Top Left")).toBeInTheDocument();
 
   act(() => setPiEditorLocale("en"));
   expect(screen.getByRole("button", { name: "Top Left" })).toBeInTheDocument();
-  expect(screen.getByText("Teal & Orange")).toBeInTheDocument();
-  expect(screen.getByText("Classic Hollywood color grade")).toBeInTheDocument();
-  expect(screen.queryByText("青橙色调")).not.toBeInTheDocument();
+  expect(piEditorLabel("Teal & Orange")).toBe("Teal & Orange");
+  expect(piEditorLabel("Classic Hollywood color grade")).toBe("Classic Hollywood color grade");
+  expect(screen.queryByRole("button", { name: "左上角" })).not.toBeInTheDocument();
 });
 
 it("finds built-in effects by the visible Chinese name while retaining the effect ID", () => {

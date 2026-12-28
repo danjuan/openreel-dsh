@@ -1,6 +1,6 @@
 import "../../test/install-local-storage-mock";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Project } from "@openreel/core";
 import { createEmptyProject } from "../../stores/project/project-helpers";
 import { useProjectStore } from "../../stores/project-store";
@@ -93,6 +93,20 @@ describe("InspectorPanel (no tabs, collapsible sections by clip type)", () => {
     useProjectStore.setState({ project: createEmptyProject("Reset") });
   });
 
+  it("updates the available shortcuts and sections when the selection changes", () => {
+    seedClip({ mediaId: "media-vid", trackType: "video" });
+    const { container } = render(<InspectorPanel />);
+    const shortcuts = () => within(screen.getByRole("group", { name: "片段常用操作" })).getAllByRole("button");
+    expect(shortcuts()).toHaveLength(5);
+    act(() => { seedClip({ mediaId: "media-img", trackType: "image" }); });
+    expect(shortcuts()).toHaveLength(3);
+    expect(container.querySelector('[data-section-id="auto-captions"]')).toBeNull();
+    act(() => { seedClip({ mediaId: "media-audio", trackType: "audio" }); });
+    expect(shortcuts()).toHaveLength(1);
+    expect(shortcuts()[0]).toHaveAccessibleName("字幕");
+    expect(container.querySelector('[data-section-id="transform"]')).toBeNull();
+  });
+
   it("renders collapsible sections, not a tab bar", () => {
     seedClip({ mediaId: "media-vid", trackType: "video" });
     const { container } = render(<InspectorPanel />);
@@ -148,7 +162,11 @@ describe("InspectorPanel (no tabs, collapsible sections by clip type)", () => {
     const captions = container.querySelector<HTMLElement>('[data-section-id="auto-captions"]');
     if (!captions) throw new Error("Missing captions section");
     captions.scrollIntoView = () => {};
+    const toggle = within(captions).getByRole("button", { expanded: false });
+    expect(within(captions).queryByRole("button", { name: "Import SRT / VTT as Text" })).toBeNull();
     fireEvent.click(controls.getByRole("button", { name: "字幕" }));
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(await within(captions).findByRole("button", { name: "Import SRT / VTT as Text" })).toBeEnabled();
     expect(screen.queryByText("云端自动字幕")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "字幕服务地址" })).toBeNull();

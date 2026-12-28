@@ -170,12 +170,9 @@ interface ShapeSectionProps {
 }
 
 export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
-  const { getShapeClip, updateShapeStyle, project } = useProjectStore();
+  const { getShapeClip, updateShapeStyle } = useProjectStore();
 
-  const shapeClip = useMemo(
-    () => getShapeClip(clipId),
-    [clipId, getShapeClip, project.modifiedAt],
-  );
+  const shapeClip = getShapeClip(clipId);
 
   const defaultFill: FillStyle = {
     type: "solid",
@@ -496,7 +493,7 @@ const ShapeShaderFillControls: React.FC<{
         size="sm"
         width="100%"
         value={shader.shaderId}
-        options={shaderOptions as any}
+        options={shaderOptions}
         onChange={handleShaderSelect}
       />
       {def ? (

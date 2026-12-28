@@ -1,4 +1,4 @@
-import type { Project } from "../../editor/packages/core/src/index";
+import type { Clip, Project } from "../../editor/packages/core/src/index";
 export type Review = {
   action: string;
   clipId: string;
@@ -8,7 +8,11 @@ export type Review = {
   duration: number;
   shifted: { id: string; name: string; from: number; to: number }[];
 };
-export function planEdit(project: Project, revision: number, command: unknown): {
+export function planEdit(project: Project, revision: number, command: unknown, options?: {
+  id?: () => string;
+  now?: () => number;
+  splitRetimed?: (clip: Clip, time: number, rightId: string) => [Clip, Clip] | undefined;
+}): {
   project?: Project;
   review?: Review;
   result: { revision: number; action?: string };

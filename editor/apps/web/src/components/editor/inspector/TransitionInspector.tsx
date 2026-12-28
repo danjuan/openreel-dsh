@@ -52,7 +52,7 @@ const DirectionSelector: React.FC<{
   onChange: (direction: string) => void;
   options?: string[];
 }> = ({ value, onChange, options = ["left", "right", "up", "down"] }) => {
-  const directionIcons: Record<string, React.ReactNode> = {
+  const directionIcons: Record<string, React.ReactElement> = {
     left: <ArrowLeft size={14} />,
     right: <ArrowRight size={14} />,
     up: <ArrowUp size={14} />,
@@ -69,7 +69,7 @@ const DirectionSelector: React.FC<{
           <IconButton
             key={dir}
             label={dir.charAt(0).toUpperCase() + dir.slice(1)}
-            icon={(directionIcons[dir] || dir) as any}
+            icon={directionIcons[dir] ?? <span>{dir}</span>}
             variant={value === dir ? "primary" : "secondary"}
             size="sm"
             onClick={() => onChange(dir)}
@@ -479,7 +479,7 @@ export const TransitionInspector: React.FC<TransitionInspectorProps> = ({
   const bridge = getTransitionBridge();
   const transitionTypes = useMemo(
     () => bridge.getAvailableTransitionTypes(),
-    [],
+    [bridge],
   );
 
   // Local state for creating new transitions
@@ -599,7 +599,7 @@ export const TransitionInspector: React.FC<TransitionInspectorProps> = ({
       onTransitionRemove?.(transition.id);
       toast.success("Transition Removed");
     }
-  }, [transition, onTransitionRemove]);
+  }, [bridge, transition, onTransitionRemove]);
 
   // Render type-specific parameters
   const renderTypeParams = () => {

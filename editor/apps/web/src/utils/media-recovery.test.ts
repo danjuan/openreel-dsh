@@ -52,6 +52,8 @@ function mediaItem(overrides: Partial<MediaItem> = {}): MediaItem {
 describe("media recovery", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
     Reflect.deleteProperty(URL, "createObjectURL");
   });
 
@@ -105,6 +107,32 @@ describe("media recovery", () => {
     expect(restored.blob).toBe(storedBlob);
     expect(restored.thumbnailUrl).toBeNull();
     expect(restored.isPlaceholder).toBe(false);
+  });
+
+  it.each([true, false])("stops video requests before URL revocation, timeout=%s", async timeout => {
+    vi.useFakeTimers();
+    const source = document.createElement("video");
+    const canvas = document.createElement("canvas");
+    const sequence: string[] = [];
+    let encode!: (blob: Blob | null) => void;
+    vi.spyOn(source, "pause").mockImplementation(() => { sequence.push("pause"); });
+    vi.spyOn(source, "load").mockImplementation(() => { sequence.push(source.hasAttribute("src") ? "read" : "stop"); });
+    Object.defineProperty(canvas, "getContext", { value: () => ({ drawImage: vi.fn() }) });
+    vi.spyOn(canvas, "toBlob").mockImplementation(cb => { encode = cb; });
+    vi.spyOn(document, "createElement").mockImplementation(name => name === "video" ? source : canvas);
+    const create = vi.fn().mockReturnValueOnce("blob:video").mockReturnValue("blob:thumbnail");
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = (url: string) => { sequence.push(url); };
+    });
+    const result = generateThumbnailFromBlob(new Blob(["x"]), "video");
+    source.dispatchEvent(new Event("seeked"));
+    if (timeout) vi.advanceTimersByTime(5000);
+    encode(new Blob(["frame"]));
+    vi.advanceTimersByTime(5000);
+    expect(await result).toBe(timeout ? null : "blob:thumbnail");
+    expect(create).toHaveBeenCalledTimes(timeout ? 1 : 2);
+    expect(sequence).toEqual(["pause", "stop", "blob:video"]);
   });
 
   it("rejects non-Blob input at the thumbnail boundary", async () => {

@@ -1,3 +1,4 @@
+import { splitClipAt } from "../video/speed-engine";
 import type {
   Action,
   ActionResult,
@@ -1004,26 +1005,7 @@ export class ActionExecutor {
         const params = action.params as { clipId: string; time: number; rightClipId: string };
         const clip = this.findClip(timeline, params.clipId);
         if (clip) {
-          const splitTime = params.time;
-          const splitOffset = splitTime - clip.startTime;
-          const constant = !clip.speedKeyframes?.length && !clip.freezeFrames?.length;
-          const sourceOffset = splitOffset * (constant ? clip.speed ?? 1 : 1);
-          const reverse = constant && clip.reversed;
-          const cut = reverse ? clip.outPoint - sourceOffset : clip.inPoint + sourceOffset;
-
-          const clip1 = {
-            ...clip,
-            duration: splitOffset,
-            ...(reverse ? { inPoint: cut } : { outPoint: cut }),
-          };
-
-          const clip2 = {
-            ...clip,
-            id: params.rightClipId,
-            startTime: splitTime,
-            duration: clip.duration - splitOffset,
-            ...(reverse ? { outPoint: cut } : { inPoint: cut }),
-          };
+          const [clip1, clip2] = splitClipAt(clip, params.time, params.rightClipId);
 
           timeline.tracks = timeline.tracks.map((track: MutableTrack) => ({
             ...track,

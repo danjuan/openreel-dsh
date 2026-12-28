@@ -22,8 +22,6 @@ import { calculateSnap } from "./utils";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { useProjectStore } from "../../../stores/project-store";
-import { toast } from "../../../stores/notification-store";
-import { isPiEmbedded } from "../../../pi/environment";
 
 type GraphicClipUnion = ShapeClip | SVGClip | StickerClip;
 
@@ -102,9 +100,8 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
   onSelectTransition,
   selectedTransitionId = null,
 }) => {
-  const { isTrackExpanded, playheadPosition } = useTimelineStore();
-  const isExpanded = isTrackExpanded(track.id);
-  const { snapSettings } = useUIStore();
+  const isExpanded = useTimelineStore(state => state.isTrackExpanded(track.id));
+  const snapSettings = useUIStore(state => state.snapSettings);
   const [isDragOver, setIsDragOver] = useState(false);
   const [dropHint, setDropHint] = useState("Drop to add clip");
   const [isResizing, setIsResizing] = useState(false);
@@ -193,35 +190,12 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
           rawTime,
           "",
           allTracks,
-          playheadPosition,
+          useTimelineStore.getState().playheadPosition,
           snapSettings,
           pixelsPerSecond,
         );
         const files = Array.from(e.dataTransfer.files);
-        if (isPiEmbedded) {
-          await placeLocalFileDrop(files, track.id, snapResult.time);
-          return;
-        }
-        const { importMedia, placeMediaClip } = useProjectStore.getState();
-        for (const file of files) {
-          try {
-            const beforeIds = new Set(
-              useProjectStore.getState().project.mediaLibrary.items.map(i => i.id)
-            );
-            const result = await importMedia(file);
-            if (result.success) {
-              const newItem = useProjectStore
-                .getState()
-                .project.mediaLibrary.items.find((item) => !beforeIds.has(item.id));
-              if (newItem) {
-                await placeMediaClip(newItem.id, track.id, snapResult.time);
-                toast.success(`Added to ${track.name}`, file.name);
-              }
-            }
-          } catch (err) {
-            console.error("[TrackLane] External file drop failed:", err);
-          }
-        }
+        await placeLocalFileDrop(files, track.id, snapResult.time);
         return;
       }
 
@@ -248,7 +222,7 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
             rawTime,
             "",
             allTracks,
-            playheadPosition,
+            useTimelineStore.getState().playheadPosition,
             snapSettings,
             pixelsPerSecond,
           );
@@ -262,11 +236,9 @@ export const TrackLane: React.FC<TrackLaneProps> = ({
       allTracks,
       onDropMedia,
       pixelsPerSecond,
-      playheadPosition,
       scrollX,
       snapSettings,
       track.id,
-      track.name,
     ],
   );
 

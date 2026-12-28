@@ -21,10 +21,22 @@ export interface ClipSpeedData {
 export const SPEED_MIN = 0.1;
 export const SPEED_MAX = 20;
 
+function samplingGrid(data: ClipSpeedData) {
+  const grid = data.keyframes[0]?.cut;
+  if (grid && grid.phase >= 0 && grid.phase < grid.step &&
+      Number.isFinite(grid.step) && data.originalDuration / grid.step <= 100001) {
+    return grid;
+  }
+  const steps = Math.min(100000, Math.max(1000, Math.ceil(data.originalDuration * 200)));
+  return { step: data.originalDuration / steps, phase: 0 };
+}
+
+type PlaybackTable = { table: Float64Array; step: number; phase: number };
+
 export class SpeedEngine {
   private clipSpeedData: Map<string, ClipSpeedData> = new Map();
   private animationEngine: AnimationEngine;
-  private readonly curves = new WeakMap<ClipSpeedData, Float64Array>();
+  private readonly curves = new WeakMap<ClipSpeedData, PlaybackTable>();
 
   constructor(animationEngine?: AnimationEngine) {
     this.animationEngine = animationEngine || new AnimationEngine();
@@ -46,25 +58,30 @@ export class SpeedEngine {
     const data = this.clipSpeedData.get(clipId);
     if (!data) return 0;
     const moving = data.keyframes.length
-      ? this.playbackTable(data).at(-1)!
+      ? this.playbackTable(data).table.at(-1)!
       : data.originalDuration / data.baseSpeed;
     return data.freezeFrames.reduce((end, frame) => end + frame.duration, moving);
   }
 
   // Integrate inverse speed over SOURCE time once per edited curve. The
   // monotonically increasing table can also be queried by the audio sampler.
-  private playbackTable(data: ClipSpeedData): Float64Array {
+  private playbackTable(data: ClipSpeedData): PlaybackTable {
     const existing = this.curves.get(data);
     if (existing) return existing;
-    const steps = Math.min(100000, Math.max(1000, Math.ceil(data.originalDuration * 200)));
-    const dt = data.originalDuration / steps;
+    // Splitting a curve must not move the sample midpoints. Integrate only
+    // the retained portion of the first and last source-time cells.
+    const { step, phase } = samplingGrid(data);
+    const steps = step > 0 ? Math.ceil((data.originalDuration + phase) / step) : 0;
     const table = new Float64Array(steps + 1);
     for (let i = 0; i < steps; i++) {
-      const speed = this.getSpeedAtSourceTime(data, (i + 0.5) * dt);
-      table[i + 1] = table[i] + dt / this.clampSpeed(speed);
+      const speed = this.getSpeedAtSourceTime(data, (i + 0.5) * step - phase);
+      const left = Math.max(0, i * step - phase);
+      const right = Math.min(data.originalDuration, (i + 1) * step - phase);
+      table[i + 1] = table[i] + (right - left) / this.clampSpeed(speed);
     }
-    this.curves.set(data, table);
-    return table;
+    const result = { table, step, phase };
+    this.curves.set(data, result);
+    return result;
   }
 
   loadClip(clip: ClipTiming): void {
@@ -191,6 +208,7 @@ export class SpeedEngine {
     const current = data.keyframes[idx];
     const next: SpeedKeyframe = {
       ...current,
+      cut: undefined,
       time:
         updates.time !== undefined
           ? Math.max(0, Math.min(data.originalDuration, updates.time))
@@ -228,25 +246,26 @@ export class SpeedEngine {
       return data.baseSpeed;
     }
 
-    const sorted = keyframes;
-
-    if (sourceTime <= sorted[0].time) {
-      return sorted[0].speed;
-    }
-
-    if (sourceTime >= sorted[sorted.length - 1].time) {
-      return sorted[sorted.length - 1].speed;
-    }
-    for (let i = 0; i < sorted.length - 1; i++) {
-      if (sourceTime >= sorted[i].time && sourceTime <= sorted[i + 1].time) {
-        const kf1 = sorted[i];
-        const kf2 = sorted[i + 1];
+    const head = keyframes[0];
+    const tail = keyframes[keyframes.length - 1];
+    // A partial cell's midpoint can be past an omitted keyframe. Retain
+    // its original sample even on a second cut through the same cell.
+    if (sourceTime < 0 && head.cut?.edgeSpeed != null) return head.cut.edgeSpeed;
+    if (sourceTime > data.originalDuration && tail.cut?.edgeSpeed != null) return tail.cut.edgeSpeed;
+    const first = head.cut ?? head;
+    const last = tail.cut ?? tail;
+    if (sourceTime <= first.time) return first.speed;
+    if (sourceTime >= last.time) return last.speed;
+    for (let i = 0; i < keyframes.length - 1; i++) {
+      const kf1 = keyframes[i].cut ?? keyframes[i];
+      const kf2 = keyframes[i + 1].cut ?? keyframes[i + 1];
+      if (sourceTime >= kf1.time && sourceTime <= kf2.time) {
         const duration = kf2.time - kf1.time;
         const elapsed = sourceTime - kf1.time;
         const linearProgress = duration > 0 ? elapsed / duration : 0;
         const easedProgress = this.animationEngine.applyEasing(
           linearProgress,
-          kf1.easing,
+          keyframes[i].easing,
         );
         return kf1.speed + (kf2.speed - kf1.speed) * easedProgress;
       }
@@ -319,18 +338,19 @@ export class SpeedEngine {
   getSourceTimeAtPlaybackTime(clipId: string, playbackTime: number): number {
     const data = this.clipSpeedData.get(clipId);
     if (!data) return playbackTime;
-    const freezeFrame = this.getFreezeFrameAtTime(clipId, playbackTime);
-    if (freezeFrame) {
-      return freezeFrame.sourceTime;
-    }
+    return this.getFreezeFrameAtTime(clipId, playbackTime)?.sourceTime ??
+      this.movingSourceTime(clipId, playbackTime);
+  }
 
+  /** A cut or audio boundary inside a freeze uses the resume point, which
+   * may be different from the frame the user chose to display. */
+  movingSourceTime(clipId: string, playbackTime: number): number {
+    const data = this.clipSpeedData.get(clipId);
+    if (!data) return playbackTime;
     let adjustedTime = playbackTime;
     for (const ff of data.freezeFrames) {
-      if (ff.startTime + ff.duration <= playbackTime) {
-        adjustedTime -= ff.duration;
-      } else if (ff.startTime < playbackTime) {
-        break;
-      }
+      if (ff.startTime >= playbackTime) break;
+      adjustedTime -= Math.min(ff.duration, playbackTime - ff.startTime);
     }
     if (data.keyframes.length > 0) {
       return this.calculateSourceTimeWithVariableSpeed(data, adjustedTime);
@@ -348,7 +368,7 @@ export class SpeedEngine {
     data: ClipSpeedData,
     playbackTime: number,
   ): number {
-    const table = this.playbackTable(data);
+    const { table, step, phase } = this.playbackTable(data);
     let low = 0;
     let high = table.length - 1;
     if (playbackTime <= 0) return data.reverse ? data.originalDuration : 0;
@@ -359,7 +379,9 @@ export class SpeedEngine {
       else high = mid;
     }
     const fraction = (playbackTime - table[low]) / (table[high] - table[low]);
-    const source = data.originalDuration * (low + fraction) / (table.length - 1);
+    const from = Math.max(0, low * step - phase);
+    const to = Math.min(data.originalDuration, high * step - phase);
+    const source = from + (to - from) * fraction;
     return data.reverse ? data.originalDuration - source : source;
   }
   // Pitch Correction
@@ -379,13 +401,14 @@ export class SpeedEngine {
     clipId: string,
     playbackTime: number,
     sourceFrameRate: number,
+    sourceOrigin = 0,
   ): {
     needsInterpolation: boolean;
     frameBefore: number;
     frameAfter: number;
     t: number;
   } {
-    const sourceTime = this.getSourceTimeAtPlaybackTime(clipId, playbackTime);
+    const sourceTime = sourceOrigin + this.getSourceTimeAtPlaybackTime(clipId, playbackTime);
     const frameDuration = 1 / sourceFrameRate;
     const exactFrame = sourceTime / frameDuration;
     const frameBeforeIndex = Math.floor(exactFrame);
@@ -464,4 +487,71 @@ export function speedForClip(clip: ClipTiming): SpeedEngine {
     clipClocks.set(clip, clock);
   }
   return clock;
+}
+
+// A freeze can point outside a split fragment's moving source interval.
+// Only the moving clock is clamped to the in/out points.
+export function sourceTimeForClip(clip: ClipTiming, localTime: number): number {
+  const clock = speedForClip(clip);
+  return Math.max(0, clip.inPoint + clock.getSourceTimeAtPlaybackTime(clip.id, localTime));
+}
+
+// Both forward and reverse curves are traversed from left to right. Only
+// their source in/out points run in opposite directions.
+function sliceCurve(clock: SpeedEngine, clipId: string, from: number, to: number, id: string) {
+  const data = clock.getClipSpeedData(clipId)!;
+  const keys = data.keyframes;
+  if (!keys.length || to <= from) return [];
+  const grid = samplingGrid(data);
+  const phase = (grid.phase + from) % grid.step;
+  // Subtracting absolute in/out points on a later cut can move an endpoint
+  // a few ulps. Never reinsert that endpoint as an interior control point.
+  const epsilon = 1e-9;
+  const boundary = (time: number, start: boolean): SpeedKeyframe => {
+    const key = start
+      ? [...keys].reverse().find(k => k.time <= time + epsilon)
+      : keys.find(k => k.time >= time - epsilon);
+    const control = key?.cut ?? key;
+    const speed = clock.getSpeedAtTime(clipId, time);
+    const midpoint = (Math.floor((grid.phase + time) / grid.step) + 0.5) * grid.step - grid.phase;
+    const edgeSpeed = (start ? midpoint < time : midpoint > time)
+      ? clock.getSpeedAtTime(clipId, midpoint)
+      : undefined;
+    return {
+      id: key && Math.abs(key.time - time) <= epsilon ? key.id : id + (start ? "-speed-in" : "-speed-out"),
+      time: time - from, speed, easing: key?.easing ?? "linear",
+      cut: { time: (control?.time ?? time) - from, speed: control?.speed ?? speed,
+        step: grid.step, phase, edgeSpeed },
+    };
+  };
+  return [
+    boundary(from, true),
+    ...keys.filter(k => k.time > from + epsilon && k.time < to - epsilon).map(k => ({ ...k, time: k.time - from })),
+    boundary(to, false),
+  ];
+}
+
+export function splitClipAt(clip: Clip, time: number, rightId: string): [Clip, Clip] {
+  const clock = speedForClip(clip);
+  const offset = time - clip.startTime;
+  const cut = clip.inPoint + clock.movingSourceTime(clip.id, offset);
+  const part = (id: string, start: number, end: number, inPoint: number, outPoint: number): Clip => {
+    const from = clip.reversed ? clip.outPoint - outPoint : inPoint - clip.inPoint;
+    const to = clip.reversed ? clip.outPoint - inPoint : outPoint - clip.inPoint;
+    return {
+      ...clip, id, startTime: clip.startTime + start, duration: end - start, inPoint, outPoint,
+      speedKeyframes: clip.speedKeyframes && sliceCurve(clock, clip.id, from, to, id),
+      freezeFrames: clip.freezeFrames?.flatMap(frame => {
+        const left = Math.max(start, frame.startTime);
+        const right = Math.min(end, frame.startTime + frame.duration);
+        return left >= right ? [] : [{
+          ...frame, clipId: id, sourceTime: clip.inPoint + frame.sourceTime - inPoint,
+          startTime: left - start, duration: right - left,
+        }];
+      }),
+    };
+  };
+  return clip.reversed
+    ? [part(clip.id, 0, offset, cut, clip.outPoint), part(rightId, offset, clip.duration, clip.inPoint, cut)]
+    : [part(clip.id, 0, offset, clip.inPoint, cut), part(rightId, offset, clip.duration, cut, clip.outPoint)];
 }

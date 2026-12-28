@@ -14,38 +14,10 @@ interface BlendingSectionProps {
 }
 
 export const BlendingSection: React.FC<BlendingSectionProps> = ({ clipId }) => {
-  const {
-    getClip,
-    getTextClip,
-    getShapeClip,
-    getSVGClip,
-    getStickerClip,
-    updateClipBlendMode,
-    updateClipBlendOpacity,
-    project,
-  } = useProjectStore();
-
-  const clip = useMemo(() => {
-    const regularClip = getClip(clipId);
-    if (regularClip) return regularClip;
-    const textClip = getTextClip(clipId);
-    if (textClip) return textClip;
-    const shapeClip = getShapeClip(clipId);
-    if (shapeClip) return shapeClip;
-    const svgClip = getSVGClip(clipId);
-    if (svgClip) return svgClip;
-    const stickerClip = getStickerClip(clipId);
-    if (stickerClip) return stickerClip;
-    return null;
-  }, [
-    clipId,
-    getClip,
-    getTextClip,
-    getShapeClip,
-    getSVGClip,
-    getStickerClip,
-    project.modifiedAt,
-  ]);
+  const store = useProjectStore();
+  const { updateClipBlendMode, updateClipBlendOpacity } = store;
+  const clip = store.getClip(clipId) ?? store.getTextClip(clipId) ??
+    store.getShapeClip(clipId) ?? store.getSVGClip(clipId) ?? store.getStickerClip(clipId);
 
   const blendMode = clip?.blendMode || "normal";
   const blendOpacity = clip?.blendOpacity ?? 100;

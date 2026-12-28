@@ -1,4 +1,3 @@
-import { isPiEmbedded } from "../../../../pi/environment";
 import { piEditorLabel } from "../../../../pi/editor-copy";
 import { useProjectStore } from "../../../../stores/project-store";
 import React from "react";
@@ -350,7 +349,7 @@ export const EffectsTab: React.FC<EffectsTabProps> = ({
         </InspectorSection>
       )}
 
-      {isPiEmbedded && showTextSection && legacySubject && (
+      {showTextSection && legacySubject && (
         <Button label={piEditorLabel("Remove legacy text behind subject")} variant="secondary" size="sm"
           onClick={() => useProjectStore.getState().updateTextBehindSubject(clipId, false)} />
       )}

@@ -3,17 +3,17 @@ import { SourceAudioCache } from "@openreel/core/audio/source-audio-cache";
 import { getClipMediaCapabilities } from "@openreel/core/timeline/timeline-items";
 import { trackOverview } from "../timeline/track-overview";
 
-/** The native path has already sorted these clips and rejected overlaps. */
-export function nativeVideoWindow<T extends { clip: Pick<Clip, "mediaId"> }>(
+/** Each cut needs an independent seek position, even for repeated uses of one source. */
+export function nativeVideoWindow<T extends { clip: Pick<Clip, "id"> }>(
   clips: readonly T[],
   index: number,
   transition?: T,
 ): Map<string, T> {
   const keep = new Map<string, T>();
   if (index < 0) return keep;
-  if (transition) keep.set(transition.clip.mediaId, transition);
+  if (transition) keep.set(transition.clip.id, transition);
   for (const item of clips.slice(index, index + 3)) {
-    if (!keep.has(item.clip.mediaId)) keep.set(item.clip.mediaId, item);
+    if (!keep.has(item.clip.id)) keep.set(item.clip.id, item);
   }
   return keep;
 }

@@ -35,7 +35,10 @@ export const RecipesTab: React.FC = () => {
   const applyEditingTemplate = useProjectStore(
     (state) => state.applyEditingTemplate,
   );
-  const getSelectedClipIds = useUIStore((state) => state.getSelectedClipIds);
+  const selectedClipId = useUIStore((state) => {
+    const ids = state.getSelectedClipIds();
+    return ids.length === 1 ? ids[0] : null;
+  });
 
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setSelectedCategory] = useState<
@@ -51,15 +54,7 @@ export const RecipesTab: React.FC = () => {
     Record<string, Record<string, EditingTemplatePrimitive>>
   >({});
 
-  const selectedClipIds = getSelectedClipIds();
-
-  const selectedClip = useMemo(() => {
-    if (selectedClipIds.length !== 1) {
-      return null;
-    }
-
-    return getClip(selectedClipIds[0]) || null;
-  }, [getClip, selectedClipIds, project.modifiedAt]);
+  const selectedClip = selectedClipId ? getClip(selectedClipId) ?? null : null;
 
   const selectedTrack = useMemo(() => {
     if (!selectedClip) {

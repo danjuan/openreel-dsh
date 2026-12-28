@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { isPiEmbedded } from "../../../pi/environment";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
 import { ToolcraftClickableCard as ClickableCard } from "@openreel/ui";
@@ -8,7 +7,7 @@ import { ToolcraftText as Text } from "@openreel/ui";
 import { ToolcraftTextInputControl } from "@openreel/ui";
 import { RotateCcw, Sparkles } from "@/icons/lucide-compat";
 import type { Clip } from "@openreel/core";
-import { getMediaItemCapabilities, SPEED_MIN, SPEED_MAX } from "@openreel/core";
+import { SPEED_MIN, SPEED_MAX } from "@openreel/core";
 import { useProjectStore } from "../../../stores/project-store";
 import { MockToggle } from "./shell/InspectorControls";
 
@@ -36,44 +35,10 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
   const [customSpeed, setCustomSpeed] = useState<string>(
     currentSpeed.toString(),
   );
-  const [affectAudio, setAffectAudio] = useState(true);
 
   useEffect(() => {
     setCustomSpeed(currentSpeed.toString());
   }, [clip.id, currentSpeed]);
-
-  const hasAudio = () => {
-    return project.timeline.tracks.some((track) =>
-      track.clips.some(
-        (audioClip) =>
-          audioClip.id !== clip.id &&
-          audioClip.mediaId === clip.mediaId &&
-          getMediaItemCapabilities(
-            project.mediaLibrary.items.find(
-              (item) => item.id === audioClip.mediaId,
-            ),
-          ).audio,
-      ),
-    );
-  };
-
-  const linkedAudioClip = () => {
-    if (isPiEmbedded || !affectAudio) return undefined;
-    for (const track of project.timeline.tracks) {
-      const audioClip = track.clips.find(
-        (candidate) =>
-          candidate.id !== clip.id &&
-          candidate.mediaId === clip.mediaId &&
-          getMediaItemCapabilities(
-            project.mediaLibrary.items.find(
-              (item) => item.id === candidate.mediaId,
-            ),
-          ).audio,
-      );
-      if (audioClip) return audioClip;
-    }
-    return undefined;
-  };
 
   const updateClipDuration = (speed: number) => {
     const store = useProjectStore.getState();
@@ -83,15 +48,6 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
       timestamp: Date.now(),
       params: { clipId: clip.id, speed },
     });
-    const audioClip = linkedAudioClip();
-    if (audioClip) {
-      void store.executeAction({
-        type: "clip/setSpeed",
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        params: { clipId: audioClip.id, speed },
-      });
-    }
   };
 
   const updateClipReverse = (reversed: boolean) => {
@@ -102,15 +58,6 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
       timestamp: Date.now(),
       params: { clipId: clip.id, reversed },
     });
-    const audioClip = linkedAudioClip();
-    if (audioClip) {
-      void store.executeAction({
-        type: "clip/setReverse",
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        params: { clipId: audioClip.id, reversed },
-      });
-    }
   };
 
   const handleSpeedPreset = (speed: number) => {
@@ -173,23 +120,6 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
           Range: 0.1× (slowest) to 20× (fastest)
         </Text>
       </div>
-
-      {!isPiEmbedded && hasAudio() && (
-        <Card
-          variant="muted"
-          padding={3}
-          className="flex items-center justify-between border border-border"
-        >
-          <Text type="supporting" color="secondary" className="text-xs">
-            Apply speed to audio
-          </Text>
-          <MockToggle
-            checked={affectAudio}
-            onChange={setAffectAudio}
-            ariaLabel="Apply speed to audio"
-          />
-        </Card>
-      )}
 
       <Button
         label={isReversed ? "Reversed" : "Reverse Clip"}

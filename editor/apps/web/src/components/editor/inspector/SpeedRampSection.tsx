@@ -20,6 +20,7 @@ import { ToolcraftCard as Card } from "@openreel/ui";
 import { ToolcraftIconButton as IconButton } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
 import { PropertySlider } from "./shell/PropertySlider";
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import {
@@ -384,6 +385,14 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
   const pitchCorrection = clip.pitchCorrection ?? true;
   const sourceSpan = clip.outPoint - clip.inPoint;
   const effectiveDuration = speedForClip(clip).getEffectiveDuration(clip.id);
+
+  if (sourceSpan <= 0 && freezeFrames.length) {
+    return (
+      <Text type="supporting" color="secondary">
+        {zh() ? "该片段只包含定格画面，无法调整播放速度。" : "This clip contains only still frames. Playback speed is unavailable."}
+      </Text>
+    );
+  }
 
   const dispatch = (type: string, params: Record<string, unknown>) =>
     void useProjectStore.getState().executeAction({

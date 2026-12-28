@@ -45,7 +45,7 @@ const AUTO_SCROLL_THRESHOLD = 80;
 const AUTO_SCROLL_SPEED = 10;
 const DRAG_THRESHOLD = 5;
 
-export const ClipComponent: React.FC<ClipComponentProps> = ({
+export const ClipComponent = React.memo(function ClipComponent({
   clip,
   track,
   allTracks,
@@ -57,16 +57,15 @@ export const ClipComponent: React.FC<ClipComponentProps> = ({
   onMoveClip,
   onSnapIndicator,
   onTrimClip,
-}) => {
+}: ClipComponentProps) {
   const { getMediaItem } = useProjectStore();
-  const { snapSettings } = useUIStore();
+  const snapSettings = useUIStore(state => state.snapSettings);
   const effectApplicationClipId = useUIStore(
     (state) => state.effectApplicationClipId,
   );
   const effectApplicationLabel = useUIStore(
     (state) => state.effectApplicationLabel,
   );
-  const { playheadPosition } = useTimelineStore();
   const mediaItem = getMediaItem(clip.mediaId);
   const motionCompositionId =
     typeof clip.metadata?.motionCompositionId === "string"
@@ -496,7 +495,7 @@ export const ClipComponent: React.FC<ClipComponentProps> = ({
         rawTime,
         clip.id,
         allTracks,
-        playheadPosition,
+        useTimelineStore.getState().playheadPosition,
         dragSnapSettings,
         pixelsPerSecond,
         clip.duration,
@@ -612,7 +611,6 @@ export const ClipComponent: React.FC<ClipComponentProps> = ({
     allTracks,
     trackHeights,
     timelineRef,
-    playheadPosition,
     snapSettings,
     onMoveClip,
     onSnapIndicator,
@@ -958,4 +956,4 @@ export const ClipComponent: React.FC<ClipComponentProps> = ({
         </div>
     </ContextMenu>
   );
-};
+});

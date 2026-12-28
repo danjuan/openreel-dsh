@@ -71,11 +71,8 @@ export class MediaBridge {
       timeoutMs = 2500,
     ) =>
       new Promise<void>((resolve, reject) => {
-        let timeoutId: number | undefined;
         const finish = (error?: Error) => {
-          if (timeoutId !== undefined) {
-            window.clearTimeout(timeoutId);
-          }
+          window.clearTimeout(timeoutId);
           video.removeEventListener(eventName, onEvent);
           video.removeEventListener("error", onError);
           if (error) reject(error);
@@ -84,7 +81,7 @@ export class MediaBridge {
         const onEvent = () => finish();
         const onError = () => finish(new Error("Video thumbnail decode failed"));
 
-        timeoutId = window.setTimeout(
+        const timeoutId = window.setTimeout(
           () => finish(new Error("Video thumbnail decode timed out")),
           timeoutMs,
         );

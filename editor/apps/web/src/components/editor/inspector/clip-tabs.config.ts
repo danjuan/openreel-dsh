@@ -1,6 +1,3 @@
-import type { LucideIcon } from "@/icons/lucide-compat";
-import { Move, Palette, Wand2, Volume2, Gauge, Film, Captions, Type } from "@/icons/lucide-compat";
-
 export type InspectorTabId =
   | "transform"
   | "color"
@@ -20,23 +17,6 @@ export type InspectorClipType =
   | "svg"
   | "sticker";
 
-export interface InspectorTabDef {
-  id: InspectorTabId;
-  label: string;
-  icon: LucideIcon;
-}
-
-export const TAB_DEFS: Record<InspectorTabId, InspectorTabDef> = {
-  transform: { id: "transform", label: "Transform", icon: Move },
-  color: { id: "color", label: "Color", icon: Palette },
-  effects: { id: "effects", label: "Effects", icon: Wand2 },
-  audio: { id: "audio", label: "Audio", icon: Volume2 },
-  speed: { id: "speed", label: "Speed", icon: Gauge },
-  animate: { id: "animate", label: "Animate", icon: Film },
-  captions: { id: "captions", label: "Captions", icon: Captions },
-  style: { id: "style", label: "Style", icon: Type },
-};
-
 const TABS_BY_CLIP_TYPE: Record<InspectorClipType, InspectorTabId[]> = {
   video: ["transform", "color", "effects", "audio", "speed", "animate", "captions"],
   image: ["transform", "color", "effects", "speed", "animate"],
@@ -52,10 +32,4 @@ export function getTabIdsForClipType(
 ): InspectorTabId[] {
   if (!clipType) return [];
   return TABS_BY_CLIP_TYPE[clipType];
-}
-
-export function getTabsForClipType(
-  clipType: InspectorClipType | null,
-): InspectorTabDef[] {
-  return getTabIdsForClipType(clipType).map((id) => TAB_DEFS[id]);
 }

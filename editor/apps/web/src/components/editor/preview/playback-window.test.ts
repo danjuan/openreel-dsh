@@ -13,11 +13,11 @@ function timeline(count: number, sourceSeconds = 2): Project {
   return { timeline: { tracks: [{ id: "A", clips }] }, mediaLibrary: { items } } as unknown as Project;
 }
 
-it("keeps only the next native clips, sharing media and pinning a transition peer", () => {
-  const clips = Array.from({ length: 100 }, (_, index) => ({ clip: { mediaId: String(index) } }));
-  clips[8] = clips[7];
-  expect([...nativeVideoWindow(clips, 7).keys()]).toEqual(["7", "9"]);
-  expect([...nativeVideoWindow(clips, 7, clips[3]).keys()]).toEqual(["3", "7", "9"]);
+it("keeps only the next native clips, separating same-source jump cuts and pinning a transition peer", () => {
+  const clips = Array.from({ length: 100 }, (_, index) => ({ clip: { id: String(index), mediaId: "one-source" } }));
+  expect(nativeVideoWindow(clips, 7, clips[8]).size).toBe(3);
+  expect([...nativeVideoWindow(clips, 7).keys()]).toEqual(["7", "8", "9"]);
+  expect([...nativeVideoWindow(clips, 7, clips[3]).keys()]).toEqual(["3", "7", "8", "9"]);
   expect([...nativeVideoWindow(clips, 98).keys()]).toEqual(["98", "99"]);
 });
 

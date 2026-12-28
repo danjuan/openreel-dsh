@@ -1,11 +1,10 @@
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback } from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftClickableCard as ClickableCard } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
 import { RotateCcw, Target, Zap, Clock } from "@/icons/lucide-compat";
 import { MockSlider, MockToggle } from "./shell/InspectorControls";
 import { useProjectStore } from "../../../stores/project-store";
-import { useEngineStore } from "../../../stores/engine-store";
 import type { EmphasisAnimation, EmphasisAnimationType } from "@openreel/core";
 
 const formatTime = (seconds: number): string => {
@@ -163,85 +162,19 @@ const ValueText: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     color="primary"
     className="font-mono text-[10px] bg-bg-2 px-1.5 py-0.5 rounded border border-border"
   >
-    {children as any}
+    {children}
   </Text>
 );
 
 export const EmphasisAnimationSection: React.FC<
   EmphasisAnimationSectionProps
 > = ({ clipId }) => {
-  const { project, updateClipEmphasisAnimation } = useProjectStore();
-  const getTitleEngine = useEngineStore((state) => state.getTitleEngine);
-  const getGraphicsEngine = useEngineStore((state) => state.getGraphicsEngine);
-
-  const clipDuration = useMemo((): number => {
-    const clip = project.timeline.tracks
-      .flatMap((t) => t.clips)
-      .find((c) => c.id === clipId);
-    if (clip) return clip.duration;
-
-    const titleEngine = getTitleEngine();
-    const textClip = titleEngine?.getTextClip(clipId);
-    if (textClip) return textClip.duration;
-
-    const graphicsEngine = getGraphicsEngine();
-    const shapeClip = graphicsEngine?.getShapeClip(clipId);
-    if (shapeClip) return shapeClip.duration;
-
-    const svgClip = graphicsEngine?.getSVGClip(clipId);
-    if (svgClip) return svgClip.duration;
-
-    const stickerClip = graphicsEngine?.getStickerClip(clipId);
-    if (stickerClip) return stickerClip.duration;
-
-    return 5;
-  }, [
-    clipId,
-    project.timeline.tracks,
-    getTitleEngine,
-    getGraphicsEngine,
-    project.modifiedAt,
-  ]);
-
-  const currentAnimation = useMemo((): EmphasisAnimation => {
-    const clip = project.timeline.tracks
-      .flatMap((t) => t.clips)
-      .find((c) => c.id === clipId);
-
-    if (clip?.emphasisAnimation) {
-      return clip.emphasisAnimation;
-    }
-
-    const titleEngine = getTitleEngine();
-    const textClip = titleEngine?.getTextClip(clipId);
-    if (textClip?.emphasisAnimation) {
-      return textClip.emphasisAnimation;
-    }
-
-    const graphicsEngine = getGraphicsEngine();
-    const shapeClip = graphicsEngine?.getShapeClip(clipId);
-    if (shapeClip?.emphasisAnimation) {
-      return shapeClip.emphasisAnimation;
-    }
-
-    const svgClip = graphicsEngine?.getSVGClip(clipId);
-    if (svgClip?.emphasisAnimation) {
-      return svgClip.emphasisAnimation;
-    }
-
-    const stickerClip = graphicsEngine?.getStickerClip(clipId);
-    if (stickerClip?.emphasisAnimation) {
-      return stickerClip.emphasisAnimation;
-    }
-
-    return DEFAULT_EMPHASIS;
-  }, [
-    clipId,
-    project.timeline.tracks,
-    getTitleEngine,
-    getGraphicsEngine,
-    project.modifiedAt,
-  ]);
+  const store = useProjectStore();
+  const { updateClipEmphasisAnimation } = store;
+  const clip = store.getClip(clipId) ?? store.getTextClip(clipId) ??
+    store.getShapeClip(clipId) ?? store.getSVGClip(clipId) ?? store.getStickerClip(clipId);
+  const clipDuration = clip?.duration ?? 5;
+  const currentAnimation = clip?.emphasisAnimation ?? DEFAULT_EMPHASIS;
 
   const handleAnimationChange = useCallback(
     (updates: Partial<EmphasisAnimation>) => {

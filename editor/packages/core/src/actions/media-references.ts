@@ -39,7 +39,7 @@ export function mediaReferences(project: Project): MediaReference[] {
       name: compound ?? track?.name ?? clip.trackId,
       startTime: clip.startTime,
       outPoint: (clip.freezeFrames ?? []).reduce(
-        (end, frame) => Math.max(end, frame.sourceTime), clip.outPoint,
+        (end, frame) => Math.max(end, clip.inPoint + frame.sourceTime), clip.outPoint,
       ),
       audioTrackIndex: clip.audioTrackIndex ?? (meta?.separatedFromClipId ? 0 : undefined),
       protected: !!(compound != null || track?.locked || track?.groupId || linked.has(clip.id) ||

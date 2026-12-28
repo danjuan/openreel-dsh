@@ -101,7 +101,7 @@ const NumberInput: React.FC<{
 );
 
 const ToggleButtonGroup: React.FC<{
-  options: { value: string; icon: React.ReactElement; label: string }[];
+  options: { value: string; icon: React.ComponentProps<typeof IconButton>["icon"]; label: string }[];
   value: string;
   onChange: (value: string) => void;
 }> = ({ options, value, onChange }) => (
@@ -110,7 +110,7 @@ const ToggleButtonGroup: React.FC<{
       <IconButton
         key={option.value}
         label={option.label}
-        icon={option.icon as any}
+        icon={option.icon}
         size="sm"
         variant={value === option.value ? "primary" : "secondary"}
         onClick={() => onChange(option.value)}
@@ -155,26 +155,24 @@ interface TextSectionProps {
  * - 15.1: Display text content editor and styling controls
  */
 export const TextSection: React.FC<TextSectionProps> = ({ clipId, clipIds }) => {
+  const store = useProjectStore();
   const {
-    getTextClip,
     updateTextContent,
     updateTextStyle,
     updateTextTransform,
     beginHistoryGroup,
     endHistoryGroup,
-    project,
-  } = useProjectStore();
+  } = store;
   const [fontFile, setFontFile] = useState<File | null>(null);
-  const targetClipIds = clipIds?.length ? clipIds : [clipId];
+  const targetClipIds = useMemo(() => clipIds?.length ? clipIds : [clipId], [clipIds, clipId]);
   const isBatch = targetClipIds.length > 1;
 
   const textClips = useMemo(
     () => targetClipIds.flatMap((id) => {
-      const clip = getTextClip(id);
+      const clip = store.getTextClip(id);
       return clip ? [clip] : [];
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [getTextClip, project.modifiedAt, targetClipIds.join("|")],
+    [store, targetClipIds],
   );
   const textClip = textClips[0];
 
@@ -632,7 +630,7 @@ const TextShaderControls: React.FC<{
           size="sm"
           width="100%"
           value={shader?.shaderId ?? ""}
-          options={shaderOptions as any}
+          options={shaderOptions}
           onChange={handleShaderSelect}
         />
         <ShaderPreviewBrowser

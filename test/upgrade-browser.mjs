@@ -245,7 +245,7 @@ async function probeWrites(frame, abortOnce) {
         const result = original.call(this, value, key)
         if (this.name === 'projects') {
           const count = value.project?.mediaLibrary.items.filter(item => item.blob?.size).length ?? 0
-          writes.push({ count, media: !!value.blob?.size, version: value.version })
+          writes.push({ count, media: !!value.blob?.size, version: value.version, recovery: key?.[2] === 'recovery' })
           if (value.project && abort) {
             abort = false
             this.transaction.abort()
@@ -296,6 +296,18 @@ async function verifyUpgrade(page, open, saved) {
   assert.deepEqual(await reopened.read(), changed)
   await probeWrites(reopened.frame, false)
   await reopened.editor.getByTestId('timeline-tracks-scroll').getByText('purple.mp4').first().waitFor()
+  // The untagged SD fixture exposes different YUV matrix defaults in the
+  // native preview and software decoder. Sample the first visible frame.
+  const preview = await reopened.editor.locator('[data-pi-preview-frame] canvas').first().evaluate(async canvas => {
+    const context = canvas.getContext('2d')
+    const deadline = performance.now() + 5000
+    while (performance.now() < deadline) {
+      const [r, g, b] = context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data
+      if (r > 100 && g < 50 && b > 100) return [r, g, b]
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    }
+    throw new Error('Recovered clip is not visible in the preview')
+  })
   // Export from the recovered draft to prove the original media bytes still
   // decode, not just that a file name survived the restart.
   const [download] = await Promise.all([
@@ -315,8 +327,11 @@ async function verifyUpgrade(page, open, saved) {
   const hz = samples.reduce((n, value, i) => n + (value > 0 && samples[i - 1] <= 0 ? 2 : 0), 0)
   assert.ok(Math.abs(hz - 440) < 8, 'Recovered audio does not match the 440 Hz source')
   const [r, g, b] = execFileSync('ffmpeg', ['-loglevel', 'error', '-ss', '0.5', '-i', movie,
-    '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+    '-frames:v', '1', '-vf', 'format=rgb24,crop=1:1:iw/2:ih/2', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
   assert.ok(r > 100 && g < 50 && b > 100, 'Recovered frame does not match the purple source')
+
+  const delta = Math.max(...[r, g, b].map((channel, i) => Math.abs(channel - preview[i])))
+  assert.ok(delta <= 8, `Preview RGB ${preview} and exported RGB ${[r, g, b]} differ by ${delta}/255`)
 
   // A caption saved behind an opaque clip exists in the timeline but is invisible
   // in the movie. Check foreground pixels against the solid purple fixture.
@@ -338,11 +353,90 @@ async function verifyUpgrade(page, open, saved) {
   const pixels = await exportFrame(page, editor, 'captioned', '0.5')
   assert.ok(pixels.some((n, i) => i % 3 === 1 && n > 160), 'Caption is obscured by the video')
   console.log('Imported subtitle is visible in the exported movie.')
+
+  const { main, copy } = await storedDrafts(page, true)
+  assert.equal(main.version, 2)
+  assert.equal(main.revision, changed.revision)
+  assert.deepEqual(main.text, [])
+  assert.deepEqual(main.media, [{ id: changed.media[0].id, embedded: false }])
+  assert.ok(copy.copyId && Number.isFinite(copy.savedAt))
+  assert.equal(copy.version, 2)
+  assert.equal(copy.revision, main.revision + 1)
+  assert.deepEqual(copy.text, ['剪辑 OpenReel'])
+  assert.deepEqual(copy.media, main.media)
+  const backups = await reopened.frame.evaluate(f => f.contentWindow.testWrites)
+  assert.ok(backups.length && backups.every(w => w.recovery && !w.count && !w.media && w.version === 2))
+
+  const recovered = await chooseRecovery(open, '恢复未保存的修改')
+  await recovered.editor.getByTestId('timeline-tracks-scroll').getByText('剪辑 OpenReel').first().waitFor({ state: 'attached' })
+  await recovered.tools.locator('.dsh-draft-status').filter({ hasText: '未保存' }).waitFor()
+  // Chat reads may prompt for a save. Inspect persistence directly until the user saves.
+  const pending = await storedDrafts(page)
+  assert.deepEqual(pending.main, main)
+  assert.deepEqual(pending.copy?.text, copy.text)
+  await verifyCaptionHistory(page, open, recovered, copy)
+}
+
+// Read the two roots in one read-only transaction. Poll for the debounced
+// checkpoint itself rather than sleeping for the configured backup delay.
+async function storedDrafts(page, waitForCopy = false) {
+  return page.evaluate(async ({ binding, waitForCopy }) => {
+    const read = request => new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const db = await read(indexedDB.open('openreel.dsh'))
+    try {
+      const key = [binding.workspaceId, binding.sessionId]
+      const deadline = performance.now() + 15000
+      let main, copy
+      for (;;) {
+        const store = db.transaction('projects').objectStore('projects')
+        const rows = await Promise.all([read(store.get(key)), read(store.get([...key, 'recovery']))])
+        main = rows[0]
+        copy = rows[1]
+        if (!waitForCopy || copy) break
+        if (performance.now() >= deadline) throw new Error("No recovery copy after editing the timeline")
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      const describe = record => record ? {
+        version: record.version, revision: record.revision, copyId: record.copyId, savedAt: record.savedAt,
+        media: record.project.mediaLibrary.items.map(({ id, blob }) => ({ id, embedded: blob != null })),
+        text: (record.project.textClips ?? []).map(clip => clip.text),
+      } : null
+      return { main: describe(main), copy: describe(copy) }
+    } finally {
+      db.close()
+    }
+  }, { binding: scope, waitForCopy })
+}
+
+async function chooseRecovery(open, choice) {
+  const blank = await open({ ...scope, sessionId: 'other-session' })
+  assert.equal((await blank.read()).revision, 0)
+  assert.equal(await blank.editor.locator('dialog[open]').count(), 0)
+  const reopened = await open()
+  const dialog = reopened.editor.getByRole('dialog', { name: '发现未保存的修改' })
+  await dialog.waitFor()
+  await probeWrites(reopened.frame, false)
+  await dialog.getByRole('button', { name: choice, exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  return reopened
+}
+
+async function verifyCaptionHistory(page, open, reopened, copy) {
+  const { editor } = reopened
   await reopened.tools.getByRole('button', { name: '保存草稿' }).click()
   await reopened.tools.locator(".dsh-draft-status").filter({ hasText: /已保存/ }).waitFor()
+  const committed = await storedDrafts(page)
+  assert.equal(committed.copy, null)
+  assert.equal(committed.main.revision, copy.revision)
+  assert.deepEqual(committed.main.text, copy.text)
+  assert.deepEqual(committed.main.media, copy.media)
+  console.log('Local caption recovery left the saved draft unchanged until explicit save cleared the copy.')
   const captioned = await reopened.read()
   const appended = await reopened.execute({
-    action: 'insert', expectedRevision: captioned.revision, duration: 2, mediaId: changed.media[0].id,
+    action: 'insert', expectedRevision: captioned.revision, duration: 2, mediaId: captioned.media[0].id,
   })
   assert.equal(appended.duration, 3)
   assert.ok(appended.tracks.some(track => track.role === 'captions' && track.editable === false))
@@ -357,7 +451,8 @@ async function verifyUpgrade(page, open, saved) {
   await reopened.tools.locator('.dsh-draft-status').filter({ hasText: '未保存' }).waitFor()
   await reopened.tools.getByRole('button', { name: '保存草稿' }).click()
   await reopened.tools.locator(".dsh-draft-status").filter({ hasText: /已保存/ }).waitFor()
-  assert.equal((await reopened.read()).duration, 3)
+  const redone = await reopened.read()
+  assert.equal(redone.duration, 3)
   const changes = await reopened.frame.evaluate(f => f.contentWindow.testWrites)
   assert.ok(changes.length >= 4)
   assert.ok(changes.every(w => !w.media && !w.count && w.version === 2))
@@ -371,11 +466,23 @@ async function verifyUpgrade(page, open, saved) {
     assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, JSON.stringify({ width, box }))
   }
   console.log('History controls and export reachable across four viewport widths.')
-  await reopened.tools.locator('.dsh-draft-name').click()
+  await undo.click()
+  await reopened.tools.locator('.dsh-draft-status').filter({ hasText: '未保存' }).waitFor()
+  const pending = await storedDrafts(page, true)
+  assert.equal(pending.main.revision, redone.revision)
+  assert.equal(pending.copy.revision, redone.revision + 1)
+  const kept = await chooseRecovery(open, '放弃恢复副本')
+  await kept.tools.locator('.dsh-draft-status').filter({ hasText: '已保存' }).waitFor()
+  assert.deepEqual(await storedDrafts(page), { main: pending.main, copy: null })
+  assert.deepEqual(await kept.read(), redone)
+  assert.deepEqual(await kept.frame.evaluate(f => f.contentWindow.testWrites), [])
+  console.log('Discard removed only the unsaved undo and kept the saved timeline and media.')
+
+  await kept.tools.locator('.dsh-draft-name').click()
   page.once('dialog', dialog => dialog.accept())
-  await editor.getByText('保存为旧版草稿格式', { exact: true }).click()
-  await editor.getByText('已保存为旧版草稿格式', { exact: true }).first().waitFor()
-  const lastWrite = await reopened.frame.evaluate(f => f.contentWindow.testWrites.at(-1))
+  await kept.editor.getByText('保存为旧版草稿格式', { exact: true }).click()
+  await kept.editor.getByText('已保存为旧版草稿格式', { exact: true }).first().waitFor()
+  const lastWrite = await kept.frame.evaluate(f => f.contentWindow.testWrites.at(-1))
   assert.equal(lastWrite.version, 1)
   assert.equal(lastWrite.count, 1)
 }

@@ -8,15 +8,7 @@ export function needsAudioRemap(clip: Clip): boolean {
 /** The moving source range needed for this render window, in increasing order. */
 export function mappedSourceRange(clip: Clip, offset: number, duration: number) {
   const clock = speedForClip(clip);
-  const boundary = (time: number) => {
-    // A freeze displays an arbitrary frame. Resume sound at the moving position.
-    for (const hold of clock.getFreezeFrames(clip.id)) {
-      if (time >= hold.startTime && time < hold.startTime + hold.duration) {
-        time = hold.startTime + hold.duration;
-      }
-    }
-    return clip.inPoint + clock.getSourceTimeAtPlaybackTime(clip.id, time);
-  };
+  const boundary = (time: number) => clip.inPoint + clock.movingSourceTime(clip.id, time);
   const first = boundary(offset);
   const last = boundary(offset + duration);
   return { start: Math.min(first, last), duration: Math.abs(last - first) };
@@ -36,8 +28,9 @@ export function remapClipAudio(
   const result = context.createBuffer(input.numberOfChannels, Math.max(1, Math.ceil(rate * duration)), rate);
   const src = Array.from({ length: input.numberOfChannels }, (_, i) => input.getChannelData(i));
   const dst = src.map((_, i) => result.getChannelData(i));
-  const min = Math.max(0, Math.round((clip.inPoint - sourceOrigin) * input.sampleRate));
-  const max = Math.min(input.length, Math.round((clip.outPoint - sourceOrigin) * input.sampleRate)) - 1;
+  // Fractional cuts still need both neighboring samples for interpolation.
+  const min = Math.max(0, Math.floor((clip.inPoint - sourceOrigin) * input.sampleRate));
+  const max = Math.min(input.length, Math.ceil((clip.outPoint - sourceOrigin) * input.sampleRate)) - 1;
   if (max < min) return result;
   const holds = Boolean(clip.freezeFrames?.length);
   for (let frame = 0; frame < result.length; frame++) {

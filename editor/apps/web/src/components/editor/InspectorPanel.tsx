@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Captions, Shuffle } from "@/icons/lucide-compat";
 import { piEditorClipType, piEditorLabel } from "../../pi/editor-copy";
-import { isPiEmbedded } from "../../pi/environment";
 import { revealInspectorSection } from "./inspector/reveal-section";
 import { useProjectStore } from "../../stores/project-store";
 import { useTimelineStore } from "../../stores/timeline-store";
@@ -118,6 +117,7 @@ const EmptyState: React.FC = () => (
 export const InspectorPanel: React.FC = () => {
   // Stores
   const {
+    project,
     getClip,
     getClipTransition,
     updateClipTransition,
@@ -128,19 +128,16 @@ export const InspectorPanel: React.FC = () => {
     updateEditingTemplateApplication,
     removeEditingTemplateApplication,
   } = useProjectStore();
-  const project = useProjectStore((state) => state.project);
-  const { getSelectedClipIds, clearSelection } = useUIStore();
-  const selectedItems = useUIStore((state) => state.selectedItems);
-  const effectApplicationClipId = useUIStore(
-    (state) => state.effectApplicationClipId,
-  );
-  const startEffectApplication = useUIStore(
-    (state) => state.startEffectApplication,
-  );
-  const finishEffectApplication = useUIStore(
-    (state) => state.finishEffectApplication,
-  );
+  const {
+    getSelectedClipIds,
+    selectedItems,
+    clearSelection,
+    effectApplicationClipId,
+    startEffectApplication,
+    finishEffectApplication,
+  } = useUIStore();
   const selectedClipIds = getSelectedClipIds();
+  const selectionKey = JSON.stringify(selectedClipIds);
   const pausePlayback = useTimelineStore((state) => state.pause);
   const lockPlayback = useTimelineStore((state) => state.lockPlayback);
   const unlockPlayback = useTimelineStore((state) => state.unlockPlayback);
@@ -157,145 +154,32 @@ export const InspectorPanel: React.FC = () => {
 
   useEffect(() => {
     setExpandedRecipeApplicationId(null);
-  }, [selectedClipIds.join("|")]);
+  }, [selectionKey]);
 
-  // Check if a subtitle is selected
-  const selectedSubtitleId = useMemo(() => {
-    const subtitleSelection = selectedItems.find(
-      (item) => item.type === "subtitle",
-    );
-    return subtitleSelection?.id || null;
-  }, [selectedItems]);
+  const selectedSubtitleId = selectedItems.find((item) => item.type === "subtitle")?.id;
+  const selectedSubtitle = selectedSubtitleId ? getSubtitle(selectedSubtitleId) ?? null : null;
+  const selectedTransitionId = selectedItems.find((item) => item.type === "transition")?.id;
+  const selectedTransition = selectedTransitionId ? getClipTransition(selectedTransitionId) ?? null : null;
+  const transitionClipA = selectedTransition ? getClip(selectedTransition.clipAId) ?? null : null;
+  const transitionClipB = selectedTransition?.clipBId ? getClip(selectedTransition.clipBId) ?? null : null;
 
-  const selectedSubtitle = useMemo(() => {
-    if (!selectedSubtitleId) return null;
-    return getSubtitle(selectedSubtitleId) || null;
-  }, [selectedSubtitleId, getSubtitle, project.timeline.subtitles]);
-
-  const selectedTransitionId = useMemo(() => {
-    return selectedItems.find((item) => item.type === "transition")?.id ?? null;
-  }, [selectedItems]);
-
-  const selectedTransition = useMemo(() => {
-    if (!selectedTransitionId) return null;
-    return getClipTransition(selectedTransitionId) ?? null;
-  }, [selectedTransitionId, getClipTransition, project.modifiedAt]);
-
-  const transitionClipA = useMemo(
-    () => (selectedTransition ? getClip(selectedTransition.clipAId) ?? null : null),
-    [selectedTransition, getClip, project.modifiedAt],
-  );
-  const transitionClipB = useMemo(
-    () =>
-      selectedTransition?.clipBId
-        ? getClip(selectedTransition.clipBId) ?? null
-        : null,
-    [selectedTransition, getClip, project.modifiedAt],
-  );
-
-  const selectedTimelineClip = useMemo(() => {
-    if (selectedClipIds.length !== 1) return null;
-    return getClip(selectedClipIds[0]) || null;
-  }, [getClip, project.modifiedAt, selectedClipIds]);
-
-  // Get selected clip (check regular clips, text clips, and shape clips)
-  const selectedClip = useMemo(() => {
-    if (selectedClipIds.length !== 1) return null;
-    const clipId = selectedClipIds[0];
-    const titleEngine = getTitleEngine();
-    const textClip = titleEngine?.getTextClip(clipId);
-    if (textClip) {
-      return {
-        id: textClip.id,
-        mediaId: `text-${textClip.id}`,
-        startTime: textClip.startTime,
-        duration: textClip.duration,
-        inPoint: 0,
-        outPoint: textClip.duration,
-        transform: textClip.transform || {
-          position: { x: 0, y: 0 },
-          scale: { x: 1, y: 1 },
-          rotation: 0,
-          anchor: { x: 0.5, y: 0.5 },
-          opacity: 1,
-        },
-        effects: [],
-        text: textClip.text,
-        trackId: textClip.trackId,
-      };
-    }
-    const graphicsEngine = getGraphicsEngine();
-    const shapeClip = graphicsEngine?.getShapeClip(clipId);
-    if (shapeClip) {
-      return {
-        id: shapeClip.id,
-        mediaId: `shape-${shapeClip.id}`,
-        startTime: shapeClip.startTime,
-        duration: shapeClip.duration,
-        inPoint: 0,
-        outPoint: shapeClip.duration,
-        transform: shapeClip.transform || {
-          position: { x: 0, y: 0 },
-          scale: { x: 1, y: 1 },
-          rotation: 0,
-          anchor: { x: 0.5, y: 0.5 },
-          opacity: 1,
-        },
-        effects: [],
-        shapeType: shapeClip.shapeType,
-        trackId: shapeClip.trackId,
-      };
-    }
-    const svgClip = graphicsEngine?.getSVGClip(clipId);
-    if (svgClip) {
-      return {
-        id: svgClip.id,
-        mediaId: `svg-${svgClip.id}`,
-        startTime: svgClip.startTime,
-        duration: svgClip.duration,
-        inPoint: 0,
-        outPoint: svgClip.duration,
-        transform: svgClip.transform || {
-          position: { x: 0, y: 0 },
-          scale: { x: 1, y: 1 },
-          rotation: 0,
-          anchor: { x: 0.5, y: 0.5 },
-          opacity: 1,
-        },
-        effects: [],
-        svgContent: svgClip.svgContent,
-        trackId: svgClip.trackId,
-      };
-    }
-    const stickerClip = graphicsEngine?.getStickerClip(clipId);
-    if (stickerClip) {
-      return {
-        id: stickerClip.id,
-        mediaId: `sticker-${stickerClip.id}`,
-        startTime: stickerClip.startTime,
-        duration: stickerClip.duration,
-        inPoint: 0,
-        outPoint: stickerClip.duration,
-        transform: stickerClip.transform || {
-          position: { x: 0, y: 0 },
-          scale: { x: 1, y: 1 },
-          rotation: 0,
-          anchor: { x: 0.5, y: 0.5 },
-          opacity: 1,
-        },
-        effects: [],
-        imageUrl: stickerClip.imageUrl,
-        trackId: stickerClip.trackId,
-      };
-    }
-    return getClip(clipId) ?? null;
-  }, [
-    selectedClipIds,
-    getClip,
-    getTitleEngine,
-    getGraphicsEngine,
-    project.modifiedAt,
-  ]);
+  const selectedId = selectedClipIds.length === 1 ? selectedClipIds[0] : null;
+  const selectedTimelineClip = selectedId ? getClip(selectedId) ?? null : null;
+  // Overlay clips live in engines, so project edits can change them without changing selection.
+  const text = selectedId ? getTitleEngine()?.getTextClip(selectedId) : null;
+  const graphics = selectedId && !text ? getGraphicsEngine() : null;
+  const shape = selectedId ? graphics?.getShapeClip(selectedId) : null;
+  const svg = selectedId && !shape ? graphics?.getSVGClip(selectedId) : null;
+  const sticker = selectedId && !shape && !svg ? graphics?.getStickerClip(selectedId) : null;
+  const overlay = text ?? shape ?? svg ?? sticker;
+  const overlayType = text ? "text" : shape ? "shape" : svg ? "svg" : "sticker";
+  const selectedClip = useMemo(() => overlay ? {
+    id: overlay.id,
+    mediaId: overlayType + "-" + overlay.id,
+    startTime: overlay.startTime,
+    duration: overlay.duration,
+    transform: overlay.transform,
+  } : selectedTimelineClip, [overlay, overlayType, selectedTimelineClip]);
 
   // Force re-render trigger - increment to force recalculation of engine values
   const [, forceUpdate] = React.useReducer((x) => x + 1, 0);
@@ -739,11 +623,11 @@ export const InspectorPanel: React.FC = () => {
           {piEditorLabel("Audio and video move together. Right-click either clip to unlink.")}
         </p>
       )}
-      {isPiEmbedded && selectedTimelineClip?.metadata?.audioDetached && (
+      {selectedTimelineClip?.metadata?.audioDetached && (
         <p className="px-3 pt-2 text-xs text-fg-2">{piEditorLabel("The original video audio has been disabled.")}</p>
       )}
 
-      {isPiEmbedded && selectedTimelineClip && selectedClipIds.length === 1 && (
+      {selectedTimelineClip && (
         <div role="group" aria-label={piEditorLabel("Common clip controls")} className="flex flex-wrap gap-1 border-b border-border px-3 py-2">
           {shortcuts.flatMap((shortcut) => {
             if (!shortcut) return [];

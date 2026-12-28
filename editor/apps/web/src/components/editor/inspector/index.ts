@@ -20,7 +20,6 @@ export { ColorWheelsControl } from "./ColorWheelsControl";
 export { CurvesEditor, DEFAULT_CURVES } from "./CurvesEditor";
 export { LUTLoader } from "./LUTLoader";
 export { HSLControls } from "./HSLControls";
-export { FilterPresetsPanel } from "./FilterPresetsPanel";
 
 // Text & Titles
 export { TextSection } from "./TextSection";

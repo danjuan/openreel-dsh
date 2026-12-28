@@ -28,28 +28,26 @@ const ColorField: React.FC<{
   </div>
 );
 
+const DEFAULT_COLOR_STYLE = {
+  colorMode: "none" as const,
+  tintColor: "#ffffff",
+  tintOpacity: 1,
+};
+
 interface SVGSectionProps {
   clipId: string;
 }
 
 export const SVGSection: React.FC<SVGSectionProps> = ({ clipId }) => {
   const t = usePiEditorCopy();
-  const { getSVGClipById, updateSVGClip, project } = useProjectStore();
+  const { getSVGClipById, updateSVGClip } = useProjectStore();
   const animationPresets = useMemo(() => SVG_ANIMATION_PRESETS.map(preset => ({
     value: preset.id,
     label: t(preset.name),
   })), [t]);
 
-  const svgClip = useMemo(
-    () => getSVGClipById(clipId),
-    [clipId, getSVGClipById, project.modifiedAt],
-  );
-
-  const colorStyle = svgClip?.colorStyle || {
-    colorMode: "none" as const,
-    tintColor: "#ffffff",
-    tintOpacity: 1,
-  };
+  const svgClip = getSVGClipById(clipId);
+  const colorStyle = svgClip?.colorStyle ?? DEFAULT_COLOR_STYLE;
 
   const entryAnimation = svgClip?.entryAnimation;
   const exitAnimation = svgClip?.exitAnimation;

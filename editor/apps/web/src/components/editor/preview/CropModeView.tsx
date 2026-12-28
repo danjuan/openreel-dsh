@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useCallback, useState, useRef, useEffect } from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftIconButton as IconButton } from "@openreel/ui";
 import { Check, X, Maximize2 } from "@/icons/lucide-compat";
@@ -64,6 +64,7 @@ export const CropModeView: React.FC<CropModeViewProps> = ({
   };
 
   const [crop, setCrop] = useState(initialCrop);
+  const pendingCrop = useRef(initialCrop);
   const [isDragging, setIsDragging] = useState(false);
   const [dragHandle, setDragHandle] = useState<DragHandle>(null);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
@@ -140,15 +141,39 @@ export const CropModeView: React.FC<CropModeViewProps> = ({
     setDragHandle(handle);
     setDragStart({ x: e.clientX, y: e.clientY });
     setCropStart(crop);
+    pendingCrop.current = crop;
   };
 
-  const handleMouseMove = (e: MouseEvent) => {
+  const displaySize =
+    videoSize.width > 0 && canvasWidth > 0 && canvasHeight > 0
+      ? (() => {
+          const videoAspect = videoSize.width / videoSize.height;
+          const canvasAspect = canvasWidth / canvasHeight;
+
+          let width: number;
+          let height: number;
+
+          if (videoAspect > canvasAspect) {
+            width = canvasWidth;
+            height = canvasWidth / videoAspect;
+          } else {
+            height = canvasHeight;
+            width = canvasHeight * videoAspect;
+          }
+
+          return { width, height };
+        })()
+      : { width: canvasWidth, height: canvasHeight };
+
+  const scale = videoSize.width > 0 ? displaySize.width / videoSize.width : 1;
+
+  const handleMouseMove = useCallback((e: MouseEvent) => {
     if (!isDragging || !dragHandle || !containerRef.current) return;
 
     const deltaX = (e.clientX - dragStart.x) / (videoSize.width * scale);
     const deltaY = (e.clientY - dragStart.y) / (videoSize.height * scale);
 
-    let newCrop = { ...cropStart };
+    const newCrop = { ...cropStart };
 
     if (dragHandle === "center") {
       newCrop.x = Math.max(
@@ -259,31 +284,9 @@ export const CropModeView: React.FC<CropModeViewProps> = ({
     newCrop.x = Math.max(0, Math.min(1 - newCrop.width, newCrop.x));
     newCrop.y = Math.max(0, Math.min(1 - newCrop.height, newCrop.y));
 
+    pendingCrop.current = newCrop;
     setCrop(newCrop);
-  };
-
-  const displaySize =
-    videoSize.width > 0 && canvasWidth > 0 && canvasHeight > 0
-      ? (() => {
-          const videoAspect = videoSize.width / videoSize.height;
-          const canvasAspect = canvasWidth / canvasHeight;
-
-          let width: number;
-          let height: number;
-
-          if (videoAspect > canvasAspect) {
-            width = canvasWidth;
-            height = canvasWidth / videoAspect;
-          } else {
-            height = canvasHeight;
-            width = canvasHeight * videoAspect;
-          }
-
-          return { width, height };
-        })()
-      : { width: canvasWidth, height: canvasHeight };
-
-  const scale = videoSize.width > 0 ? displaySize.width / videoSize.width : 1;
+  }, [isDragging, dragHandle, dragStart, cropStart, lockedAspect, videoSize, scale]);
 
   const cropPixels =
     videoSize.width > 0
@@ -295,32 +298,21 @@ export const CropModeView: React.FC<CropModeViewProps> = ({
         }
       : { x: 0, y: 0, width: 0, height: 0 };
 
-  const handleMouseUp = () => {
-    if (isDragging && dragHandle) {
-      onCropChange(crop);
-    }
-    setIsDragging(false);
-    setDragHandle(null);
-  };
-
   useEffect(() => {
-    if (isDragging) {
-      window.addEventListener("mousemove", handleMouseMove);
-      window.addEventListener("mouseup", handleMouseUp);
-      return () => {
-        window.removeEventListener("mousemove", handleMouseMove);
-        window.removeEventListener("mouseup", handleMouseUp);
-      };
-    }
-  }, [
-    isDragging,
-    dragHandle,
-    dragStart,
-    cropStart,
-    lockedAspect,
-    videoSize,
-    scale,
-  ]);
+    if (!isDragging || !dragHandle) return;
+    const handleMouseUp = () => {
+      onCropChange(pendingCrop.current);
+      setIsDragging(false);
+      setDragHandle(null);
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [isDragging, dragHandle, handleMouseMove, onCropChange]);
 
   const handleAspectRatio = (ratio: number | null) => {
     setLockedAspect(ratio);

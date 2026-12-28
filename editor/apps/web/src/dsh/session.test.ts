@@ -1,5 +1,5 @@
 import "../test/install-local-storage-mock";
-import { motionEngine } from "@openreel/core";
+import { motionEngine, sourceTimeForClip, speedForClip } from "@openreel/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useEngineStore } from "../stores/engine-store";
 import { toast } from "../stores/notification-store";
@@ -28,6 +28,9 @@ function mockStorage() {
     }),
     commit: vi.fn<Parameters<Storage["commit"]>, ReturnType<Storage["commit"]>>()
       .mockImplementation(async (_project, revision) => revision + 1),
+    backup: vi.fn<Parameters<Storage["backup"]>, ReturnType<Storage["backup"]>>().mockResolvedValue(undefined),
+    loadRecovery: vi.fn<[], ReturnType<Storage["loadRecovery"]>>().mockResolvedValue(undefined),
+    discard: vi.fn<Parameters<Storage["discard"]>, ReturnType<Storage["discard"]>>().mockResolvedValue(undefined),
     close: vi.fn(),
   };
   vi.mocked(openStorage).mockResolvedValue(storage);
@@ -42,6 +45,7 @@ beforeEach(() => {
 afterEach(() => {
   editor?.dispose();
   editor = undefined;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -211,6 +215,96 @@ it("does not overwrite a chat commit that raced with a newer manual edit", async
   expect(storage.commit).toHaveBeenCalledTimes(1);
   await editor.save();
   expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[0][0]).toContain("已保存 v4");
+  expect(confirm.mock.calls[0][0]).toContain("移除 1");
   expect(storage.commit).toHaveBeenCalledTimes(2);
   expect(editor.getState()).toMatchObject({ revision: 5, dirty: false });
+});
+
+it("debounces local edits without advancing the saved revision or saving stale copies", async () => {
+  vi.useFakeTimers();
+  const storage = mockStorage();
+  editor = await createSession(scope);
+  await store().renameProject("First");
+  await vi.advanceTimersByTimeAsync(1000);
+  await store().renameProject("Second");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(storage.backup).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(storage.backup).toHaveBeenCalledTimes(1);
+  const [project, version, current] = storage.backup.mock.calls[0];
+  expect([project.name, version, current()]).toEqual(["Second", 3, true]);
+  await store().renameProject("Third");
+  expect(current()).toBe(false);
+  expect(storage.commit).not.toHaveBeenCalled();
+  expect(editor.getState()).toMatchObject({ dirty: true, revision: 3 });
+  editor.dispose();
+  editor = undefined;
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(storage.backup).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])("requires a local choice before restoring or discarding a recovery copy (%s)", async restore => {
+  const storage = mockStorage();
+  storage.loadRecovery.mockResolvedValueOnce({
+    project: createEmptyProject("Rough cut"), revision: 3, version: 2,
+    copyId: "copy", savedAt: Date.now(), conflict: false,
+  });
+  editor = await createSession(scope);
+  expect(editor.getState().recoveryDetails).toContain("基于 v2");
+  const call = { signal: new AbortController().signal, deadline: Date.now() + 30000, isActive: async () => true };
+  await expect(editor.execute({ action: "read" }, call)).rejects.toThrow("busy");
+  await editor.resolveRecovery(restore);
+  expect(editor.getState()).toEqual({ dirty: restore, busy: false, revision: 3 });
+  expect(store().project.name).toBe(restore ? "Rough cut" : "Saved");
+  expect(storage.commit).not.toHaveBeenCalled();
+  expect(storage.discard).toHaveBeenCalledTimes(restore ? 0 : 1);
+  if (restore) {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await editor.save();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("已保存 v3"));
+    expect(storage.commit).not.toHaveBeenCalled();
+  }
+});
+
+it.each([false, true])("splits a saved curve inside a hold through chat with undo and redo (reverse=%s)", async reversed => {
+  const storage = mockStorage();
+  const project = createEmptyProject("Retime");
+  project.mediaLibrary.items.push({
+    id: "media", name: "shot.mp4", type: "video", blob: new Blob(["x"]),
+    metadata: {duration: 10, width: 320, height: 180, channels: 2, sampleRate: 48000, frameRate: 30, codec: "h264", fileSize: 1},
+    fileHandle: null, thumbnailUrl: null, waveformData: null,
+  });
+  const call = { signal: new AbortController().signal, deadline: Date.now() + 30000, isActive: async () => true };
+  storage.load.mockResolvedValueOnce({ version: 2, revision: 3, project });
+  editor = await createSession(scope);
+  await editor.execute({ action: "insert", mediaId: "media", expectedRevision: 3, duration: 5 }, call);
+  const track = store().project.timeline.tracks[0];
+  const clip = track.clips[0];
+  const curve = {
+    ...clip, reversed,
+    speedKeyframes: [
+      { id: "slow", time: 0, speed: 0.5, easing: "ease-in-out" as const },
+      { id: "fast", time: 5, speed: 2, easing: "linear" as const },
+    ],
+    freezeFrames: [{ id: "hold", clipId: clip.id, startTime: 1, duration: 2, sourceTime: 2.5 }],
+  };
+  const original = { ...curve, duration: speedForClip(curve).getEffectiveDuration(clip.id) };
+  store().applyTrackEdit([{ ...track, clips: [original] }], "Retime", Date.now());
+  await editor.save();
+  const split = { action: "split", clipId: clip.id, expectedRevision: 5, time: 2 };
+  await expect(editor.execute({ clipId: clip.id, expectedRevision: 5, action: "trim", duration: 2 }, call)).rejects.toThrow(/custom timing/);
+  await editor.execute(split, call);
+  const parts = store().project.timeline.tracks[0].clips;
+  expect(parts.map(c => c.freezeFrames?.[0]?.duration)).toEqual([1, 1]);
+  for (const t of [0.2, 1.5, 2, 2.9, 3.2, original.duration - 0.1]) {
+    const part = parts[t < 2 ? 0 : 1];
+    expect(sourceTimeForClip(part, t - part.startTime)).toBeCloseTo(sourceTimeForClip(original, t), 8);
+  }
+  await expect(editor.execute(split, call)).rejects.toThrow(/revision/);
+  await store().undo();
+  expect(store().project.timeline.tracks[0].clips).toEqual([original]);
+  await store().redo();
+  expect(store().project.timeline.tracks[0].clips).toEqual(parts);
+  expect(storage.commit).toHaveBeenCalledTimes(3);
 });

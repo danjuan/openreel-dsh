@@ -915,19 +915,15 @@ function detectCurrentTransitions(clip: ClipLike): {
 export const ClipTransitionSection: React.FC<ClipTransitionSectionProps> = ({
   clipId,
 }) => {
+  const store = useProjectStore();
   const {
     project,
     updateClipKeyframes,
     updateTextClipKeyframes,
-    getTextClip,
-    getShapeClip,
-    getSVGClip,
-    getStickerClip,
     addClipTransition,
     updateClipTransition,
     removeClipTransition,
-  } = useProjectStore();
-  const getTitleEngine = useEngineStore((state) => state.getTitleEngine);
+  } = store;
   const getGraphicsEngine = useEngineStore((state) => state.getGraphicsEngine);
   const { settings } = project;
 
@@ -1000,31 +996,22 @@ export const ClipTransitionSection: React.FC<ClipTransitionSectionProps> = ({
     if (regularClip)
       return { type: "regular" as const, data: regularClip as ClipLike };
 
-    const textClip = getTextClip(clipId);
+    const textClip = store.getTextClip(clipId);
     if (textClip) return { type: "text" as const, data: textClip as ClipLike };
 
-    const shapeClip = getShapeClip(clipId);
+    const shapeClip = store.getShapeClip(clipId);
     if (shapeClip)
       return { type: "shape" as const, data: shapeClip as ClipLike };
 
-    const svgClip = getSVGClip(clipId);
+    const svgClip = store.getSVGClip(clipId);
     if (svgClip) return { type: "svg" as const, data: svgClip as ClipLike };
 
-    const stickerClip = getStickerClip(clipId);
+    const stickerClip = store.getStickerClip(clipId);
     if (stickerClip)
       return { type: "sticker" as const, data: stickerClip as ClipLike };
 
     return null;
-  }, [
-    timelineClipContext,
-    clipId,
-    getTextClip,
-    getShapeClip,
-    getSVGClip,
-    getStickerClip,
-    getTitleEngine,
-    project.modifiedAt,
-  ]);
+  }, [timelineClipContext, clipId, store]);
 
   const adjacentTransitions = useMemo<AdjacentTransitionConfig[]>(() => {
     if (!timelineClipContext) {
@@ -1205,6 +1192,7 @@ export const ClipTransitionSection: React.FC<ClipTransitionSectionProps> = ({
     exitEasing,
     updateClipKeyframes,
     updateTextClipKeyframes,
+    getGraphicsEngine,
     settings,
   ]);
 

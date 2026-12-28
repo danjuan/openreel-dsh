@@ -1,7 +1,5 @@
 import type { MediaItem } from "@openreel/core";
 
-export const isPiEmbedded = true;
-
 interface PiDraftActions {
   save: () => Promise<void>;
   dropFiles: (files: readonly File[]) => Promise<MediaItem[]>;

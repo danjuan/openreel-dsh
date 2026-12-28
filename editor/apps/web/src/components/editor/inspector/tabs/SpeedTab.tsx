@@ -1,5 +1,4 @@
 import React from "react";
-import { isPiEmbedded } from "../../../../pi/environment";
 import type { Clip } from "@openreel/core";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { piEditorLabel } from "../../../../pi/editor-copy";
@@ -41,7 +40,7 @@ export const SpeedTab: React.FC<SpeedTabProps> = ({
             </InspectorSection>
           </>
         )}
-      {isPiEmbedded && clip?.stabilization && requiresLegacyStabilization(clip) && (
+      {clip?.stabilization && requiresLegacyStabilization(clip) && (
         <Button label={piEditorLabel("Remove legacy stabilization")} variant="secondary" size="sm"
           onClick={() => {
             void useProjectStore.getState().executeAction({

@@ -1,5 +1,4 @@
 import React, { useCallback, useMemo } from "react";
-import { isPiEmbedded } from "../../../pi/environment";
 import { piEditorLabel } from "../../../pi/editor-copy";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
@@ -317,12 +316,10 @@ export const ColorGradingSection: React.FC<ColorGradingSectionProps> = ({
         </div>
       </SubSection>
 
-      {isPiEmbedded ? (
-        <details className="space-y-2">
-          <summary className="cursor-pointer py-2 text-xs text-fg-2">{piEditorLabel("Advanced color controls")}</summary>
-          {advanced}
-        </details>
-      ) : advanced}
+      <details className="space-y-2">
+        <summary className="cursor-pointer py-2 text-xs text-fg-2">{piEditorLabel("Advanced color controls")}</summary>
+        {advanced}
+      </details>
     </div>
   );
 };

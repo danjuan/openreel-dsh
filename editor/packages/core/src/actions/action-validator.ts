@@ -751,7 +751,7 @@ export class ActionValidator {
                 path: "params.clipId",
               });
             }
-            if (typeof action.params.time === "number") {
+            if (typeof action.params.time === "number" && Number.isFinite(action.params.time)) {
               if (
                 action.params.time <= clip.startTime ||
                 action.params.time >= clip.startTime + clip.duration

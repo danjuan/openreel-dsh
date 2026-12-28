@@ -1,4 +1,5 @@
 import { createMediaBunnySource, localMediaElementUrl, localMediaSource, type LocalMediaSource } from "../media/local-media-source";
+import { videoTrackForRendering } from "../media/video-decode-color";
 import type {
   Timeline,
   Track,
@@ -48,7 +49,7 @@ import type {
   FilterDefinition,
   PreloadRequest,
 } from "./types";
-import { speedForClip } from "./speed-engine";
+import { sourceTimeForClip, speedForClip } from "./speed-engine";
 import { getFrameInterpolationEngine } from "./frame-interpolation";
 import {
   getStabilizedTransform,
@@ -338,12 +339,13 @@ export class VideoEngine {
         clip.id,
         clipLocalTime,
         frameRate,
+        clip.inPoint,
       );
 
       if (!interpInfo.needsInterpolation) return null;
 
-      const timeBefore = clip.inPoint + interpInfo.frameBefore;
-      const timeAfter = clip.inPoint + interpInfo.frameAfter;
+      const timeBefore = interpInfo.frameBefore;
+      const timeAfter = interpInfo.frameAfter;
 
       const cacheKey1 = `${sourceId}:${timeBefore.toFixed(4)}`;
       const cacheKey2 = `${sourceId}:${timeAfter.toFixed(4)}`;
@@ -1839,15 +1841,7 @@ export class VideoEngine {
       }
     }
 
-    const speedEngine = speedForClip(clip);
-    const localTime = time - clip.startTime;
-    const sourceTime = Math.max(
-      clip.inPoint,
-      Math.min(
-        clip.outPoint,
-        clip.inPoint + speedEngine.getSourceTimeAtPlaybackTime(clip.id, localTime),
-      ),
-    );
+    const sourceTime = sourceTimeForClip(clip, time - clip.startTime);
 
     let bitmap = await this.decodeFrameWithMediaBunny(
       source,
@@ -1979,10 +1973,7 @@ export class VideoEngine {
   private createClipRenderInfo(clip: Clip, time: number): VideoClipRenderInfo {
     const clipLocalTime = time - clip.startTime;
 
-    const speedEngine = speedForClip(clip);
-    const sourceTime =
-      clip.inPoint +
-      speedEngine.getSourceTimeAtPlaybackTime(clip.id, clipLocalTime);
+    const sourceTime = sourceTimeForClip(clip, clipLocalTime);
 
     const animatedTransform = applyMotionPath(
       this.getAnimatedTransform(clip, clipLocalTime),
@@ -2927,7 +2918,7 @@ export class VideoEngine {
         return null;
       }
 
-      const sink = new VideoSampleSink(videoTrack);
+      const sink = new VideoSampleSink(videoTrackForRendering(videoTrack));
       const sample = await sink.getSample(time);
 
       if (!sample) {
@@ -3029,7 +3020,7 @@ export class VideoEngine {
         sinkOptions.height = targetHeight;
       }
 
-      const sink = new CanvasSink(videoTrack, sinkOptions);
+      const sink = new CanvasSink(videoTrackForRendering(videoTrack), sinkOptions);
       const result = await sink.getCanvas(time);
 
       if (!result) {
@@ -3320,7 +3311,7 @@ export class VideoEngine {
       const canDecode = await videoTrack.canDecode();
       if (!canDecode) return;
 
-      const sink = new VideoSampleSink(videoTrack);
+      const sink = new VideoSampleSink(videoTrackForRendering(videoTrack));
       const timestamps: number[] = [];
       for (let t = startTime; t <= endTime; t += frameDuration) {
         const cacheKey = this.getCacheKey(mediaItem.id, t);
@@ -3407,7 +3398,7 @@ export class VideoEngine {
       const canDecode = await videoTrack.canDecode();
       if (!canDecode) return;
 
-      const sink = new VideoSampleSink(videoTrack);
+      const sink = new VideoSampleSink(videoTrackForRendering(videoTrack));
       const frameDuration = 1 / frameRate;
       const timestamps: number[] = [];
       for (let t = startTime; t <= endTime; t += frameDuration) {

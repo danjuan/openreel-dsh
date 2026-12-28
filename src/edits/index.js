@@ -78,12 +78,15 @@ function checkLinks(project, clip) {
   }
 }
 
-function checkLinearTiming(clip) {
-  if ((clip.speed ?? 1) !== 1 || clip.reversed || clip.speedKeyframes?.length ||
-      clip.freezeFrames?.length || clip.keyframes?.length || clip.automation?.volume?.length ||
+function hasTimeMap(clip) {
+  return (clip.speed ?? 1) !== 1 || clip.reversed || clip.speedKeyframes?.length || clip.freezeFrames?.length;
+}
+
+function checkTiming(clip, mappedSplit = false) {
+  if (clip.keyframes?.length || clip.automation?.volume?.length ||
       clip.automation?.pan?.length || clip.stabilization?.enabled ||
       clip.fade?.fadeIn || clip.fade?.fadeOut ||
-      Math.abs(clip.duration - (clip.outPoint - clip.inPoint)) > EPSILON) {
+      (!mappedSplit && (hasTimeMap(clip) || Math.abs(clip.duration - (clip.outPoint - clip.inPoint)) > EPSILON))) {
     fail("UNSUPPORTED", "Use the editor to retime a clip with custom timing, fades or animation.");
   }
 }
@@ -192,7 +195,7 @@ function remove(project, track, clip, action) {
   };
 }
 
-function edit(project, request, id) {
+function edit(project, request, id, splitRetimed) {
   if (request.action === "insert") return insert(project, request, id);
   const { tracks } = project.timeline;
   const track = tracks.find(t => t.clips.some(c => c.id === request.clipId));
@@ -214,17 +217,25 @@ function edit(project, request, id) {
       break;
     }
     case "trim": {
-      checkLinearTiming(clip);
+      checkTiming(clip);
       const trimmed = { ...clip, ...sourceRange(media, request, clip) };
       checkPlacement(project, trimmed);
       track.clips.push(trimmed);
       break;
     }
     case "split": {
-      checkLinearTiming(clip);
+      const mapped = !!splitRetimed && !!hasTimeMap(clip);
+      checkTiming(clip, mapped);
       const offset = request.time - clip.startTime;
       if (offset <= EPSILON || clip.duration - offset <= EPSILON) {
         fail("INVALID_EDIT", "Split time must be inside the clip on the timeline.");
+      }
+      if (mapped) {
+        // Only the editor can supply the same curve and hold clock used by export.
+        const parts = splitRetimed(clip, request.time, id());
+        if (!parts) fail("UNSUPPORTED", "Check the clip timing in the editor before splitting.");
+        track.clips.push(...parts);
+        break;
       }
       const boundary = clip.inPoint + offset;
       track.clips.push(
@@ -244,7 +255,7 @@ function edit(project, request, id) {
  * the caller must confirm this exact plan in the active editor and recheck
  * revision and cancellation before committing the candidate project.
  */
-export function planEdit(project, revision, request, { id = newId, now = Date.now } = {}) {
+export function planEdit(project, revision, request, { id = newId, now = Date.now, splitRetimed } = {}) {
   validateRequest(request);
   if (request.action === "read") return { result: resultFor(project, revision, request.action) };
   if (request.expectedRevision !== revision) {
@@ -256,7 +267,7 @@ export function planEdit(project, revision, request, { id = newId, now = Date.no
   // preserving every untouched clip. The original stays valid until commit.
   const tracks = project.timeline.tracks.map(track => ({ ...track, clips: [...track.clips] }));
   const next = { ...project, timeline: { ...project.timeline, tracks } };
-  const review = edit(next, request, id);
+  const review = edit(next, request, id, splitRetimed);
   for (const [index, track] of tracks.entries()) {
     const original = project.timeline.tracks.find(row => row.id === track.id);
     if (original && original.clips.length === track.clips.length &&

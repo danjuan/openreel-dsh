@@ -1,5 +1,5 @@
 import "../../../test/install-local-storage-mock";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { createClip, createTrack, getBuiltInEditingTemplates } from "@openreel/core";
 import { piEditorLocale, setPiEditorLocale } from "../../../pi/editor-copy-runtime";
@@ -23,6 +23,7 @@ function showRecipes(type: "video" | "image") {
   });
   useUIStore.getState().select({ type: "clip", id: clip.id, trackId: track.id });
   render(<RecipesTab />);
+  return { type: "clip" as const, id: clip.id, trackId: track.id };
 }
 
 afterEach(() => {
@@ -55,4 +56,13 @@ it("keeps filters available while searching by name, description or tag", () => 
   expect(screen.getByText("No recipes match")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("checkbox", { name: "Cinema" }));
   expect(screen.getByText("Warm Fade")).toBeInTheDocument();
+});
+
+it("tracks selection changes without waiting for a project edit", () => {
+  const clip = showRecipes("video");
+  act(() => useUIStore.getState().clearSelection());
+  expect(screen.getByText("Select a clip first")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+  act(() => useUIStore.getState().select(clip));
+  expect(screen.getAllByRole("button", { name: "Apply" })).toHaveLength(43);
 });

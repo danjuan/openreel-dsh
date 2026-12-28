@@ -50,7 +50,6 @@ import { useProjectStore } from "../../stores/project-store";
 import { useTimelineStore, ZOOM_PRESETS } from "../../stores/timeline-store";
 import { useUIStore } from "../../stores/ui-store";
 import { toast } from "../../stores/notification-store";
-import { isPiEmbedded } from "../../pi/environment";
 import { observePiBox, useObservedWidth } from "../../pi/responsive-layout";
 import { useEngineStore } from "../../stores/engine-store";
 import { getPlaybackBridge } from "../../bridges/playback-bridge";
@@ -108,9 +107,9 @@ export const Timeline: React.FC = () => {
   const suppressNextBackgroundClickRef = useRef(false);
   const trackDragPointerYRef = useRef<number | null>(null);
   const trackDragAutoScrollFrameRef = useRef<number | null>(null);
-  const timelineWidth = useObservedWidth(rootRef, isPiEmbedded);
-  const compactTools = isPiEmbedded && timelineWidth < 840;
-  const headerWidth = isPiEmbedded ? Math.min(170, Math.max(82, Math.round(timelineWidth * 0.39))) : 170;
+  const timelineWidth = useObservedWidth(rootRef, true);
+  const compactTools = timelineWidth < 840;
+  const headerWidth = Math.min(170, Math.max(82, Math.round(timelineWidth * 0.39)));
 
   const {
     project,
@@ -440,23 +439,9 @@ export const Timeline: React.FC = () => {
     const container = containerRef.current;
     if (!container) return;
 
-    if (isPiEmbedded) {
-      return observePiBox(container, ({ width, height }) => {
-        setViewportDimensions(width, height);
-      });
-    }
-
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        setViewportDimensions(
-          entry.contentRect.width,
-          entry.contentRect.height,
-        );
-      }
+    return observePiBox(container, ({ width, height }) => {
+      setViewportDimensions(width, height);
     });
-
-    observer.observe(container);
-    return () => observer.disconnect();
   }, [setViewportDimensions]);
 
   useEffect(() => {
@@ -1648,37 +1633,7 @@ export const Timeline: React.FC = () => {
               // External OS file drop (e.g. from Windows Explorer)
               if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
                 const files = Array.from(e.dataTransfer.files);
-                if (isPiEmbedded) {
-                  await placeLocalFileDrop(files, undefined, snappedTime);
-                  return;
-                }
-                const { importMedia, placeMediaClip } = useProjectStore.getState();
-                for (const file of files) {
-                  try {
-                    const beforeIds = new Set(
-                      useProjectStore.getState().project.mediaLibrary.items.map(i => i.id)
-                    );
-                    const result = await importMedia(file);
-                    if (result.success) {
-                      const newItem = useProjectStore
-                        .getState()
-                        .project.mediaLibrary.items.find((item) => !beforeIds.has(item.id));
-                      if (newItem) {
-                        await placeMediaClip(newItem.id, undefined, snappedTime);
-                        const track = useProjectStore
-                          .getState()
-                          .project.timeline.tracks.find(t =>
-                            t.clips.some(c => c.mediaId === newItem.id)
-                          );
-                        if (track) {
-                          toast.success(`Added to ${track.name}`, file.name);
-                        }
-                      }
-                    }
-                  } catch (err) {
-                    console.error("[Timeline] External file drop failed:", err);
-                  }
-                }
+                await placeLocalFileDrop(files, undefined, snappedTime);
                 return;
               }
 

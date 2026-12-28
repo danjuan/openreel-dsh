@@ -108,6 +108,16 @@ export interface ChromaKeySettings {
 }
 
 export interface SpeedKeyframe {
+  /** A cut through an eased segment keeps its original control point (in
+   * local coordinates) and the original integration grid. The public time
+   * and speed remain the visible, editable boundary of the shortened clip. */
+  readonly cut?: {
+    readonly time: number;
+    readonly speed: number;
+    readonly step: number;
+    readonly phase: number;
+    readonly edgeSpeed?: number;
+  };
   readonly id: string;
   readonly time: number;
   readonly speed: number;

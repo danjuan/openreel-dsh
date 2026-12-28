@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 import { renderHook, act } from "@testing-library/react";
 import type { Project, VideoExportSettings, ExportResult } from "@openreel/core";
 import { motionEngine } from "@openreel/core/motion/motion-engine";
+import { setPiEditorLocale } from "../pi/editor-copy-runtime";
 import { createEmptyProject } from "../stores/project/project-helpers";
 import {
   useExportRunner,
@@ -30,12 +31,8 @@ vi.mock("@openreel/core", () => ({
   getExportEngine: getExportEngineMock,
 }));
 
-const embedded = vi.hoisted(() => ({ enabled: false }));
-vi.mock("../pi/environment", () => ({
-  get isPiEmbedded() {
-    return embedded.enabled;
-  },
-}));
+beforeEach(() => setPiEditorLocale("en"));
+afterEach(() => setPiEditorLocale("zh-CN"));
 
 function fakeProject(): Project {
   return {
@@ -128,10 +125,14 @@ describe("export-runner pure helpers", () => {
     expect(sanitizeFilenameBase("café déjà-vu")).toBe("café déjà-vu");
   });
 
-  it("labels progress phase", () => {
+  it("follows locale changes for progress phases and unknown phases", () => {
     expect(progressPhaseLabel("rendering")).toBe("rendering...");
     expect(progressPhaseLabel("encoding")).toBe("encoding...");
     expect(progressPhaseLabel("complete")).toBe("Complete!");
+    setPiEditorLocale("zh-CN");
+    expect(progressPhaseLabel("rendering")).toBe("正在渲染…");
+    expect(progressPhaseLabel("complete")).toBe("导出完成");
+    expect(progressPhaseLabel("future-phase")).toBe("正在导出…");
   });
 });
 
@@ -376,7 +377,6 @@ describe("embedded export download", () => {
   });
 
   afterEach(() => {
-    embedded.enabled = false;
     vi.restoreAllMocks();
     urlApi.createObjectURL = originalCreate;
     urlApi.revokeObjectURL = originalRevoke;
@@ -393,7 +393,6 @@ describe("embedded export download", () => {
   });
 
   it("downloads in Pi Desktop without opening the unavailable native write destination", async () => {
-    embedded.enabled = true;
     const createWritable = vi.fn().mockRejectedValue(
       new DOMException("File handle writes are blocked in the guest", "NotAllowedError"),
     );

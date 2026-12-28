@@ -206,3 +206,31 @@ test("default video append respects grouped main footage without editing caption
   assert.equal(planEdit(p, 2, request).result.duration, 25);
   assert.equal(planEdit(p, 2, { ...request, trackId: separateTrack.id }).result.tracks.at(-1).clips[0].startTime, 0);
 });
+
+test("a supplied time mapper cannot bypass animation, transition, link or revision checks", () => {
+  const project = withClips();
+  const track = project.timeline.tracks[0];
+  const [clip, next] = track.clips;
+  clip.reversed = true;
+  const request = { action: "split", clipId: clip.id, time: 1, expectedRevision: 2 };
+  let calls = 0;
+  const options = { splitRetimed: () => { calls++; } };
+  const split = () => planEdit(project, 2, request, options);
+  assert.throws(() => planEdit(project, 3, request, options), { code: "REVISION_CONFLICT" });
+  clip.fade = { fadeIn: 0.2 };
+  assert.throws(split, { code: "UNSUPPORTED" });
+  delete clip.fade;
+  clip.keyframes = [{ time: 0 }];
+  assert.throws(split, { code: "UNSUPPORTED" });
+  delete clip.keyframes;
+  track.transitions.push({ id: "fade", clipAId: clip.id, clipBId: next.id });
+  assert.throws(split, { code: "UNSUPPORTED" });
+  track.transitions.pop();
+  next.metadata = { separatedFromClipId: clip.id };
+  assert.throws(split, { code: "UNSUPPORTED" });
+  delete next.metadata;
+  assert.equal(calls, 0);
+  assert.throws(split, { code: "UNSUPPORTED" });
+  assert.equal(calls, 1);
+  assert.deepEqual(track.clips, [clip, next]);
+});

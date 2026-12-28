@@ -1,4 +1,5 @@
 import { createMediaBunnySource, type LocalMediaSource } from "./local-media-source";
+import { videoTrackForRendering } from "./video-decode-color";
 import type {
   MediaTrackInfo,
   ThumbnailResult,
@@ -119,7 +120,7 @@ export class ExportFrameDecoder {
       sinkOptions.fit = "contain";
     }
 
-    this.sink = new CanvasSink(videoTrack, sinkOptions);
+    this.sink = new CanvasSink(videoTrackForRendering(videoTrack), sinkOptions);
     this.initialized = true;
     return true;
   }
@@ -502,7 +503,7 @@ export class MediaBunnyEngine {
       const aspectRatio = videoTrack.displayHeight / videoTrack.displayWidth;
       const height = Math.round(width * aspectRatio);
 
-      const sink = new CanvasSink(videoTrack, {
+      const sink = new CanvasSink(videoTrackForRendering(videoTrack), {
         width,
         height,
         fit: "contain" as const,
@@ -580,7 +581,7 @@ export class MediaBunnyEngine {
       const height = Math.round(thumbnailWidth * aspectRatio);
       const count = Math.max(1, Math.ceil(duration / interval));
 
-      const sink = new CanvasSink(videoTrack, {
+      const sink = new CanvasSink(videoTrackForRendering(videoTrack), {
         width: thumbnailWidth,
         height,
         fit: "cover" as const,
@@ -683,7 +684,7 @@ export class MediaBunnyEngine {
         sinkOptions.fit = "contain";
       }
 
-      const sink = new CanvasSink(videoTrack, sinkOptions);
+      const sink = new CanvasSink(videoTrackForRendering(videoTrack), sinkOptions);
       const result = await sink.getCanvas(timestamp);
 
       if (!result) {
@@ -1195,7 +1196,7 @@ export class MediaBunnyEngine {
         (_, i) => startTime + i / frameRate,
       );
 
-      const sink = new CanvasSink(videoTrack, {
+      const sink = new CanvasSink(videoTrackForRendering(videoTrack), {
         fit: "contain",
         poolSize: 5,
       });

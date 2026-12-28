@@ -3,6 +3,7 @@ import type { Clip, MediaItem, Project, Track } from "../types";
 import type { MasterTimelineClock } from "../playback/master-timeline-clock";
 import { SourceAudioCache } from "./source-audio-cache";
 import { mappedSourceRange, remapClipAudio } from "./clip-audio-time";
+import { splitClipAt } from "../video/speed-engine";
 import { AudioEngine } from "./audio-engine";
 import { RealtimeAudioGraph } from "./realtime-audio-graph";
 
@@ -199,6 +200,13 @@ it("keeps nonlinear speed windows continuous and mutes only the freeze", () => {
   expect(all[6]).toBeGreaterThan(all[3]);
   expect(all[11] - all[10]).toBeGreaterThan(all[2] - all[1]);
   expect([...samples(0, 1.25), ...samples(1.25, 1.75)]).toEqual(all);
+  // Splitting inside a hold must resume at the running clock, even when
+  // the user picked a different still image for the freeze.
+  const halves = splitClipAt(clip, 1.25, "right");
+  const split = halves.flatMap((part, i) =>
+    Array.from(remapClipAudio(offline, source, 2, part, 0, i ? 1.75 : 1.25).getChannelData(0)),
+  );
+  expect(split).toEqual(all);
   const left = mappedSourceRange(clip, 0, 1.25);
   const right = mappedSourceRange(clip, 1.25, 1.75);
   expect(left.start + left.duration).toBeCloseTo(right.start);

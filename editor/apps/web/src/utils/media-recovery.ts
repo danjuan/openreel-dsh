@@ -22,60 +22,40 @@ export async function generateThumbnailFromBlob(
     video.playsInline = true;
     video.preload = "metadata";
 
-    const cleanup = () => {
-      URL.revokeObjectURL(video.src);
-      video.remove();
+    const url = URL.createObjectURL(blob);
+    let settled = false;
+    const finish = (thumb: Blob | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      video.onloadeddata = video.onseeked = video.onerror = null;
+      // Even detached video elements can continue requesting byte ranges.
+      // Abort the resource selection before revoking the object URL.
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(url);
+      resolve(thumb ? URL.createObjectURL(thumb) : null);
     };
-
+    const timer = setTimeout(() => finish(null), 5000);
     video.onloadeddata = () => {
       video.currentTime = 0.1;
     };
-
     video.onseeked = () => {
       try {
         const canvas = document.createElement("canvas");
         canvas.width = Math.min(video.videoWidth, 320);
-        canvas.height = Math.min(
-          video.videoHeight,
-          (320 / video.videoWidth) * video.videoHeight,
-        );
-
+        canvas.height = Math.min(video.videoHeight, (320 / video.videoWidth) * video.videoHeight);
         const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob(
-            (thumbBlob) => {
-              cleanup();
-              if (thumbBlob) {
-                resolve(URL.createObjectURL(thumbBlob));
-              } else {
-                resolve(null);
-              }
-            },
-            "image/jpeg",
-            0.7,
-          );
-        } else {
-          cleanup();
-          resolve(null);
-        }
+        if (!ctx) return finish(null);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(finish, "image/jpeg", 0.7);
       } catch {
-        cleanup();
-        resolve(null);
+        finish(null);
       }
     };
-
-    video.onerror = () => {
-      cleanup();
-      resolve(null);
-    };
-
-    setTimeout(() => {
-      cleanup();
-      resolve(null);
-    }, 5000);
-
-    video.src = URL.createObjectURL(blob);
+    video.onerror = () => finish(null);
+    video.src = url;
   });
 }
 
