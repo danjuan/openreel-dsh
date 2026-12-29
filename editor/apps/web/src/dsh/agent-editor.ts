@@ -123,7 +123,7 @@ function assertTargets(name: string, params: Args, op: Operation) {
   if (params.clipId && (name.startsWith("speed.") || name === "clip.speed" || name === "clip.reverse")) {
     assertSpeedEditable(String(params.clipId));
   }
-  if (name === "clip.rippleTrim" && params.clipId) assertRippleTarget(project, String(params.clipId));
+  if (name === "clip.rippleTrim" && params.clipId) return assertRippleTarget(project, String(params.clipId));
 }
 
 function checkOutcome(result: unknown) {
@@ -158,15 +158,17 @@ export function createAgentEditor(editor: Editor) {
         const { mode,params } = op;
         if ((command.clipId && !params.clipId) || (command.trackId && !params.trackId && !params.clipId)) return [];
         let disabledReason: string | undefined;
+        let minimumRemainingSeconds: number | undefined;
         if (busy || dirty || recoveryDetails) {
           if (busy || !(recoveryDetails ? operation === "draft.recovery" : ["draft.reload","draft.save"].includes(operation))) {
             disabledReason = "Resolve pending edits or a recovery choice in this workbench.";
           }
         } else if (command.clipId || command.trackId) {
-          try { assertTargets(operation,{ clipId:command.clipId,trackId:command.trackId },op); }
+          try { minimumRemainingSeconds = assertTargets(operation,{ clipId:command.clipId,trackId:command.trackId },op); }
           catch (e) { disabledReason = e instanceof Error ? e.message : "Unavailable target."; }
         }
-        return [{ operation,mode,params,requiresRevision:true,...(disabledReason && {disabledReason}) }];
+        return [{ operation,mode,params,requiresRevision:true,...(disabledReason && {disabledReason}),
+          ...(minimumRemainingSeconds && { minimumRemainingSeconds }) }];
       });
       return { ...basic,...page(entries,command) };
     }
@@ -190,7 +192,13 @@ export function createAgentEditor(editor: Editor) {
       })),command) };
       case "tracks": return { ...basic,...page(p.project.timeline.tracks.map(t=>({
         id:t.id,name:t.name,type:t.type,role:t.role,locked:t.locked,hidden:t.hidden,muted:t.muted,solo:t.solo,groupId:t.groupId,
-        transitions:t.transitions.map(({id,type,duration,clipAId,clipBId,edge})=>({id,type,duration,clipAId,clipBId,edge})),
+        transitions:t.transitions.map(({id,type,duration,clipAId,clipBId,edge,params})=>({
+          id,type,duration,clipAId,clipBId,edge,
+          ...(typeof params?.audioFade === "boolean" && { audioFade:params.audioFade }),
+          ...(Number.isFinite(params?.intensity) && { intensity:params.intensity }),
+          ...(typeof params?.curve === "string" && ["linear","ease","ease-in","ease-out","ease-in-out"].includes(params.curve)
+            && { curve:params.curve }),
+        })),
       })),command) };
       case "markers": return { ...basic,...page(p.project.timeline.markers.map(({id,time,label,color})=>({id,time,label,color})),command) };
       default: {

@@ -81,6 +81,18 @@ import {
   getVisibleTrackRenderOrder,
 } from "../timeline/timeline-items";
 
+// Video cuts use [inPoint, outPoint). Hold the last included picture when
+// blending past a cut. Stay two WebCodecs ticks inside the source so rounding
+// and the streaming decoder's half-microsecond tolerance cannot select the
+// first discarded frame. A sub-frame trim must never seek before its inPoint.
+export function transitionSourceTime(clip: Clip, localTime: number): number {
+  const sourceTime = sourceTimeForClip(clip, localTime);
+  if ((clip.speed ?? 1) !== 1 || clip.reversed || clip.speedKeyframes?.length || clip.freezeFrames?.length) {
+    return sourceTime;
+  }
+  return Math.max(clip.inPoint, Math.min(sourceTime, clip.outPoint - 2e-6));
+}
+
 // Per-render preview hook. A non-null result transfers an owned bitmap
 // with the supplied effects applied. Grading and composition stay in Core.
 type PreviewVideoFrame = (
@@ -1862,7 +1874,7 @@ export class VideoEngine {
       }
     }
 
-    const sourceTime = sourceTimeForClip(clip, time - clip.startTime);
+    const sourceTime = transitionSourceTime(clip, time - clip.startTime);
 
     let bitmap = await this.decodeFrameWithMediaBunny(
       source,
@@ -1943,7 +1955,7 @@ export class VideoEngine {
         const effects = this.getAnimatedEffects(clip, localTime);
         if (provide && media.type === "video") {
           const bitmap = await this.readPreviewFrame(
-            provide, clip, sourceTimeForClip(clip, localTime), effects, width,
+            provide, clip, transitionSourceTime(clip, localTime), effects, width,
           );
           if (bitmap) return { bitmap, effects: [] };
         }

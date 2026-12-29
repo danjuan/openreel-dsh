@@ -1,6 +1,7 @@
 import type { Clip, MediaItem, Project, TextClip } from "../../editor/packages/core/src/index";
 export function clipMediaType(clip: Clip, type: MediaItem["type"] | undefined): MediaItem["type"] | undefined;
-export function assertRippleTarget(project: Project, clipId: string): void;
+/** Minimum remaining duration in seconds required by the target's transitions. */
+export function assertRippleTarget(project: Project, clipId: string): number;
 export function planRippleTrim(project: Project, clipId: string, edge: "start" | "end", seconds: number): Project;
 export type Review = {
   action: string;

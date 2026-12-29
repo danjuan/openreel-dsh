@@ -3,7 +3,7 @@ import type { Clip, Track, Transition } from "@openreel/core";
 import { disposeTransitionBridge, initializeTransitionBridge } from "../../../bridges/transition-bridge";
 import { createEmptyProject } from "../../../stores/project/project-helpers";
 import { getTransitionAtTime } from "./canvas-renderers";
-import { drawTransitionComposition } from "./transition-composition";
+import { drawTransitionComposition, initialPlaybackClips, nativeTransitionPair, needsPreciseTransitionPlayback } from "./transition-composition";
 import { DEFAULT_TRANSFORM } from "./types";
 
 afterEach(disposeTransitionBridge);
@@ -37,6 +37,46 @@ it("restores transitions from a draft loaded before bridge initialization", () =
   expect(getTransitionAtTime(1.4, tracks)).toBeNull();
   expect(getTransitionAtTime(2, tracks)).toMatchObject({ transitionId: "cross", progress: 0.5 });
   expect(getTransitionAtTime(2, tracks.map(t => ({ ...t, hidden: true })))).toBeNull();
+});
+
+it("primes both transition sides once, including when starting on the held half", () => {
+  const [overlay, row] = layeredProject().timeline.tracks;
+  const [clipA, clipB] = row.clips;
+  const layer = { clip: overlay.clips[0] };
+  for (const clip of [clipA, clipB]) {
+    const active = [layer, { clip }];
+    expect(initialPlaybackClips(active, null)).toEqual([layer.clip, clip]);
+    const prepared = initialPlaybackClips(active, { clipA, clipB });
+    expect(prepared).toHaveLength(3);
+    expect(prepared).toEqual(expect.arrayContaining([layer.clip, clipA, clipB]));
+  }
+});
+
+it("streams trimmed transition boundaries through the last held frame without affecting plain cuts", () => {
+  const row = layeredProject().timeline.tracks[1];
+  const duration = (id: string) => id === "red" ? 4 : 2;
+  expect(needsPreciseTransitionPlayback(row, 0, duration)).toBe(true);
+  expect(needsPreciseTransitionPlayback(row, 2.1, duration)).toBe(true);
+  expect(needsPreciseTransitionPlayback(row, 2.5, duration)).toBe(false);
+  expect(needsPreciseTransitionPlayback(row, 0, () => 2)).toBe(false);
+  expect(needsPreciseTransitionPlayback(row, 0, () => undefined)).toBe(false);
+  row.clips[1] = { ...row.clips[1], inPoint: 1, outPoint: 3 };
+  expect(needsPreciseTransitionPlayback(row, 0, () => 2)).toBe(true);
+  expect(needsPreciseTransitionPlayback({ ...row, transitions: [] }, 0, duration)).toBe(false);
+});
+
+it("requires full composition when playback starts past the cut without the outgoing clip", () => {
+  const { tracks } = layeredProject().timeline;
+  initializeTransitionBridge(480, 270, tracks);
+  const transition = getTransitionAtTime(2.1, tracks)!;
+  const [outgoing, incoming] = tracks[1].clips.map(clip => ({ clip }));
+  const lookup = (start: number) => (id: string) => [outgoing, incoming]
+    .find(({ clip }) => clip.id === id && clip.startTime + clip.duration > start);
+  expect(nativeTransitionPair(transition, lookup(2.1))).toBeNull();
+  expect(nativeTransitionPair(transition, lookup(1.9))).toEqual({ outgoing, incoming });
+  expect(nativeTransitionPair(transition, () => undefined)).toBeNull();
+  expect(nativeTransitionPair({ ...transition, clipB: null }, lookup(1.9)))
+    .toEqual({ outgoing, incoming: null });
 });
 
 it("warms the earliest eligible cut even when its entire window falls between probes", () => {

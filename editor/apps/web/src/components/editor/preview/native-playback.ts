@@ -116,7 +116,9 @@ export function createNativeVideoSync() {
       return video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
     }
     waitingForClock.delete(video);
-    if (!justCorrected && Math.abs(lead) > 0.1) {
+    // A live clock may drift slightly. A held transition side must seek to
+    // the requested boundary even when it only overshot by a single frame.
+    if (!justCorrected && Math.abs(lead) > (held ? 1e-6 : 0.1)) {
       video.currentTime = target;
       correcting.add(video);
     }

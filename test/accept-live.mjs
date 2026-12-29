@@ -207,6 +207,46 @@ async function verifyBatch(reopen) {
     await waitFor('chat-ripple-undo',d=>d.revision>revision)
     assert.deepEqual(await states(),undone.map(clip=>({...clip,revision:revision+1})))
     record('ripple-restored',{revision:revision+1,trimmed:2,shifted:2})
+    // Ask the real model to create the two transitions first. Check the
+    // persisted objects, including their IDs and effect parameters, after
+    // the next turn, a reload and an undo.
+    const transitions=()=>active.frame.evaluate(async iframe=>{
+      const wait=r=>new Promise((ok,bad)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error)})
+      const db=await wait(iframe.contentWindow.indexedDB.open('openreel.dsh'))
+      try {
+        const store=db.transaction('projects').objectStore('projects')
+        const key=(await wait(store.getAllKeys())).find(k=>Array.isArray(k)&&k.length===2)
+        const {project}=await wait(store.get(key))
+        return project.timeline.tracks.flatMap(t=>t.transitions)
+      } finally { db.close() }
+    })
+    await reopen(revision+1)
+    await send('只添加两个转场。第一段和第二段之间加 0.5 秒交叉淡化，第二段和第三段之间加 0.4 秒模糊叠化，保留所有片段位置和长度。')
+    const withEffects=revision+3
+    await waitFor('chat-transitions',d=>d.revision>=withEffects)
+    assert.deepEqual(await states(),undone.map(c=>({...c,revision:withEffects})))
+    const original=await transitions()
+    assert.equal(new Set(original.map(t=>t.id)).size,2)
+    assert.deepEqual(original.map(t=>[t.clipAId,t.clipBId,t.type,t.duration]).sort(),[
+      [first.clipId,middle.clipId,'crossfade',0.5],[middle.clipId,last.clipId,'blur',0.4],
+    ].sort())
+    await reopen(withEffects)
+    await send('把第二段结尾裁掉 2 秒，后面接上，保留原来的两个转场效果和时长。整个裁剪一次撤销。')
+    const cut=withEffects+1
+    await waitFor('chat-ripple-transitions',d=>d.revision>=cut)
+    const shortened=await states()
+    assert.deepEqual(shortened,[{...first,revision:cut},{...middle,revision:cut,length:middle.length-2},
+      {...last,revision:cut,start:edited[2].start}])
+    assert.deepEqual(await transitions(),original)
+    await saveEvidenceShot('05-transition-trim')
+    await reopen(cut)
+    assert.deepEqual(await states(),shortened)
+    assert.deepEqual(await transitions(),original)
+    await send('撤销刚刚的裁剪，恢复原片段时长和位置，保留转场。')
+    await waitFor('chat-transition-undo',d=>d.revision>cut)
+    assert.deepEqual(await states(),undone.map(c=>({...c,revision:cut+1})))
+    assert.deepEqual(await transitions(),original)
+    record('transition-ripple-restored',{revision:cut+1,trimmed:2,shifted:2,transitions:original.length})
   }
 }
 try{

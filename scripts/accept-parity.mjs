@@ -37,6 +37,7 @@ for(const entry of entries){
 }
 // Do not combine partial reruns of different package versions.
 const inspector = read('final/inspector/results.json')
+assert.equal(inspector.client,proof.client)
 assert.deepEqual(inspector.failures,[])
 const cases = new Map(inspector.reports.map(item=>[item.name,item]))
 assert.ok(cases.size>=38,'Incomplete inspector tests')
@@ -111,6 +112,54 @@ assert.deepEqual(ripple.manual.captions.map(c=>[c.startTime,c.duration]),[[5,1],
 assert.deepEqual([ripple.cancelled,ripple.reopenedUndo,ripple.reopenedRedo,ripple.frames],[true,true,true,390])
 assert.deepEqual(preview('final/timeline/ripple-manual.png'),preview('final/timeline/ripple-agent.png'),
   'Ripple trim previews differ at 8.2 seconds')
+const preserved=read('final/ripple-transitions/results.json')
+assert.equal(preserved.client,proof.client)
+assert.deepEqual([preserved.passed,preserved.cancelled,preserved.rejected,preserved.undo,preserved.redo,preserved.frames],
+  [true,true,true,true,true,390])
+const [a,b,c]=preserved.original.clips.map(clip=>clip[0])
+assert.equal(new Set([a,b,c]).size,3)
+assert.equal(preserved.original.duration,15)
+assert.deepEqual(preserved.original.clips,[[a,0,0,5],[b,5,0,5],[c,10,0,5]])
+const effects=preserved.original.transitions
+assert.equal(new Set(effects.map(t=>t.id)).size,2)
+assert.deepEqual(effects.map(t=>[t.clipAId,t.clipBId,t.type,t.duration,t.params]),[
+  [a,b,'crossfade',0.5,{curve:'linear',audioFade:true}],[b,c,'blur',0.4,{intensity:1.25,audioFade:true}]
+])
+assert.deepEqual(preserved.manual,{duration:13,clips:[[a,0,0,5],[b,5,2,5],[c,8,0,5]],
+  captions:[[b,5,1],[c,9,2]],transitions:effects})
+assert.deepEqual(preserved.agent,preserved.manual)
+assert.deepEqual(preserved.preview.original.map(p=>[p.time,p.kind]),[[5,'crossfade'],[10,'blur']])
+assert.deepEqual(preserved.preview.manual.map(p=>[p.time,p.kind]),
+  [[4.6,'red'],[5,'crossfade'],[5.4,'green'],[10,'blue'],[7.6,'green'],[8,'blur'],[8.4,'blue']])
+for(const sample of preserved.preview.manual)assert.match(sample.hash,/^[a-f0-9]{64}$/)
+assert.deepEqual(preserved.preview.agent,preserved.preview.manual)
+assert.deepEqual(preserved.movies.manual.audioFades,[5,8])
+assert.deepEqual(preserved.movies.agent,preserved.movies.manual)
+include('clip.rippleTrim','Chrome 保留交叉淡化和模糊叠化，重开及导出')
+const tail=read('final/ripple-tail/results.json')
+assert.equal(tail.client,proof.client)
+assert.deepEqual([tail.passed,tail.cancelled,tail.rejected,tail.undo,tail.redo,tail.frames],[true,true,true,true,true,390])
+assert.ok(tail.fixture.frame89[1]>230 && tail.fixture.frame90[0]>230)
+const [first,middle,last]=tail.original.clips.map(clip=>clip[0])
+assert.deepEqual(tail.original.transitions.map(t=>[t.clipAId,t.clipBId,t.type,t.duration]),
+  [[first,middle,'crossfade',0.5],[middle,last,'blur',0.4]])
+assert.deepEqual(tail.manual,{duration:13,clips:[[first,0,0,5],[middle,5,0,3],[last,8,0,5]],
+  captions:[[middle,5.25,0.75],[middle,6.5,1.5],[last,9,2]],transitions:tail.original.transitions})
+assert.deepEqual(tail.agent,tail.manual)
+assert.deepEqual(tail.preview.agent,tail.preview.manual)
+assert.deepEqual(tail.preview.manual.map(p=>[p.time,p.kind]),preserved.preview.manual.map(p=>[p.time,p.kind]))
+assert.deepEqual(tail.movies.agent,tail.movies.manual)
+assert.deepEqual(tail.movies.manual.audioFades,[5,8])
+for(const source of ['manual','agent']){
+  assert.deepEqual(tail.playback[source].map(trace=>trace.start),[7.55,8.01])
+  for(const {frames} of tail.playback[source]){
+    assert.ok(frames.every(({rgb:[red,green]})=>red<12 && red<=green+2))
+    assert.ok(frames.slice(1).some(({rgb:[,green,blue]})=>green>7 && blue>137))
+    assert.ok(frames.at(-1).rgb[2]>=253)
+  }
+}
+include('clip.rippleTrim','Chrome 裁尾后连续播放、转场内起播和导出')
+include('transition.add preview.play preview.rate','Chrome 双转场裁剪后检查画面和音频',false)
 const loop=scenarios.find(item=>item.name==='timeline-loop')?.evidence
 assert.ok(loop.samples.length>1 && loop.manualSamples.length>1)
 for(const key of ['timeline.loop','timeline.thumbnails','timeline.autoScroll','timeline.waveforms']){
@@ -139,13 +188,20 @@ function movie(path,seconds){
 const decoded={}
 for (const [manual,agent,seconds] of [['export/export.mp4','export/agent-mp4.mp4',7],
   ['final/timeline/ripple-manual.mp4','final/timeline/ripple-agent.mp4',13],
+  ['final/ripple-transitions/manual.mp4','final/ripple-transitions/agent.mp4',13],
+  ['final/ripple-tail/manual.mp4','final/ripple-tail/agent.mp4',13],
   ['final/render/manual.mp4','final/render/agent.mp4',3]]){
   decoded[manual]=movie(manual,seconds)
   decoded[agent]=movie(agent,seconds)
   assert.deepEqual(decoded[manual],decoded[agent],agent)
 }
+for(const [name,report] of [['ripple-transitions',preserved],['ripple-tail',tail]]){
+  for(const source of ['manual','agent']){
+    assert.deepEqual(decoded['final/'+name+'/'+source+'.mp4'].hashes,report.movies[source].hashes)
+  }
+}
 writeFileSync(result('decoded-streams.json'),JSON.stringify(decoded,null,2)+'\n')
-console.log('Decoded video and PCM matched for 210, 390 and 90 frames')
+console.log('Decoded video and PCM matched for 210, 390, 390, 390 and 90 frames')
 // Comparing the two exports alone would miss captions omitted on both paths.
 // In the solid red, green and blue fixture only subtitle glyphs have high luma.
 const frameSize=480*270
@@ -264,6 +320,9 @@ if(process.argv.includes('--live')){
       const restored=multi.events.find(r=>r.name==='ripple-restored')
       assert.deepEqual([restored.revision,restored.trimmed,restored.shifted],[10,2,2])
       include('clip.rippleTrim','DSH Web 三段聊天裁剪、重开及撤销',false)
+      const kept=multi.events.find(r=>r.name==='transition-ripple-restored')
+      assert.deepEqual([kept.revision,kept.trimmed,kept.shifted,kept.transitions],[14,2,2,2])
+      include('clip.rippleTrim','DSH Web 双转场裁尾、重开及撤销',false)
     }
   }
   for(const [revision,media,clips,cues] of [[1,1,0,0],[2,1,1,0],[3,1,1,3],[4,1,1,3],[5,1,1,3]]){

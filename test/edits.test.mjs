@@ -243,6 +243,92 @@ test("ripple refuses either side of an old split with captions still bound to th
   }
 });
 
+function withTransitions() {
+  const p = rippleSample();
+  const track = p.timeline.tracks[0];
+  const [a, b, c] = track.clips;
+  track.transitions = [
+    { id: "ab", type: "crossfade", clipAId: a.id, clipBId: b.id, duration: 0.5, params: { curve: "linear", audioFade: true } },
+    { id: "bc", type: "blur", clipAId: b.id, clipBId: c.id, duration: 0.4, params: { intensity: 1.25, audioFade: true } },
+    { id: "end", type: "wipe", clipAId: c.id, edge: "out", duration: 1, params: { direction: "right" } },
+  ];
+  return p;
+}
+
+test("head and tail ripple keep adjacent transitions, follower effects and captions bound by ID", () => {
+  const p = withTransitions();
+  const [track] = p.timeline.tracks;
+  const [a, b, c] = track.clips;
+  const original = structuredClone(p);
+  assert.equal(assertRippleTarget(p, b.id), 0.45);
+  for (const edge of ["start", "end"]) {
+    const next = planRippleTrim(p, b.id, edge, 2);
+    const row = next.timeline.tracks[0];
+    assert.equal(row.transitions, track.transitions);
+    assert.deepEqual(row.transitions, original.timeline.tracks[0].transitions);
+    assert.deepEqual(row.clips, [
+      a, { ...b, duration: 3, ...(edge === "start" ? { inPoint: 5 } : { outPoint: 6 }) }, { ...c, startTime: 8 },
+    ]);
+    assert.equal(next.textClips.find(t => t.id === "next").startTime, 8.5);
+    assert.equal(next.timeline.duration, 13);
+    checkRecord(next, 2);
+  }
+  assert.equal(assertRippleTarget(p, a.id), 0.25);
+  assert.equal(assertRippleTarget(p, c.id), 1.2);
+  assert.deepEqual(planRippleTrim(p, a.id, "end", 1).timeline.tracks[0].clips.map(c => c.startTime), [0, 4, 9]);
+  assert.deepEqual(p, original);
+});
+
+test("reserve both transition halves or the entire intro/outro and never silently shorten an effect", () => {
+  const p = withTransitions();
+  const [track] = p.timeline.tracks;
+  const [, b, c] = track.clips;
+  const original = structuredClone(p);
+  const limit = planRippleTrim(p, b.id, "end", 4.55);
+  assert.deepEqual(limit.timeline.tracks[0].transitions, track.transitions);
+  assert.throws(() => assertRippleTarget(limit, b.id), { code: "TRANSITION_TOO_SHORT" });
+  assert.throws(() => planRippleTrim(p, b.id, "start", 4.551), { code: "TRANSITION_TOO_SHORT" });
+  assert.throws(() => planRippleTrim(p, c.id, "end", 3.801), { code: "TRANSITION_TOO_SHORT" });
+  assert.deepEqual(p, original);
+  track.transitions = [
+    { id: "in", type: "dipToBlack", clipAId: b.id, edge: "in", duration: 0.8, params: {} },
+    { id: "out", type: "zoom", clipAId: b.id, duration: 0.7, params: { scale: 1.8 } },
+  ];
+  assert.equal(assertRippleTarget(p, b.id), 1.5);
+  assert.throws(() => planRippleTrim(p, b.id, "start", 3.51), { code: "TRANSITION_TOO_SHORT" });
+  assert.equal(planRippleTrim(p, b.id, "start", 3.5).timeline.tracks[0].transitions, track.transitions);
+});
+
+test("invalid or ambiguous transitions abort the entire ripple and other edit guards stay in force", () => {
+  for (const damage of [
+    (row, t) => { t.clipBId = "missing"; },
+    (row, t) => { t.clipBId = row.clips[0].id; },
+    (row, t) => { t.clipAId = row.clips[0].id; },
+    (row, t) => { t.edge = "out"; },
+    (row, t) => { t.duration = 0; },
+    (row, t) => { t.duration = NaN; },
+    (row, t) => { t.duration = 11; },
+    (row, t) => { row.transitions.push({ ...t, id: "other" }); },
+    (row, t) => { t.id = row.transitions[0].id; },
+    (row, t, p) => { p.timeline.tracks[1].transitions.push({ ...t, id: "other" }); },
+    row => { row.clips[2].startTime += 0.1; },
+  ]) {
+    const p = withTransitions();
+    const row = p.timeline.tracks[0];
+    damage(row, row.transitions[1], p);
+    const before = structuredClone(p);
+    const id = row.clips[1].id;
+    assert.throws(() => assertRippleTarget(p, id), { code: "UNSUPPORTED" });
+    assert.throws(() => planRippleTrim(p, id, "start", 2), { code: "UNSUPPORTED" });
+    assert.deepEqual(p, before);
+  }
+  const p = withTransitions();
+  const clipId = p.timeline.tracks[0].clips[1].id;
+  for (const op of [{ action: "trim", duration: 3 }, { action: "move", startTime: 30 }, { action: "delete" }]) {
+    assert.throws(() => planEdit(p, 3, { ...op, expectedRevision: 3, clipId }), { code: "UNSUPPORTED" });
+  }
+});
+
 test("ripple discovery and application both reject unsafe followers before exposing any edit", () => {
   for (const [code, change] of [
     ["TRACK_LOCKED", (p, track) => { track.locked = true; }],

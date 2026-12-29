@@ -165,6 +165,49 @@ it("checks the selected target across async approval even when the revision and 
   expect(disk.timeline.tracks).toEqual(initial.tracks);
 });
 
+it("advertises the combined transition limit, exposes only safe settings and preserves the saved cuts", async () => {
+  const p = fixture();
+  const track = p.timeline.tracks[0];
+  track.clips.push({ ...createClip("source", track.id, 10, 5), id: "c" });
+  track.transitions.push(
+    { id: "ab", clipAId: "a", clipBId: "b", duration: 0.5, type: "crossfade",
+      params: { curve: "ease", audioFade: true, intensity: "private-value", custom: { label: "private-text" } } },
+    { id: "bc", clipAId: "b", clipBId: "c", duration: 0.4, type: "blur",
+      params: { intensity: 1.25, audioFade: false, curve: "private-curve", extra: 42 } },
+  );
+  const before = structuredClone(track);
+  await open(p);
+  const availability = () => dispatch("inspect", { operation: "operations", query: "clip.rippleTrim", clipId: "b" });
+  const safeTracks = () => dispatch("inspect", { operation: "tracks" });
+  expect(await availability()).toMatchObject({ entries: [{ operation: "clip.rippleTrim", minimumRemainingSeconds: 0.45 }] });
+  const inspected = await safeTracks();
+  expect(inspected).toMatchObject({ entries: [{ transitions: [
+    { id: "ab", clipAId: "a", clipBId: "b", type: "crossfade", duration: 0.5, curve: "ease", audioFade: true },
+    { id: "bc", clipAId: "b", clipBId: "c", type: "blur", duration: 0.4, intensity: 1.25, audioFade: false },
+  ] }] });
+  expect(JSON.stringify(inspected)).not.toMatch(/private-|custom|extra|"params"/);
+  const trim = (seconds: number) => operate("clip.rippleTrim", { clipId: "b", edge: "end", seconds });
+  await expect(trim(4.551)).rejects.toThrow(/0\.45/);
+  expect(editor.getState()).toMatchObject({ revision: 3, dirty: false });
+  expect(disk.timeline.tracks[0]).toEqual(before);
+  expect(store().canUndo()).toBe(false);
+  expect(await trim(4.55)).toMatchObject({ revision: 4, status: "saved" });
+  const saved = structuredClone(disk.timeline.tracks[0]);
+  expect(saved.transitions).toEqual(before.transitions);
+  expect(saved.clips[1].duration).toBeCloseTo(0.45, 8);
+  expect(saved.clips[1].outPoint).toBeCloseTo(0.45, 8);
+  expect(saved.clips[2].startTime).toBeCloseTo(5.45, 8);
+  expect((await safeTracks()).entries).toEqual(inspected.entries);
+  expect(await availability()).toMatchObject({ entries: [{ disabledReason: expect.stringMatching(/transition/i) }] });
+  await expect(trim(0.001)).rejects.toThrow(/transition/i);
+  expect(editor.getState()).toMatchObject({ revision: 4, dirty: false });
+  expect(disk.timeline.tracks[0]).toEqual(saved);
+  expect(await operate("undo")).toMatchObject({ revision: 5 });
+  expect(disk.timeline.tracks[0]).toEqual(before);
+  expect(await operate("redo")).toMatchObject({ revision: 6 });
+  expect(disk.timeline.tracks[0]).toEqual(saved);
+});
+
 it("exposes ripple constraints and rolls back a cancelled save without changing prior hand edits", async () => {
   const p = fixture();
   p.timeline.tracks[0].clips[0] = { ...p.timeline.tracks[0].clips[0], volume: 0.42 };

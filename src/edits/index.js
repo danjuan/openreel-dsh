@@ -1,4 +1,5 @@
 import { calculateProjectDuration } from "../../editor/packages/core/src/timeline/project-duration.ts";
+import { TRANSITION_TYPES } from "../../editor/packages/core/src/types/effects.ts";
 import { getTimelineItems, getTrackItems, hasAudioLink, trackEditRestriction, validSourceRange } from "../../editor/packages/core/src/timeline/timeline-items.ts";
 import { fail, MAX_RESULT_BYTES, validateRequest } from "./request.js";
 import { applyLinkedCaptions, assertCaptionTrack, captionLinks } from "./linked-captions.js";
@@ -73,10 +74,10 @@ function mediaFor(project, id) {
   return media;
 }
 
-function checkLinks(project, clips) {
+function checkLinks(project, clips, rippleTrack) {
   const ids = new Set(clips.map(clip => clip.id));
   const linked = project.timeline.tracks.some(track =>
-    track.transitions?.some(t => ids.has(t.clipAId) || ids.has(t.clipBId)) ||
+    (track !== rippleTrack && track.transitions?.some(t => ids.has(t.clipAId) || ids.has(t.clipBId))) ||
     track.clips.some(c => ids.has(c.metadata?.separatedFromClipId)));
   if (linked || clips.some(clip => hasAudioLink(clip) || clip.metadata?.templateManaged ||
       clip.metadata?.templateSource || clip.metadata?.appliedTemplates?.length) ||
@@ -211,6 +212,54 @@ export function clipMediaType(clip, type) {
   return type && (clip.metadata?.audioOnly || clip.metadata?.separatedFromClipId) ? "audio" : type;
 }
 
+// TransitionEngine anchors a two-clip transition at the end of its left
+// clip. Ripple trim keeps both IDs and every seam, so retain the original
+// objects (including effect settings and audioFade) and only check room.
+function rippleTransitionLimit(track, items, ids, source) {
+  if (!track.transitions?.length) return 0;
+  const indices = new Map(items.map(({ id }, i) => [id, i]));
+  const windows = new Map();
+  const seen = new Set();
+  function invalid() {
+    fail("UNSUPPORTED", "Check transition bindings, adjacent clips and overlapping transition windows.");
+  }
+  function reserve(clip, side, seconds) {
+    const ends = windows.get(clip.id) ?? { in: 0, out: 0 };
+    if (ends[side] || clip.trackId !== track.id) invalid();
+    ends[side] = seconds;
+    if (ends.in + ends.out > clip.duration + EPSILON) invalid();
+    windows.set(clip.id, ends);
+  }
+  for (const t of track.transitions) {
+    if (!ids.has(t.clipAId) && !ids.has(t.clipBId)) continue;
+    const index = indices.get(t.clipAId);
+    const left = items[index]?.item;
+    if (!left || !t.id || seen.has(t.id) || !TRANSITION_TYPES.includes(t.type) ||
+        !Number.isFinite(t.duration) || t.duration <= 0 || !t.params || typeof t.params !== "object") invalid();
+    seen.add(t.id);
+    if (t.clipBId) {
+      const right = items[index + 1]?.item;
+      if (t.edge || right?.id !== t.clipBId ||
+          Math.abs(right.startTime - (left.startTime + left.duration)) > 0.001) invalid();
+      reserve(left, "out", t.duration / 2);
+      reserve(right, "in", t.duration / 2);
+    } else {
+      // Older single-clip transitions default to an outro.
+      const edge = t.edge ?? "out";
+      if (edge !== "in" && edge !== "out") invalid();
+      reserve(left, edge, t.duration);
+    }
+  }
+  const ends = windows.get(source.id);
+  return ends ? ends.in + ends.out : 0;
+}
+
+function checkTransitionRoom(remaining, minRemaining) {
+  if (remaining + EPSILON < minRemaining) {
+    fail("TRANSITION_TOO_SHORT", `Keep at least ${minRemaining} seconds to preserve the original transitions.`);
+  }
+}
+
 // Discovery and execution must check the same set of affected clips, including
 // the ones that will move but whose source ranges will stay intact.
 function rippleTarget(project, clipId) {
@@ -246,7 +295,7 @@ function rippleTarget(project, clipId) {
     }
     affected.push(clip);
   }
-  const ids = checkLinks(project, affected);
+  const ids = checkLinks(project, affected, track);
   if (ids.size !== affected.length || all.filter(item => ids.has(item.id)).length !== ids.size) {
     fail("INVALID_EDIT", "The timeline has ambiguous clip IDs.");
   }
@@ -265,11 +314,14 @@ function rippleTarget(project, clipId) {
     }
     if (ids.has(owner.id)) assertCaptionTrack(rows.get(title.trackId));
   }
-  return { track, source, affected };
+  const minRemaining = rippleTransitionLimit(track, items, ids, source);
+  return { track, source, affected, minRemaining };
 }
 
 export function assertRippleTarget(project, clipId) {
-  rippleTarget(project, clipId);
+  const { source, minRemaining } = rippleTarget(project, clipId);
+  checkTransitionRoom(source.duration - 0.001, minRemaining);
+  return minRemaining;
 }
 
 // Build a single candidate. Never publish a trimmed clip before its followers
@@ -278,11 +330,12 @@ export function planRippleTrim(project, clipId, edge, seconds) {
   if (!["start", "end"].includes(edge) || !Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) {
     fail("INVALID_ARGUMENT", "Specify start or end and positive timeline seconds to remove.");
   }
-  const { track, source, affected } = rippleTarget(project, clipId);
+  const { track, source, affected, minRemaining } = rippleTarget(project, clipId);
   const duration = source.duration - seconds;
   if (duration <= EPSILON || source.outPoint - source.inPoint - seconds <= EPSILON) {
     fail("INVALID_EDIT", "Ripple trim must leave a non-empty clip.");
   }
+  checkTransitionRoom(duration, minRemaining);
   const trimmed = { ...source, duration, ...(edge === "start"
     ? { inPoint: source.inPoint + seconds } : { outPoint: source.outPoint - seconds }) };
   const shifts = new Map();

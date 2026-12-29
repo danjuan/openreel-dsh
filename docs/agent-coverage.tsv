@@ -967,6 +967,8 @@ apps/web/src/components/editor/timeline/RippleTrimDialog.tsx button "submit"	cli
 apps/web/src/components/editor/timeline/RippleTrimDialog.tsx dialog onKeyDown+onMouseDown+onClick+onCancel	clip.rippleTrim	7387506e4f4c01eb	agent-timeline-parity.test.tsx
 apps/web/src/components/editor/timeline/RippleTrimDialog.tsx div "alert"	clip.rippleTrim	9fed021681dcc853	agent-timeline-parity.test.tsx
 apps/web/src/components/editor/timeline/RippleTrimDialog.tsx div "alert"#2	clip.rippleTrim	9fed021681dcc853	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx div "alert"#3	clip.rippleTrim	9fed021681dcc853	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx div {enoughRoom ? "status" : "alert"}	clip.rippleTrim	644ffbdef7214c8f	agent-timeline-parity.test.tsx
 apps/web/src/components/editor/timeline/RippleTrimDialog.tsx form onSubmit+onChange	clip.rippleTrim	1b2f4288874db9da	agent-timeline-parity.test.tsx
 apps/web/src/components/editor/timeline/RippleTrimDialog.tsx input "seconds" onChange	clip.rippleTrim	c07fb105908a270f	agent-timeline-parity.test.tsx
 apps/web/src/components/editor/timeline/RippleTrimDialog.tsx select "edge" onChange	clip.rippleTrim	6675e9b1eacf933e	agent-timeline-parity.test.tsx
@@ -1100,7 +1102,7 @@ apps/web/src/stores/theme-store.ts mediaQuery.addEventListener change	controls v
 apps/web/src/stores/theme-store.ts onRehydrateStorage	controls via component	b2eaeaa9bfebb0c9	agent-controls.test.ts
 apps/web/src/utils/load-audio-buffer.ts onProgress	controls via component	d69a45455b6c8692	agent-controls.test.ts
 definition agent-controls.ts	editor	c1b8846f33f13154	agent-controls.test.ts
-definition agent-editor.ts	editor	5779fec2935b6ce9	agent-editor.test.ts
+definition agent-editor.ts	editor	8948a07587f53720	agent-editor.test.ts
 definition agent-export.ts	editor	14009e0b0f5361d9	agent-jobs.test.tsx
 definition agent-files.ts	editor	abebca9b7612817a	agent-files.test.ts
 definition agent-jobs.ts	editor	b1f190d33891f2df	agent-jobs.test.tsx
@@ -1109,11 +1111,11 @@ definition automatic-captions.ts	editor	588f7359f466ddaf	agent-jobs.test.tsx
 definition edit-operations.ts	editor	c856cb92d4f24143	edit-operations.test.ts
 definition operation-schema.ts	editor	9ef356b17f1f021a	agent-editor.test.ts
 definition overlay-operations.ts	editor	0cc34d1d109562b5	overlay-operations.test.ts
-definition ripple-trim.ts	editor	47a756c672500483	edit-operations.test.ts
+definition ripple-trim.ts	editor	e732a897da9a6e86	edit-operations.test.ts
 definition speed-operations.ts	editor	0838834e29a32cbe	speed-operations.test.ts
 definition src/edits/request.js	tool	6c4e6ef7b27b687d	host-runtime.mjs
-definition src/host/index.js	tool	30e896303314e05c	host-runtime.mjs
-definition src/host/skill.js	tool	29feed967e1a282e	host-runtime.mjs
+definition src/host/index.js	tool	1d95c5819c25af19	host-runtime.mjs
+definition src/host/skill.js	tool	0deb8af754732763	host-runtime.mjs
 definition view-operations.ts	editor	ce095e265915934a	view-operations.test.ts
 operate audio.add	edit { ...target, type:"eq|compressor|reverb|delay|noiseReduction", settings:"object" }	19d4ceb95ba8c498	edit-operations.test.ts
 operate audio.clearDucking	edit target	533164e09ead6b11	edit-operations.test.ts

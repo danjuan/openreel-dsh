@@ -289,6 +289,8 @@ test("the tool advertises the full action boundary but no approval, path or sess
   assert.equal(tool.parameters.additionalProperties, false);
   assert.equal(fields.requireSelected.type, "boolean");
   assert.match(tool.description, /clip\.rippleTrim/);
+  assert.match(tool.description, /minimumRemainingSeconds/);
+  assert.match(tool.description, /inspect tracks to verify transitions/);
   assert.equal(fields.clipIds.maxItems, 100);
   assert.equal(fields.clipIds.uniqueItems, true);
   for (const field of ["approved", "confirmed", "captionIntent", "intranetOnly", "path", "endpoint", "sessionId", "workspaceId"]) {

@@ -159,6 +159,12 @@ remove. Check the remaining length, then apply or cancel. For example, send
 The clip keeps its place and gain. Later clips on that track move earlier by
 the removed duration. Existing gaps remain. Explicitly linked captions follow
 their clips and are cropped at the new boundaries. Other tracks stay put.
+Existing transitions follow their cuts, keeping their original IDs, effects,
+durations, settings and audio fades. Each adjacent transition needs half its
+duration on either side of the cut. A one-sided intro or outro needs its full
+duration. With a 0.5 s crossfade into the middle clip and a 0.4 s blur out,
+keep at least 0.45 s of that clip. The dialog shows this limit. Shorter cuts
+that would overlap transition windows are rejected without changing the draft.
 Save manual edits before closing. One undo restores the entire ripple trim,
 including affected captions. Generating new captions is a separate stage.
 
@@ -166,7 +172,7 @@ Use a non-overlapping track of one media type. The edit checks the target,
 all affected followers, and their linked caption tracks. Audio-only clips
 count as audio even when sourced from video. Check any linked caption
 outside its original clip before retrying, especially on older splits.
-Resolve locked tracks, missing media, dependent transitions, linked audio, custom timing,
+Resolve locked tracks, missing media, broken transition links, linked audio, custom timing,
 fades or animations first. The whole edit stops if synchronization is unsafe.
 To keep later clips at the same time, use ordinary trim.
 
@@ -176,7 +182,7 @@ To keep later clips at the same time, use ordinary trim.
 | --- | --- |
 | Current message files | `inputs` → `read` → `import_media(inputId)` → `insert(mediaId,inputId)`. Reuse the same input ID on retries. Omit it to deliberately insert another copy. |
 | Timeline | `read`, `insert`, `trim`, `split`, `move`, `delete`, `ripple_delete`. Deletion requires owner confirmation. Explicitly linked titles follow supported source edits. |
-| Ripple trim | `operate` with `operation: "clip.rippleTrim"`, `params: {clipId, edge: "start", seconds: 2}` and the latest `expectedRevision`. Use `"end"` for the tail. Remove at least 0.001 s and leave a non-empty clip. Check availability with `inspect operations` and the clip ID, then verify source bounds, later clip times and duration with `read` and `inspect items`. |
+| Ripple trim | `operate` with `operation: "clip.rippleTrim"`, `params: {clipId, edge: "start", seconds: 2}` and the latest `expectedRevision`. Use `"end"` for the tail. Remove at least 0.001 s and leave a non-empty clip. Check `inspect operations` with the clip ID for `minimumRemainingSeconds` when transitions are present. Compare `inspect tracks` before and after for transition IDs, types, durations and bindings. Verify source bounds, later clip times and duration with `read` and `inspect items`. |
 | Captions | `caption_start` with `clipId` or `clipIds` (1–100 distinct IDs), `expectedRevision` and optional `language` returns a job ID. Use `job` with `status`, `cancel` or `resume`. Manual review also offers `settings`, `listen` (one-based index), `download` or `clear`. Blocking `auto_caption` supports one clip. |
 | Inspect | `inspect` with `state`, `operations`, `items`, `media`, `tracks`, `markers`, `shortcuts`, `controls` or `history`. Use `query`, `clipId`, `trackId` where relevant and follow `nextOffset` using `offset`. |
 | Edit | `operate` with a listed operation and named `params`. Use `media.replace` to relink, `captions.importFile` for SRT/VTT and `color.loadLUT` for .cube/.3dl. `timeBase` defaults to clip-relative seconds when a clip is supplied, otherwise project time. |
@@ -193,7 +199,7 @@ the draft revision is unchanged. Do not reselect a clip to force a retry.
 On a conflict, read again before retrying. View changes do not advance the
 revision. An unchanged result does not prove a requested edit took effect.
 Chat can split a consistent speed curve or freeze at an absolute timeline time.
-Nonlinear trims and edits involving dependent transitions, fades or animations
+Nonlinear trims, ordinary trims across transitions, fades or animations
 can require manual handling. Change speed before attaching captions. The Agent
 rejects retiming operations that would leave linked captions or audio behind.
 Built-in SVG icons are selectable by ID. Arbitrary SVG source and model-supplied

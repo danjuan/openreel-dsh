@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { digest } from '../scripts/harness-package.mjs'
 import { runAcceptance } from './accept-fixture.mjs'
+
+const client=digest(await readFile(join(process.env.OPENREEL_PACKAGE || 'dist','client.js')))
 
 async function savedProject(frame, { workspaceId, sessionId }) {
   return frame.evaluate(async (iframe, key) => {
@@ -75,6 +78,24 @@ await runAcceptance('inspector', async ({ page, editor, execute, read, frame, re
   }
   const media = state => state.timeline.tracks.flatMap(t => t.clips)[0]
   const screenshot = name => page.screenshot({ path:join(dir,name+'.png') })
+  // The save can complete before the first frame replaces the filename
+  // placeholder. Require the decoded purple fixture on both paths before
+  // capturing the full viewport, including the selection handles.
+  const decodedSample = async () => {
+    const visible = await editor.locator('[data-pi-preview-frame] canvas').first().evaluate(async canvas => {
+      const ctx=canvas.getContext('2d')
+      const deadline=performance.now()+6000
+      let consecutive=0
+      while (performance.now()<deadline) {
+        await new Promise(requestAnimationFrame)
+        const [r,g,b,a]=ctx.getImageData(canvas.width/4,canvas.height/4,1,1).data
+        consecutive = r>100 && b>100 && g<20 && a===255 ? consecutive+1 : 0
+        if (consecutive>=2) return true
+      }
+      return false
+    })
+    assert.ok(visible,'Preview did not display the decoded purple frame')
+  }
   const requested = process.argv.slice(2)
   const failures = []
   async function group(name, test) {
@@ -84,6 +105,7 @@ await runAcceptance('inspector', async ({ page, editor, execute, read, frame, re
       binding = draft.binding
       const clipId = media(await saved()).id
       await select(clipId)
+      await decodedSample()
       await test(clipId)
     } catch (error) {
       console.error(name, error.message.slice(0,900))
@@ -123,7 +145,7 @@ await runAcceptance('inspector', async ({ page, editor, execute, read, frame, re
   await group('transform', async clipId => {
     const controls = await ensureOpen('transform')
     const change = (key,expected,action) => compare('transform-'+key,action,'clip.transform',
-      { clipId,settings:{ [key]:expected } }, s=>media(s).transform[key],expected)
+      { clipId,settings:{ [key]:expected } }, s=>media(s).transform[key],expected,decodedSample)
     await change('position',{ x:1,y:0 },click(controls,'向右移 1 像素'))
     await change('rotation',1,click(controls,'增大旋转角度'))
     await change('scale',{ x:1.25,y:1.25 },slider(controls,'滑块',125))
@@ -252,7 +274,7 @@ await runAcceptance('inspector', async ({ page, editor, execute, read, frame, re
         })
     })
   }
-  const summary = { passed:reports.length, failures, reports }
+  const summary = { client, passed:reports.length, failures, reports }
   await writeFile(join(dir,requested.length ? requested.join('-')+'.json' : 'results.json'),JSON.stringify(summary,null,2))
   console.log('Inspector comparisons passed:',reports.length)
   assert.ok(reports.length>0)

@@ -41,7 +41,7 @@ const lane=async tests=>{
   for(const args of tests)await run(...args).catch(error=>failures.push(error))
 }
 await Promise.all([
-  lane([['ore-f-inspector','test/accept-inspector.mjs']]),
+  lane([['ore-f-inspector','test/accept-inspector.mjs'],['ore-ripple-transitions','test/accept-ripple-transitions.mjs']]),
   lane([['ore-f-timeline','test/accept-timeline.mjs'],['ore-f-extra','test/accept-extra.mjs'],
     ['ore-audio-sync','test/accept-audio-sync.mjs'],['ore-ripple-resume','test/accept-ripple-resume.mjs']]),
   lane([['ore-runtime','--test','test/host-runtime.mjs'],['ore-webgl','test/webgl-browser.mjs'],

@@ -86,9 +86,12 @@ const sources = [
     "audio/audio-engine", "media/aac-preroll", "media/extract-audio", "media/mediabunny-engine"]
     .map(file => join(root, "editor/packages/core/src", file+".ts")),
   ...["test/chat-workflow.mjs", "test/loopback-model.mjs", "test/accept-desktop.mjs", "test/accept-live.mjs",
-    "test/accept-fixture.mjs", "test/harness-browser.mjs", "test/accept-ripple-resume.mjs",
-    "test/accept-audio-sync.mjs", "test/accept-long.mjs", "test/accept-speech.mjs", "test/accept-timeline.mjs"].map(file => join(root, file)),
-  ...["src/edits/index.js", "src/edits/linked-captions.js", "src/edits/request.js", "src/host/index.js",
+    "test/accept-fixture.mjs", "test/harness-browser.mjs", "test/accept-ripple-resume.mjs", "test/accept-ripple-transitions.mjs",
+    "test/accept-audio-sync.mjs", "test/accept-long.mjs", "test/accept-speech.mjs", "test/accept-timeline.mjs",
+    "test/accept-inspector.mjs"].map(file => join(root, file)),
+  ...["editor/packages/core/src/video/video-engine.ts","editor/packages/core/src/video/transition-engine.ts",
+    "editor/apps/web/src/components/editor/preview/native-playback.ts", "editor/apps/web/src/components/editor/preview/transition-composition.ts",
+    "src/edits/index.js", "src/edits/linked-captions.js", "src/edits/request.js", "src/host/index.js",
     "src/host/broker.js", "src/host/captions.js", "src/host/caption-service.js", "src/host/skill.js", "src/client/captions.js", "src/client/connection.js", "src/host/inputs.js", "scripts/agent-coverage.mjs", "scripts/accept-operations.mjs"].map(file => join(root, file)),
   join(root, "docs/agent-operations.tsv"), join(root, "docs/agent-coverage.tsv"),
 ];

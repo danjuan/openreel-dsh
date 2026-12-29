@@ -111,6 +111,18 @@ it("shows the primed frame immediately, including when play is pending or interr
   expect(play).toHaveBeenCalledTimes(2);
 });
 
+it("seeks a held transition to the last retained picture even within live playback tolerance", () => {
+  const sync = createNativeVideoSync();
+  const video = primed();
+  const play = vi.spyOn(video, "play").mockResolvedValue(undefined);
+  expect(sync(video, 1.999998, 1, true)).toBe(true);
+  expect(video.currentTime).toBe(1.999998);
+  expect(play).not.toHaveBeenCalled();
+  expect(sync(video, 2.02, 1)).toBe(true);
+  expect(video.currentTime).toBe(1.999998);
+  expect(play).toHaveBeenCalledOnce();
+});
+
 it("does not restart a delayed seek, display undecoded data or block a new cut", () => {
   vi.useFakeTimers();
   const sync = createNativeVideoSync();

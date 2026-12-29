@@ -1,7 +1,10 @@
 import { usePreviewOption } from "../../dsh/preview-options";
 import { IncomingPlayback, PlaybackDecoder, compositionTime, type PlaybackResource } from "./preview/playback-decoder";
 import { playbackProject } from "../../stores/project/media-jobs";
-import { drawTransitionComposition, type PreviewFrameProvider } from "./preview/transition-composition";
+import {
+  drawTransitionComposition, initialPlaybackClips, nativeTransitionPair, needsPreciseTransitionPlayback,
+  type PreviewFrameProvider,
+} from "./preview/transition-composition";
 import { PreviewImageWindow } from "./preview/image-window";
 import { createPausedFrameQueue } from "./preview/paused-frame-queue";
 import { seekFrame } from "./preview/seek-frame";
@@ -48,6 +51,7 @@ import { getEffectsBridge } from "../../bridges/effects-bridge";
 import {
   type Renderer,
   sourceTimeForClip,
+  transitionSourceTime,
   getMasterClock,
   getRealtimeAudioGraph,
   initializeAudioEffectsEngine,
@@ -2362,6 +2366,10 @@ export const Preview: React.FC = () => {
         mediaItem: NonNullable<ReturnType<typeof getMediaItem>>;
       }> = [];
       for (const track of videoTracks) {
+        if (needsPreciseTransitionPlayback(track, startPosition, id => {
+          const item = getMediaItem(id);
+          return item?.type === "video" ? item.metadata.duration : undefined;
+        })) return { canUse: false, clips: [] };
         for (const clip of track.clips) {
           if (clip.startTime + clip.duration > startPosition) {
             if (clip.chromaKey?.enabled || clipMasksById.has(clip.id)) {
@@ -2707,16 +2715,13 @@ export const Preview: React.FC = () => {
           mediaClipHasVisual,
         );
         if (transitionInfo) {
-          if (images.active.length && await drawComposedTransition(ctx, currentPlayhead,
+          const pair = nativeTransitionPair(transitionInfo, findNativeClipById);
+          if ((!pair || images.active.length) && await drawComposedTransition(ctx, currentPlayhead,
             () => isActive && nativePlaybackActiveRef.current)) {
             return;
           }
-          const clipARecord = findNativeClipById(transitionInfo.clipA.id);
-          const clipBRecord = transitionInfo.clipB
-            ? findNativeClipById(transitionInfo.clipB.id)
-            : null;
-
-          if (clipARecord && (!transitionInfo.clipB || clipBRecord)) {
+          if (pair) {
+            const { outgoing: clipARecord, incoming: clipBRecord } = pair;
             warmNativeWindow(clipIndex.get(clipARecord.clip.id)!, clipBRecord ?? undefined);
             const clipACacheId = clipARecord.clip.id;
             const clipBCacheId = clipBRecord?.clip.id;
@@ -2736,7 +2741,8 @@ export const Preview: React.FC = () => {
 
               // Prepare both sides even if one is seeking. The next tick will
               // use the live clock, never the time from an earlier decode.
-              const readyA = syncVideo(clipAVideo, sourceAt(clipARecord.clip, currentPlayhead),
+              const readyA = syncVideo(clipAVideo,
+                transitionSourceTime(clipARecord.clip, currentPlayhead - clipARecord.clip.startTime),
                 rateRef.current, outgoingHeld);
               const readyB = !clipBRecord || !clipBVideo || syncVideo(clipBVideo,
                 sourceAt(clipBRecord.clip, currentPlayhead), rateRef.current, incomingHeld);
@@ -3272,10 +3278,13 @@ export const Preview: React.FC = () => {
 
       // Decode each first frame before starting the audio clock. The streaming
       // decoder retains the result until the first composition consumes it.
-      await Promise.all(initialClips.map(async ({ clip }) => {
+      const transition = getTransitionAtTime(playbackStartPosition, timelineTracksRef.current, mediaClipHasVisual);
+      await Promise.all(initialPlaybackClips(initialClips, transition).map(async clip => {
         const resource = await resourcesFor(clip);
         if (!resource || !isActive || !canStream(clip)) return;
-        const time = sourceTimeForClip(clip, playbackStartPosition - clip.startTime);
+        const localTime = playbackStartPosition - clip.startTime;
+        const time = transition && (transition.clipA.id === clip.id || transition.clipB?.id === clip.id)
+          ? transitionSourceTime(clip, localTime) : sourceTimeForClip(clip, localTime);
         await resource.decoder.read(time, true).catch(() => null);
       }));
       if (!isActive) return;

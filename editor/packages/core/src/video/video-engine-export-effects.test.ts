@@ -369,7 +369,7 @@ describe("VideoEngine export frame effects", () => {
     };
   }
 
-  it.each([[1.75, 2.75, 3], [2.25, 3, 3.25]])(
+  it.each([[1.75, 2.75, 3], [2, 2.999998, 3], [2.25, 2.999998, 3.25]])(
     "reuses preview frames for both sides and the other video track at %s",
     async (time, left, right) => {
       const { VideoEngine } = await import("./video-engine");
@@ -403,6 +403,53 @@ describe("VideoEngine export frame effects", () => {
       for (const frame of [...frames, graded]) expect(frame.close).toHaveBeenCalledOnce();
     },
   );
+
+  it("bounds only ordinary transition holds, preserving reverse, speed and freeze timing", async () => {
+    const { transitionSourceTime } = await import("./video-engine");
+    const clip = makeClip([], {});
+    expect(transitionSourceTime({ ...clip, inPoint: 4.999999, duration: 1e-6 }, 0.1)).toBe(4.999999);
+    expect(transitionSourceTime({ ...clip, reversed: true }, 0)).toBe(5);
+    expect(transitionSourceTime({ ...clip, speed: 2, duration: 2.5 }, 2.5)).toBe(5);
+    expect(transitionSourceTime({
+      ...clip,
+      freezeFrames: [{ id: "f", clipId: clip.id, startTime: 1, sourceTime: 7, duration: 1 }],
+    }, 1.5)).toBe(7);
+  });
+
+  it.each([2, 2.125])("keeps the trimmed tail out of an exported blur at %s", async time => {
+    const { VideoEngine } = await import("./video-engine");
+    const engine = new VideoEngine();
+    Object.assign(engine, { initialized: true, mediabunny: {}, exportMode: true });
+    // Delete [2, 3) from the same source, then close the gap on the timeline.
+    const first = { ...makeClip([], {}), id: "a", duration: 2, outPoint: 2 };
+    const second = { ...first, id: "b", startTime: 2, inPoint: 3, outPoint: 5 };
+    const base = makeProject(first);
+    const project: Project = {
+      ...base,
+      timeline: {
+        ...base.timeline, duration: 4,
+        tracks: [{
+          ...base.timeline.tracks[0], clips: [first, second],
+          transitions: [{
+            id: "blur", type: "blur", clipAId: "a", clipBId: "b", duration: 0.5, params: {},
+          }],
+        }],
+      },
+    };
+    const retained = makeBitmap("retained");
+    const discarded = makeBitmap("discarded");
+    const incoming = makeBitmap("incoming");
+    const decode = vi.spyOn(engine, "decodeFrameWithMediaBunny")
+      .mockImplementation(async (_, t) => t < 2 ? retained : t < 3 ? discarded : incoming);
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => makeBitmap("final")));
+
+    await engine.renderFrame(project, time, 640, 360);
+
+    expect(decode.mock.calls.map(([, t]) => t)).toEqual([1.999998, 3 + (time - 2)]);
+    expect(ctx.drawImage).toHaveBeenCalledWith(retained, 0, 0, 640, 360);
+    expect(ctx.drawImage).toHaveBeenCalledWith(incoming, 0, 0, 640, 360);
+    expect(ctx.drawImage.mock.calls.map(([image]) => image)).not.toContain(discarded);
+  });
 
   it("rejects a differently scaled preview, restores its effect and keeps export isolated", async () => {
     const { VideoEngine } = await import("./video-engine");

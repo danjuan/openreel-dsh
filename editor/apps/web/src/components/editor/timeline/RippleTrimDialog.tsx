@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Clip } from "@openreel/core";
 import { serializeDraft } from "../../../dsh/draft";
-import { applyRippleTrim } from "../../../dsh/ripple-trim";
+import { applyRippleTrim, rippleTrimMinimum } from "../../../dsh/ripple-trim";
 import { usePiEditorLocale } from "../../../pi/editor-copy";
 import { useProjectStore } from "../../../stores/project-store";
 import { useUIStore } from "../../../stores/ui-store";
@@ -9,18 +9,34 @@ import { useUIStore } from "../../../stores/ui-store";
 const snapshot = () => serializeDraft(useProjectStore.getState().getFullProject());
 const field = "mt-1 w-full rounded-md border border-border bg-bg px-2 py-1.5 text-fg";
 
+function rejection(failure: unknown, zh: boolean) {
+  const code = failure instanceof Error && "code" in failure && failure.code;
+  if (code === "TRACK_LOCKED") return zh ? "请先解锁受影响的轨道。" : "Unlock the affected tracks first.";
+  if (code === "CAPTION_OUT_OF_RANGE") return zh ? "关联字幕超出原片段范围，请先检查字幕位置和绑定。"
+    : "A linked caption extends beyond its clip. Check its timing and source first.";
+  if (code === "OVERLAP") return zh ? "请先处理轨道上的片段重叠。" : "Resolve overlapping clips first.";
+  if (code === "TRANSITION_TOO_SHORT") return zh ? "保留原转场后已没有可裁时长。" : "No room to trim while keeping the transitions.";
+  return zh ? "无法同步裁剪，请检查素材、转场、变速和关联片段。"
+    : "Cannot ripple trim. Check the source, transitions, speed and linked clips.";
+}
+
 export function RippleTrimDialog({ clip, name, close }: { clip: Clip; name: string; close: () => void }) {
   const zh = usePiEditorLocale() === "zh-CN";
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [initial] = useState(snapshot);
+  const [limit] = useState(() => {
+    try { return { minimum: rippleTrimMinimum(clip.id) }; }
+    catch (failure) { return { minimum: 0, failure }; }
+  });
   const [edge, setEdge] = useState<"start" | "end">("start");
   const [value, setValue] = useState(() => clip.duration > 1 ? "1" : (clip.duration / 2).toFixed(3));
   const [error, setError] = useState("");
   const exporting = useUIStore(s => s.exportState.isExporting);
   const seconds = Number(value);
   const remaining = clip.duration - seconds;
-  const valid = seconds >= 0.001 && seconds <= 86400 && remaining > 1e-6;
+  const enoughRoom = remaining + 1e-6 >= limit.minimum;
+  const valid = !limit.failure && seconds >= 0.001 && seconds <= 86400 && remaining > 1e-6 && enoughRoom;
 
   useEffect(() => {
     const element = dialog.current!;
@@ -39,13 +55,7 @@ export function RippleTrimDialog({ clip, name, close }: { clip: Clip; name: stri
       applyRippleTrim(clip.id, edge, seconds);
       close();
     } catch (failure) {
-      const code = failure instanceof Error && "code" in failure && failure.code;
-      if (code === "TRACK_LOCKED") setError(zh ? "请先解锁受影响的轨道。" : "Unlock the affected tracks first.");
-      else if (code === "CAPTION_OUT_OF_RANGE") setError(zh ? "关联字幕超出原片段范围，请先检查字幕位置和绑定。"
-        : "A linked caption extends beyond its clip. Check its timing and source first.");
-      else if (code === "OVERLAP") setError(zh ? "请先处理轨道上的片段重叠。" : "Resolve overlapping clips first.");
-      else setError(zh ? "无法同步裁剪，请检查素材、转场、变速和关联片段。"
-        : "Cannot ripple trim. Check the source, transitions, speed and linked clips.");
+      setError(rejection(failure, zh));
     }
   }
 
@@ -73,8 +83,13 @@ export function RippleTrimDialog({ clip, name, close }: { clip: Clip; name: stri
               className={field} value={value} onChange={e => setValue(e.currentTarget.value)} />
           </label>
         </div>
-        {!valid && <div role="alert">{zh ? "至少裁掉 0.001 秒，且须保留部分片段。"
-          : "Remove at least 0.001 s and keep part of the clip."}</div>}
+        {limit.minimum > 0 && <div role={enoughRoom ? "status" : "alert"}>
+          {zh ? `保留原转场，片段至少需保留 ${Number(limit.minimum.toFixed(6))} 秒。`
+            : `Keep at least ${Number(limit.minimum.toFixed(6))} s to preserve the original transitions.`}
+        </div>}
+        {limit.failure ? <div role="alert">{rejection(limit.failure, zh)}</div> :
+          !valid && (enoughRoom || !limit.minimum) && <div role="alert">{zh ? "至少裁掉 0.001 秒，且须保留部分片段。"
+            : "Remove at least 0.001 s and keep part of the clip."}</div>}
         {error && <div role="alert">{error}</div>}
         <div className="tabular-nums">
           {zh ? "片段时长" : "Clip duration"} · {clip.duration.toFixed(3)} s

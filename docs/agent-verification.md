@@ -1,8 +1,20 @@
 # OpenReel 在 DeepSeek Harness 中的 Agent 验收
 
-## 0.1.7 · 按指令裁短并接上
+## 0.1.8 · 裁短并接上时保留转场
 
-基于 `4da28b3`，DSH Runtime `0.4.0-rc.1`。[插件归档](../output/agent-build/dsh-plugin-openreel-0.1.7-46f069f3eecd765a.tgz)共 12 个文件，2,686,261 字节，SHA-256 为 `46f069f3eecd765a801839641f31fbb1fc5b6907f95ba5bf2403c78fa614fc8d`。[包校验](../output/acceptance/package-proof.json)核对 `dist`、归档及解包目录。只使用合成素材和临时草稿。
+基于 `c7febb6`，DSH Runtime `0.4.0-rc.1`。[插件归档](../output/agent-build/dsh-plugin-openreel-0.1.8-50eaf981d3b7c975.tgz)共 12 个文件，2,687,787 字节，SHA-256 为 `50eaf981d3b7c975d73b3dd46ee4b48203c534ab56e7ee4d6079e6b4919aefa9`。[包校验](../output/acceptance/package-proof.json)核对 `dist`、归档及解包目录。只使用合成素材和临时草稿。
+
+### 用户说“把第二段结尾裁掉 2 秒，后面接上，保留原来的转场”
+
+[隔离 DSH Web 真实聊天](../output/acceptance/final/live-three/results.json)先在三段合成视频间添加 0.5 秒交叉淡化和 0.4 秒模糊叠化。重开 v12，通过聊天裁尾并接上，[v13](../output/acceptance/final/live-three/05-transition-trim.png) 中第二段短了 2 秒，第三段提前了 2 秒。重开后核对两个转场的标识、绑定、类型、时长及全部已保存参数。聊天撤销一次恢复原位置和时长，v14 仍保留两个转场。
+
+[打包后的 Chrome 对照](../output/acceptance/final/ripple-transitions/results.json)另用三段各 5 秒的红、绿、蓝视频。中段裁头 2 秒，前一处交叉淡化仍在第 5 秒，后一处模糊叠化从第 10 秒移到第 8 秒。线性曲线、模糊强度 1.25 和音频淡化保留。核对时间线按钮、绑定字幕和重开后的撤销、重做。
+
+- 手动与 Agent 在 4.6、5、5.4、7.6、8、8.4、10 秒的预览画布完整哈希相同。用颜色和白线锐度区分两种效果，检查旧切点已回到纯蓝画面。
+- [手动 MP4](../output/acceptance/final/ripple-transitions/manual.mp4) 与 [Agent MP4](../output/acceptance/final/ripple-transitions/agent.mp4) 均为 13 秒、390 帧。完整解码视频与 PCM 分别一致，5 秒、8 秒处有音频淡化，10 秒处没有残留淡化。
+- [裁剪规则](../src/edits/index.js)按相邻转场各占一半、单侧入场或出场占完整时长计算。此例中段最短为 0.25 + 0.20 = 0.45 秒。手动弹窗和 Agent 都能查到限制。试裁 4.7 秒或取消均未改变草稿。[边界测试](../editor/apps/web/src/dsh/agent-acceptance.test.tsx)另查剩余 0.45 秒能保存，0.449 秒被拒绝，转场自定义字段原样保存，读取时只展示允许的参数。
+
+[裁尾对照](../output/acceptance/final/ripple-tail/results.json)把中段最后 2 秒设为红色。独立解码确认源片第 89 帧为绿、第 90 帧为红（从 0 计数）。裁掉红色部分后，两种操作各从 7.55、8.01 秒以 0.25 倍速播放，采到 14、7 个不同的颜色值。检查每个观测画面的红色通道都为 0，且看到了转场后半段的绿蓝混合及其后的蓝色。另查[手动导出](../output/acceptance/final/ripple-tail/manual.mp4)与 [Agent 导出](../output/acceptance/final/ripple-tail/agent.mp4)第 234–246 帧固定位置均无红色闪回，整段 390 帧和 PCM 各自一致。
 
 ### 用户说“剪掉第二段开头 2 秒，后面接上”
 
@@ -22,7 +34,7 @@
 ### 保护手动修改和关联字幕
 
 - [选区和取消](../editor/apps/web/src/dsh/agent-acceptance.test.tsx)覆盖 `requireSelected`、错误目标、异步等待中换选再选回、旧版本重试和保存取消。[手动弹窗](../editor/apps/web/src/dsh/agent-timeline-parity.test.tsx)覆盖中英文、非法范围、裁头裁尾、取消和并发手改。选区限定操作仅接受唯一选中的目标，按 ID 指定的操作可以作用于未选中的片段。[同名素材测试](../test/edits.test.mjs)中，普通裁剪按时间线找到第二段并使用原片入点，后续片段和字幕保持原位。
-- [预检](../test/edits.test.mjs)要求同轨为单一类型的普通媒体。目标与后续片段必须等速，保留原有间隙和独立轨道。锁轨、重叠、关联音频、变速、转场等不支持的情形会中止。解除关联的纯音频按音频识别。禁止借裁短删除整段。
+- [预检](../test/edits.test.mjs)要求同轨为单一类型的普通媒体。目标与后续片段必须等速，保留原有间隙和独立轨道。锁轨、重叠、关联音频、变速、转场绑定断裂或转场区间重叠等情形会中止。解除关联的纯音频按音频识别。禁止借裁短删除整段。
 - 带字幕片段从右键或 Agent 分割时，跨切点字幕拆成两条，右侧字幕重新绑定。Chrome 在第 7 秒分割并重开，对照左右两段的字幕归属和一次撤销。对旧稿中已超出来源片段的关联字幕，裁短前停止并提示检查，避免误删。
 - [60 秒中断恢复](../output/acceptance/final/ripple-resume/results.json)用 Chrome、实际音频提取和模拟识别。第二次请求失败后，关闭并重开。只改变片段位置时，续传原声 20–40 和 40–60 秒。裁掉开头 2 秒后，重新要求加字幕才从原声第 2 秒开始。逐段解码 FLAC 对照 PCM，字幕均落在 8–10、28–30、48–50 秒。先撤销字幕再撤销剪辑，随后重做两次。每次重开核对版本与内容，均无额外传输。
 
@@ -30,12 +42,12 @@
 
 | 证据 | 结果与边界 |
 | --- | --- |
-| [完整检查](../output/acceptance/check-summary.log) | `npm run check` 通过 2,170 项，含 Node 68、Core 1,136、Web 966。类型检查和 Web ESLint 通过。jsdom 跳过的 23 项在 [Chrome](../output/acceptance/ore-webgl.log) 另行运行，54 项通过，含 WebGL2 23 项 |
-| [执行记录](../output/acceptance/operations/summary.json) | 399 项 Vitest、45 项 Node 定向复核，含 31 个快捷键。153 个具名操作、15 个顶层动作均执行。定向用例与完整检查存在重叠 |
-| [界面清单](agent-coverage.tsv)及[参数清单](agent-operations.tsv) | 1,141 条静态绑定用于检测接线变化。多个入口可以共用一个操作，未逐一验证全部参数和条件组合 |
+| [完整检查](../output/acceptance/check-summary.log) | `npm run check` 通过 2,184 项，含 Node 71、Core 1,140、Web 973。类型检查和 Web ESLint 通过。jsdom 跳过的 23 项在 [Chrome](../output/acceptance/ore-webgl.log) 另行运行，54 项通过，含 WebGL2 23 项 |
+| [执行记录](../output/acceptance/operations/summary.json) | 402 项 Vitest、48 项 Node 定向复核，含 31 个快捷键。153 个具名操作、15 个顶层动作均执行。定向用例与完整检查存在重叠 |
+| [界面清单](agent-coverage.tsv)及[参数清单](agent-operations.tsv) | 1,143 条静态绑定用于检测接线变化。多个入口可以共用一个操作，未逐一验证全部参数和条件组合 |
 | [实际对照](agent-acceptance.tsv) | 153 个具名操作均有独立对照。144 项触发 React 控件、键盘或 Chrome 界面，9 项调用已有处理函数。顶层动作 11 项有手动对照，`inputs`、`read`、`inspect`、`operate` 4 项只验证结果 |
-| [浏览器](../output/acceptance/final/inspector/comparison.json) | 属性面板 38 组在同一播放器区域逐像素一致。时间线与画布 13 个场景通过。[中英界面](../output/acceptance/manual-46f069f3eecd765a801839641f31fbb1fc5b6907f95ba5bf2403c78fa614fc8d/results.json)在两种宽度核对 6 组控件 |
-| [升级](../output/acceptance/upgrade.log)和[导出](../output/acceptance/final/audio-sync/results.json) | 旧稿升级、重开、兼容另存和恢复通过。对照 3、7、13 秒用例的整段导出。普通和首包异常的 AAC 另与原片逐段对照，共 5 段、30 个音频窗口 |
+| [浏览器](../output/acceptance/final/inspector/comparison.json) | 属性面板 38 组在同一播放器区域逐像素一致。时间线与画布 13 个场景通过。[中英界面](../output/acceptance/manual-50eaf981d3b7c975d73b3dd46ee4b48203c534ab56e7ee4d6079e6b4919aefa9/results.json)在两种宽度核对 6 组控件 |
+| [升级](../output/acceptance/upgrade.log)和[导出](../output/acceptance/final/audio-sync/results.json) | 旧稿升级、重开、兼容另存和恢复通过。对照 3 秒、7 秒和三组 13 秒用例的整段导出。普通和首包异常的 AAC 另与原片逐段对照，共 5 段、30 个音频窗口 |
 | [回环模型](../output/acceptance/harness.log) | 在隔离 Harness 检查菜单提及后的首个模型请求只注入一次完整 Skill，另查重复导入、过期版本、手动审核、失败恢复、取消、批量撤销和重做 |
 | 真实模型与内网字幕 | Web [单片段](../output/acceptance/final/live/results.json)、[双片段](../output/acceptance/final/live-batch/results.json)、[三片段](../output/acceptance/final/live-three/results.json)分别写入 3、6、9 条字幕。每组发送和保存弹窗均为 0。多段先上轨再一次写入，重开后撤销字幕保留素材和片段 |
 | [隔离桌面](../output/acceptance/final/desktop-live/results.json) | 脚本模型驱动真实桌面，内网服务识别合成素材。核对聊天拖放、素材库缩略图、上轨和 3 条可编辑字幕，确认窗口为 0。桌面和 Web 均核对日常凭据文件的修改时间未变 |
@@ -44,7 +56,7 @@
 
 ### 内网字幕与测试隔离
 
-[中英文短音频](../output/acceptance/speech/results.json)覆盖指定语言和自动识别。另用三组合成的 320 秒普通话音频，在隔离浏览器中使用插件生产客户端和真实内网服务。长片夹具替代外层聊天通信。每轮解码请求并比对原始 PCM，核对已保存字幕、重开、撤销及重做。下表每行各轮复用相同素材，逐句覆盖不代表逐字准确。
+[中英文短音频](../output/acceptance/speech/results.json)覆盖指定语言和自动识别。直接调用服务的中文结果为繁体，和简体参考有 11/27 个字形差异，与繁体参考完全匹配。英文结果与参考文本一致。另用三组合成的 320 秒普通话音频，在隔离浏览器中使用插件生产客户端和真实内网服务。长片夹具替代外层聊天通信。每轮解码请求并比对原始 PCM，核对已保存字幕、重开、撤销及重做。下表每行各轮复用相同素材，逐句覆盖不代表逐字准确。
 
 | 测试素材 | 独立运行记录 | 每轮逐句覆盖 | 每轮文字编辑距离 |
 | --- | --- | --- | --- |
@@ -52,9 +64,13 @@
 | 固定节奏 | [审核](../output/acceptance/final/long/results.json)、[自动](../output/acceptance/final/long-automatic/results.json)、[自动检测语言](../output/acceptance/final/long-automatic-detect/results.json) | 96/96 | 6/864 |
 | 不规则停顿 | [审核](../output/acceptance/final/long-irregular/results.json)、[自动](../output/acceptance/final/long-irregular-automatic/results.json)、[自动检测语言](../output/acceptance/final/long-irregular-automatic-detect/results.json) | 96/96 | 2/864 |
 
-初版包 `6d722cfe198d67e6` 在复核中发现分割字幕与纯音频类型问题，已单独保留。修复包首轮离线测试中，缩略图的悬浮按钮层遮挡了自动化双击。[测试](../test/accept-fixture.mjs)改为双击实际接收事件的缩略图容器，避开添加、删除按钮，保留可见性和上轨断言。失败记录未计入通过数。修复包的 60 秒断点用例本轮独立执行，已接入后续 `accept:package`。其余离线对照在新目录整套重跑。所有纳入本轮的浏览器和聊天证据使用同一修复包。
+首轮在变色素材上复现了裁尾后的[红帧闪回](../output/transition-debug/held/play-black/results.json)。原生播放器把切点前 2 微秒的请求取到了下一帧。改用按帧时间戳合成后，从转场后半段起播仍会漏掉几帧。最终包预先解码两侧画面后再启动时钟。[原速复测](../output/transition-debug/held/warm/play-normal/results.json)从第 6.65、7.55、8.01 秒起播，分别记录 14、14、7 个不同的采样值，红色通道始终为 0。前两份候选包及其未完成、超时或失败的用例均不计入最终通过数。
 
-## 复跑 0.1.7
+最终包首次验收中，位置微调的两次保存都为 X = 1、Y = 0。Agent 截图仍显示文件名占位画面，[首次对照](../output/acceptance-50eaf981d3b7c975/final/inspector/comparison.json)有 181,545 个像素不同，未计为通过。[属性测试](../test/accept-inspector.mjs)增加了手动与 Agent 两侧的解码检查，要求紫色素材连续两帧可见。使用相同归档独立重跑全部 38 组并校验客户端哈希，保留 574 × 323 的原始对比区域和选区手柄。
+
+0.1.7 的[插件归档](../output/agent-build/dsh-plugin-openreel-0.1.7-46f069f3eecd765a.tgz)与[验收记录](../output/acceptance-46f069f3eecd765a-verified/parity.json)单独保留，供回滚和版本对照。本次所有计入验收的浏览器与聊天结果均来自同一 0.1.8 归档。
+
+## 复跑 0.1.8
 
 准备 Node、Chrome、Playwright、FFmpeg、ffprobe、macOS Harness CLI 及解包的 `DSH_RUNTIME_ROOT`。`OPENREEL_PACKAGE` 指向验收包解开的 package 目录，`ARCHIVE` 和 `PREVIOUS_PLUGIN` 分别指向归档和只读旧插件目录。检查失败时先保留日志，修复后再重跑。
 
@@ -91,7 +107,7 @@ npm run check:parity -- --live
 
 ## 0.1.6 历史验收
 
-下列记录对应基线 `bd7014c` 到 `4da28b3` 的变更。上一版包的[归档校验](../output/acceptance-20774308d7d124ed/package-proof.json)和 12 轮长音频结果单独保留，不计入 0.1.7 的测试次数。
+下列记录对应基线 `bd7014c` 到 `4da28b3` 的变更。上一版包的[归档校验](../output/acceptance-20774308d7d124ed/package-proof.json)和 12 轮长音频结果单独保留，不计入 0.1.8 的测试次数。
 
 **在 Harness 直接要求加字幕时，单视频、双视频、三视频实测均无发送或保存弹窗。多段字幕一次写入，重开后可一次撤销。** 152 个具名操作均有执行记录和独立手动对照。其中 143 项对照真实 React 控件、键盘或 Chrome 操作，9 项对照编辑器已有的处理函数。15 个顶层动作均实际执行。验收仅使用合成素材与隔离草稿。
 

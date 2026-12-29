@@ -38,7 +38,7 @@ function draft(test: string) {
   const main = { ...createTrack("video", "Main"), id:"main", groupId };
   const other = { ...createTrack("video", "Other"), id:"other", groupId };
   for (const [index,id] of ["a","b","c"].entries()) {
-    if (test === "clip.rippleTrim") {
+    if (test === "clip.rippleTrim" || test === "clip.rippleTrim.transitions") {
       main.clips.push({ ...createClip("source", main.id, index * 5, 5), id,
         inPoint:3, outPoint:8, volume:id === "b" ? 0.63 : 1 });
       continue;
@@ -48,6 +48,12 @@ function draft(test: string) {
   }
   if (test === "transition.remove" || test === "transition.update") {
     main.transitions.push({id:"cut",clipAId:"a",clipBId:"b",duration:1,type:"crossfade",params:{}});
+  }
+  if (test === "clip.rippleTrim.transitions") {
+    main.transitions.push(
+      {id:"ab",clipAId:"a",clipBId:"b",duration:0.5,type:"crossfade",params:{curve:"ease",audioFade:true}},
+      {id:"bc",clipAId:"b",clipBId:"c",duration:0.4,type:"blur",params:{intensity:1.25,audioFade:false}},
+    );
   }
   p.timeline.tracks.push(main, other);
   p.timeline.markers.push({id:"mark",label:"Cue",color:"#aabbcc",time:1});
@@ -449,6 +455,44 @@ it.each(["start","end"])("clip.rippleTrim from %s matches the clip menu, keeping
     await act(async()=>{ expect((await store().redo()).success).toBe(true); });
     expect(rippleState(store().getFullProject())).toEqual(edited);
   },rippleState);
+});
+
+it.each(["start","end"])("clip.rippleTrim from %s retains both cut effects and their settings through undo and redo",async edge=>{
+  const view = (p:Project) => ({
+    clips:rippleState(p), transitions:structuredClone(p.timeline.tracks[0].transitions),
+  });
+  const state = () => view(store().getFullProject());
+  await compare("clip.rippleTrim",{clipId:"b",edge,seconds:2},async()=>{
+    render(<Timeline/>);
+    const original = state();
+    expect(original.transitions).toHaveLength(2);
+    const form = await showRippleTrim();
+    const apply = form.getByRole("button",{name:"Apply"});
+    const setSeconds = (value:string) => fireEvent.change(form.getByRole("spinbutton"),{target:{value}});
+    fireEvent.change(form.getByRole("combobox"),{target:{value:edge}});
+    expect(form.getByRole("status")).toHaveTextContent("0.45 s");
+    setSeconds("4.551");
+    expect(form.getByRole("alert")).toHaveTextContent("0.45 s");
+    expect(apply).toBeDisabled();
+    fireEvent.click(apply);
+    expect(state()).toEqual(original);
+    unchangedProject();
+    setSeconds("4.55");
+    expect(apply).toBeEnabled();
+    setSeconds("2");
+    fireEvent.click(apply);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const edited = {
+      clips:[["a",0,5,3,8,1],["b",5,3,edge==="start" ? 5 : 3,edge==="start" ? 8 : 6,0.63],["c",8,5,3,8,1]],
+      transitions:original.transitions,
+    };
+    expect(state()).toEqual(edited);
+    await act(async()=>{ expect((await store().undo()).success).toBe(true); });
+    expect(state()).toEqual(original);
+    expect(store().canUndo()).toBe(false);
+    await act(async()=>{ expect((await store().redo()).success).toBe(true); });
+    expect(state()).toEqual(edited);
+  },view,"clip.rippleTrim.transitions");
 });
 
 it("cancels a localized ripple trim, rejects invalid ranges and protects concurrent hand edits",async()=>{
