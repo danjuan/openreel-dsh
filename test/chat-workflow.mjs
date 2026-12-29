@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { basename, join } from 'node:path'
+import { editingSkill } from '../src/host/skill.js'
 
 const fileName = 'chat video.mp4'
 const line = '仅在编辑器中可见的字幕'
@@ -21,6 +22,21 @@ const batchSaved = 'OpenReel batch saved'
 const batchUndone = 'OpenReel batch undone'
 const batchRestored = 'OpenReel batch restored'
 const call = (action, args) => ({ name: 'openreel', input: { action, ...args } })
+
+// Observe what reached the provider before it answered. An old skill result,
+// a catalog entry or a follow-up tool call cannot satisfy this check.
+export function injectedEditingSkill(turns, prompt) {
+  const text = turns.filter(b => b.type === 'text').map(b => b.text).join('\n')
+  const offset = text.lastIndexOf(prompt)
+  assert.ok(offset >= 0, 'Missing current test prompt')
+  const current = text.slice(offset)
+  const sections = current.split('<skill_content name="openreel-editing">')
+  assert.equal(sections.length - 1, 1, 'Expected one OpenReel skill on this turn')
+  const body = sections[1].split('</skill_content>')[0]
+  assert.ok(body.includes('<skill_instructions>\n' + editingSkill.content + '\n</skill_instructions>'),
+    'Incomplete editing instructions in first model request')
+  return body
+}
 
 // A final screenshot would miss a dialog that flashed during transcription.
 // Keep references to approval dialogs only in this test's browser context.
@@ -211,8 +227,7 @@ function* batchCaptions(revision) {
 
 // Consume one actual result per step. No synthetic IDs, paths, clip metadata,
 // revision numbers, upload authorization or subtitle text go into tool calls.
-function* script(desktopFile) {
-  const skill = yield { name: 'skill', input: { name: 'openreel-editing' } }
+function* script(desktopFile, skill) {
   assert.match(skill, /inputs[\s\S]*import_media[\s\S]*caption_start/)
   const before = yield call('read')
   assert.equal(before.revision, desktopFile ? 0 : 8)
@@ -276,8 +291,8 @@ function* script(desktopFile) {
   return yield* batchCaptions(undone)
 }
 
-export function createChatScenario(desktopFile) {
-  const steps = script(desktopFile)
+export function createChatScenario(desktopFile, verified) {
+  let steps
   const followUps = new Map([[started, secondPrompt], [finished, batchPrompt], [batchSaved, undoPrompt], [batchUndone, redoPrompt]])
   let last
   let sequence = 0
@@ -285,6 +300,11 @@ export function createChatScenario(desktopFile) {
     const tagged = tag => turns.some(b => b.type === 'text' && b.text.includes(tag))
     if (!tagged(firstPrompt) && ![...followUps.values()].some(tagged)) return
     try {
+      if (!steps) {
+        assert.ok(request.tools?.some(tool => tool.name === 'skill'))
+        steps = script(desktopFile, injectedEditingSkill(turns, firstPrompt))
+        verified('intake')
+      }
       let data
       if (last?.name) {
         const block = turns.findLast(b => b.type === 'tool_result' && b.tool_use_id === last.id)
@@ -294,9 +314,12 @@ export function createChatScenario(desktopFile) {
         if (raw.includes(line) || raw.includes(secondLine) || raw.includes('127.0.0.1:') || /"(?:base64|attachmentId)"/.test(raw)) {
           return fail('Private data in tool response')
         }
-        data = last.name === 'skill' ? raw : JSON.parse(raw)
+        data = JSON.parse(raw)
       } else if (last && (!followUps.has(last.text) || !tagged(followUps.get(last.text)))) {
         return last
+      } else if (last?.text === finished) {
+        injectedEditingSkill(turns, batchPrompt)
+        verified('batch')
       }
       const next = steps.next(data).value
       if (next.type === 'text') return (last = next)
@@ -413,6 +436,8 @@ export async function testChatWorkflow({ page, frame, editor, composer, selectEx
     await selectExpert()
     const confirmations = await watchCaptionConfirmations(frame)
     await send(batchPrompt + ' 给这两个视频都加字幕。', batchSaved)
+    assert.deepEqual(model.skillChecks, ['timeline', 'intake', 'batch'])
+    console.log('Full OpenReel skill injected before first tool: timeline, intake, batch')
     await saved(21).waitFor()
     assert.equal(await confirmations(), 0)
     const expected = [[line, secondLine], [line + '乙', secondLine + '乙']]

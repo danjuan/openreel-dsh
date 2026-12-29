@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip, MediaItem, Project, Track } from "../types";
 import { MasterTimelineClock } from "../playback/master-timeline-clock";
 import { SourceAudioCache } from "./source-audio-cache";
+import * as preroll from "../media/aac-preroll";
 import { copyPcmWindow, mappedSourceRange, remapClipAudio, remapSamples } from "./clip-audio-time";
 import { splitClipAt } from "../video/speed-engine";
 import { AudioEngine } from "./audio-engine";
@@ -83,6 +84,46 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("offline audio render windows", () => {
+  it("applies source pre-roll once across segmented reads and clips both packet edges", async () => {
+    const correction = vi.spyOn(preroll, "aacPrerollRemainder").mockResolvedValue(1916 / 44100);
+    const requests: number[][] = [];
+    vi.doMock("mediabunny", () => ({
+      ALL_FORMATS: [], BlobSource: class {},
+      Input: class {
+        async getAudioTracks() { return [{ canDecode: async () => true }]; }
+      },
+      AudioBufferSink: class {
+        async *buffers(start: number, end: number) {
+          requests.push([start, end]);
+          for (const index of [0, 1, 2]) {
+            yield { timestamp: start + index * 1024 / 44100, duration: 1024 / 44100, buffer: { data: String(index) } };
+          }
+        }
+      },
+    }));
+    try {
+      const engine = new AudioEngine();
+      await engine.initialize();
+      const p = project([makeTrack("A", { inPoint: 2, outPoint: 32 })]);
+      const media = p.mediaLibrary.items[0];
+      p.mediaLibrary.items[0] = { ...media, metadata: { ...media.metadata, duration: 180 } };
+      for (const t of [0, 15]) await engine.renderAudio(p, t, 512 / 44100);
+      expect(correction).toHaveBeenCalledTimes(1);
+      expect(requests.map(([start]) => start)).toEqual([2, 17]);
+      for (const [start, end] of requests) expect(end - start).toBeCloseTo((512 + 1916) / 44100, 9);
+      expect(starts.map(item => item.data)).toEqual(["1", "2", "1", "2"]);
+      for (const i of [0, 2]) {
+        expect(starts[i].offset).toBeCloseTo(892 / 44100, 9);
+        expect(starts[i].duration).toBeCloseTo(132 / 44100, 9);
+        expect(starts[i + 1].time).toBeCloseTo(132 / 44100, 9);
+        expect(starts[i + 1].duration).toBeCloseTo(380 / 44100, 9);
+      }
+    } finally {
+      correction.mockRestore();
+      vi.doUnmock("mediabunny");
+    }
+  });
+
   it.each([2, 0.5])("uses source seconds at %sx including a trimmed, nonzero timeline start", async speed => {
     const engine = new AudioEngine();
     await engine.initialize();

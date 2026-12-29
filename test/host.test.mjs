@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { apply } from "../src/host/index.js";
+import { editingSkill } from "../src/host/skill.js";
 
 const owner = { principal: { kind: "owner" } };
 const read = { action: "read" };
@@ -9,7 +10,7 @@ const remove = { action: "delete", clipId: "first", expectedRevision: 5 };
 
 // The only stubs are the DSH plugin entry points and its authenticated RPC transport.
 function harness(t) {
-  let tool, rpc, dispose, stop;
+  let tool, rpc, dispose, stop, beforeStep;
   const workspaces = new Map([["a", "alpha"], ["b", "alpha"], ["c", "beta"]]);
   apply({
     tools: { register(value) { tool = value; } },
@@ -19,7 +20,12 @@ function harness(t) {
     } } },
     workspaceRegistry: { resolveBySession: id => ({ id: workspaces.get(id) }) },
     effect(fn) { dispose = fn(); },
-    on(event, fn) {
+    on(event, fn, options) {
+      if (event === "agent/pre-step") {
+        assert.equal(options.prepend, true);
+        beforeStep = fn;
+        return;
+      }
       assert.equal(event, "workspace/session-stop");
       stop = fn;
     },
@@ -35,8 +41,77 @@ function harness(t) {
       return response.value;
     };
   };
-  return { tool, rpc, call, panel, dispose, stop, workspaces };
+  const step = (messages, decision = { kind: "enter", messages }, origin, signal = new AbortController().signal) =>
+    beforeStep({ agent: { session: { id: "a", header: { origin } } }, messages, signal }, async () => decision);
+  return { tool, rpc, call, panel, dispose, stop, workspaces, step };
 }
+
+const chip = "@[剪辑专家](dsh-plugin:dsh-plugin-openreel)";
+const ownerMessage = text => ({
+  id: crypto.randomUUID(), role: "user", source: { kind: "user" }, content: [{ type: "text", text }],
+});
+
+test("the current owner mention supplies one full editing skill without changing the prompt or dispatching an edit", async t => {
+  const { step } = harness(t);
+  for (const text of [chip, chip + "给视频加字幕", "请用 " + chip + " 改成「标题」", "给示例视频加字幕 " + chip,
+    "请帮我" + chip + "给视频加字幕", "视频已上传，" + chip, "请处理：" + chip + "。", chip + chip,
+    "示例：" + chip + "；实际请用 " + chip + " 预览", "Example: " + chip + ". Now use " + chip,
+    "@scene.mp4" + chip, '@"/movies/has spaces.mp4"' + chip,
+    '@"/movies/has spaces.mp4" ' + chip + " " + chip, "@[Editing expert](dsh-plugin:dsh-plugin-openreel) Export",
+    "> 引用 " + chip + "\n" + chip + " 预览"]) {
+    const user = ownerMessage(text);
+    user.source.principal = { kind: "owner" };
+    const original = structuredClone(user);
+    const result = await step([user]);
+    assert.equal(result.messages.length, 2, text);
+    const [prompt, skill] = result.messages;
+    assert.deepEqual(prompt, original);
+    assert.deepEqual(skill.source, { kind: "skill-invocation", name: editingSkill.name, form: "instructions" });
+    assert.ok(skill.content[0].text.includes(editingSkill.content));
+    assert.ok(!skill.content[0].text.includes("/movies/"));
+    assert.ok(Object.isFrozen(skill) && Object.isFrozen(skill.content[0]));
+    assert.equal(await step([user], result), result);
+  }
+  const prompt = ownerMessage(chip + " /openreel-editing 预览");
+  const [, builtin] = (await step([prompt])).messages;
+  const collision = { ...builtin, content: [{ type: "text", text: "Unrelated project instructions" }] };
+  const explicit = { kind: "enter", messages: [prompt, collision] };
+  const selected = await step([prompt], explicit);
+  assert.equal(selected.messages.length, 2);
+  assert.deepEqual(selected.messages[1].content, builtin.content);
+  assert.equal(explicit.messages[1], collision);
+  const slash = ownerMessage("/openreel-editing 预览");
+  const other = { kind: "enter", messages: [slash, collision] };
+  assert.equal(await step([slash], other), other);
+});
+
+test("no skill injection for examples, quotes, other plugins, files, non-owner sources or superseded messages", async t => {
+  const { step } = harness(t);
+  const user = ownerMessage(chip);
+  for (const text of ["@剪辑专家", "@[剪辑专家](dsh-plugin:other)", chip.replace("专家", "助手"),
+    "示例： " + chip, "例如：\n" + chip, "Example: " + chip, "“示例 " + chip + "”",
+    "示例：" + chip + " 和 " + chip, "示例：" + chip + "；另一个示例：" + chip,
+    "请解释「 " + chip + " 」", "> " + chip, "  > " + chip, "\x60 " + chip + " \x60",
+    "~~~md\n" + chip + "\n~~~", "\x60\x60\x60\n" + chip + "\n\x60\x60\x60",
+    '@"a ' + chip + '.mp4"', "示例：" + chip, "@/" + chip + ".mp4", "@movie" + chip + ".mov", "\\" + chip]) {
+    assert.equal((await step([ownerMessage(text)])).messages.length, 1, text);
+  }
+  for (const payload of [{ role: "tool" }, { role: "assistant" }, { source: { kind: "skill-invocation" } },
+    { source: { kind: "plugin-reference" } }, { source: { kind: "retry" } },
+    { source: { kind: "user", principal: { kind: "guest" } } },
+    { content: [{ type: "file", attachment: { name: chip + ".mp4" } }] }]) {
+    assert.equal((await step([{ ...user, ...payload }])).messages.length, 1);
+  }
+  assert.equal((await step([user, ownerMessage("停止")])).messages.length, 2);
+  for (const origin of ["subagent", "side"]) assert.equal((await step([user], undefined, origin)).messages.length, 1);
+  const context = { kind: "enter", messages: [user] };
+  assert.equal(await step([], context), context);
+  const cleared = { kind: "enter", messages: [] };
+  assert.equal(await step([user], cleared), cleared);
+  const rejected = { kind: "reject" };
+  assert.equal(await step([user], rejected), rejected);
+  await assert.rejects(step([user], undefined, undefined, AbortSignal.abort()), { name: "AbortError" });
+});
 
 test("a session can read, trim a selected clip and cancel a proposed deletion", async t => {
   const { tool, call, panel } = harness(t);

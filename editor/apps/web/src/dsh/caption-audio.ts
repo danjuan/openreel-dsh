@@ -1,4 +1,5 @@
 import type { Clip, MediaItem } from "@openreel/core";
+import { aacPrerollRemainder } from "@openreel/core/media/aac-preroll";
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input, type AudioSample } from "mediabunny";
 import { captionBatchCount, captionBatchLimit, captionOverlap, normalizeCaptionDuration } from "./caption-limits";
 import { captionSampleRate, encodeCaptionFlac } from "./flac";
@@ -52,13 +53,15 @@ export function captionSourceDuration(clip: Clip, media: MediaItem): number {
   return duration;
 }
 
-async function withSink<T>(media: MediaItem, signal: AbortSignal, read: (sink: AudioSampleSink) => Promise<T>) {
+async function withSink<T>(media: MediaItem, signal: AbortSignal, read: (sink: AudioSampleSink, preroll: number) => Promise<T>) {
   const input = new Input({ source: new BlobSource(media.blob!), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryAudioTrack();
     signal.throwIfAborted();
     if (!track) throw new Error(decodeError);
-    return await read(new AudioSampleSink(track));
+    const preroll = await aacPrerollRemainder(track);
+    signal.throwIfAborted();
+    return await read(new AudioSampleSink(track), preroll);
   } catch {
     signal.throwIfAborted();
     throw new Error(decodeError);
@@ -67,8 +70,10 @@ async function withSink<T>(media: MediaItem, signal: AbortSignal, read: (sink: A
   }
 }
 
-async function decodeWindow(sink: AudioSampleSink, clip: Clip, batch: CaptionBatch, signal: AbortSignal) {
-  const cut = { inPoint: clip.inPoint + batch.start, outPoint: Math.min(clip.outPoint, clip.inPoint + batch.end) };
+async function decodeWindow(sink: AudioSampleSink, clip: Clip, batch: CaptionBatch, signal: AbortSignal, preroll: number) {
+  // Shift both boundaries into the decoder's clock, keeping batch times
+  // and the returned subtitles relative to the original clip.
+  const cut = { inPoint: clip.inPoint + batch.start + preroll, outPoint: Math.min(clip.outPoint, clip.inPoint + batch.end) + preroll };
   const output = new Float32Array(Math.ceil((batch.end - batch.start) * captionSampleRate - 1e-6));
   let length = 0;
   // Warm up compressed decoders (particularly the MP3 bit reservoir) locally.
@@ -115,7 +120,7 @@ export async function planCaptionBatches(clip: Clip, media: MediaItem, signal: A
   const duration = captionSourceDuration(clip, media);
   const count = captionBatchCount(duration);
   if (count === 1) return [{ start: 0, end: duration }];
-  return withSink(media, signal, async sink => {
+  return withSink(media, signal, async (sink, preroll) => {
     const batches: CaptionBatch[] = [];
     let start = 0;
     for (let remaining = count - 1; remaining > 0; remaining--) {
@@ -124,7 +129,7 @@ export async function planCaptionBatches(clip: Clip, media: MediaItem, signal: A
       const searchSeconds = 8;
       const earliest = Math.max(latest - searchSeconds, duration - remaining * (captionBatchLimit - captionOverlap));
       const probe = { start: latest - searchSeconds - captionOverlap, end: latest };
-      const end = earliest >= latest ? latest : pauseEnd(await decodeWindow(sink, clip, probe, signal), probe, earliest);
+      const end = earliest >= latest ? latest : pauseEnd(await decodeWindow(sink, clip, probe, signal, preroll), probe, earliest);
       batches.push({ start, end });
       start = end - captionOverlap;
     }
@@ -143,7 +148,7 @@ async function readCaptionSamples(
       cut.start < 0 || cut.end > duration || cut.end - cut.start < 0.001 || cut.end - cut.start > captionBatchLimit) {
     throw new Error(decodeError);
   }
-  const samples = await withSink(media, signal, sink => decodeWindow(sink, clip, cut, signal));
+  const samples = await withSink(media, signal, (sink, preroll) => decodeWindow(sink, clip, cut, signal, preroll));
   signal.throwIfAborted();
   if (!samples.length) throw new Error(decodeError);
   return samples;

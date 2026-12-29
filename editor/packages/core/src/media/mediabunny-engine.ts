@@ -1,5 +1,6 @@
 import { createMediaBunnySource, type LocalMediaSource } from "./local-media-source";
 import { videoTrackForRendering } from "./video-decode-color";
+import { aacPrerollRemainder } from "./aac-preroll";
 import type {
   MediaTrackInfo,
   ThumbnailResult,
@@ -756,6 +757,7 @@ export class MediaBunnyEngine {
       }
 
       const sink = new AudioSampleSink(audioTrack);
+      const preroll = await aacPrerollRemainder(audioTrack);
       const duration = await audioTrack.computeDuration();
       const totalSamples = Math.ceil(duration * samplesPerSecond);
 
@@ -763,7 +765,7 @@ export class MediaBunnyEngine {
       const rms: number[] = [];
       const timestamps = Array.from(
         { length: totalSamples },
-        (_, i) => i / samplesPerSecond,
+        (_, i) => i / samplesPerSecond + preroll,
       );
 
       for await (const sample of sink.samplesAtTimestamps(timestamps)) {

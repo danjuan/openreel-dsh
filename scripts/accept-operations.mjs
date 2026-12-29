@@ -68,7 +68,7 @@ const sources = [
   ...targets.map(file => join(web, file)), ...owners.map(file => join(web, "src/dsh", file.replace(".test.ts", ".ts"))),
   ...native.map(file => join(root, file)),
   ...["dsh/agent-jobs.ts", "dsh/automatic-captions.ts", "dsh/caption-error.ts", "dsh/main.tsx", "dsh/agent-export.ts", "dsh/session.ts", "dsh/operation-schema.ts", "test/agent-coverage.ts",
-    "dsh/storage.ts", "dsh/draft-history.ts", "dsh/caption-batches.ts", "dsh/caption-script.ts", "dsh/opencc-ts.json",
+    "dsh/storage.ts", "dsh/draft-history.ts", "dsh/caption-batches.ts", "dsh/caption-script.ts", "dsh/opencc-ts.json", "dsh/caption-audio.ts",
     "stores/project-store.ts", "stores/project/media-slice.ts", "stores/project/subtitle-slice.ts",
     "components/editor/Preview.tsx", "components/editor/ProjectSwitcher.tsx", "components/editor/dialogs/DraftPropertyDialog.tsx",
     "components/editor/timeline/TimelineSettings.tsx", "components/editor/timeline/timeline-loop.ts",
@@ -78,9 +78,11 @@ const sources = [
     "components/editor/inspector/KeyframesSection.tsx", "components/editor/inspector/SpeedSection.tsx",
     "bridges/audio-bridge-effects.ts"].map(file => join(web, "src", file)),
   ...["action-executor", "inverse-action-generator", "action-history"].map(file => join(root, "editor/packages/core/src/actions", file+".ts")),
-  ...["export/aac-timing", "export/webcodecs-backend", "export/export-engine", "export/encoder-backend", "audio/realtime-audio-graph"]
+  ...["export/aac-timing", "export/webcodecs-backend", "export/export-engine", "export/encoder-backend", "audio/realtime-audio-graph",
+    "audio/audio-engine", "media/aac-preroll", "media/extract-audio", "media/mediabunny-engine"]
     .map(file => join(root, "editor/packages/core/src", file+".ts")),
-  join(root, "src/host/skill.js"),
+  ...["test/chat-workflow.mjs", "test/loopback-model.mjs", "test/accept-desktop.mjs", "test/accept-live.mjs",
+    "test/accept-audio-sync.mjs"].map(file => join(root, file)),
   ...["src/edits/index.js", "src/edits/linked-captions.js", "src/edits/request.js", "src/host/index.js",
     "src/host/broker.js", "src/host/captions.js", "src/host/caption-service.js", "src/host/skill.js", "src/client/captions.js", "src/client/connection.js", "src/host/inputs.js", "scripts/agent-coverage.mjs", "scripts/accept-operations.mjs"].map(file => join(root, file)),
   join(root, "docs/agent-operations.tsv"), join(root, "docs/agent-coverage.tsv"),

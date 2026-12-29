@@ -2,6 +2,7 @@
 // Only the outer Harness transport is replaced by a Playwright binding.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { writeFileSync, rmSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -48,7 +49,10 @@ await runAcceptance(varied?'long-varied':'long',async ({page,frame,editor,tools,
       if(op==='transcribe'){
         const data=Buffer.from(fields.audio,'base64')
         const duration=Number(data.readBigUInt64BE(18)&((1n<<36n)-1n))/rate
-        const info={duration,cues:r.cues.length,ms:Date.now()-start}
+        // Compare retries of this synthetic fixture without retaining any
+        // audio, transcript or service address in the report.
+        const info={duration,cues:r.cues.length,ms:Date.now()-start,
+          fixtureSha256:createHash('sha256').update(data).digest('hex')}
         result.uploads.push(info)
         console.log('Completed intranet batch',info)
       }

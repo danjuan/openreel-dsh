@@ -129,6 +129,30 @@ for (const [manual,agent,seconds] of [['export/export.mp4','export/agent-mp4.mp4
 }
 writeFileSync(result('decoded-streams.json'),JSON.stringify(decoded,null,2)+'\n')
 console.log('Decoded video and PCM matched for 210 and 90 frames')
+// The same import offset can affect both the manual and Agent exports.
+// Compare each against independent source decodes, including normal AAC files.
+const sync=read('final/audio-sync/results.json')
+assert.equal(sync.client,proof.client)
+assert.equal(sync.passed,true)
+for(const [name,frames,clips] of [['extended',1206,3],['normal',150,2]]){
+  const sample=sync.cases.find(item=>item.name===name)
+  assert.equal(sample.videoFrames,frames)
+  assert.ok(Math.abs(sample.audioSeconds-sample.duration)<0.00005)
+  assert.equal(sample.measurements.length,clips*2)
+  assert.equal(sample.tails.length,clips)
+  for(let i=1;i<=clips;i++){
+    const windows=sample.measurements.filter(row=>row.clip===i)
+    assert.equal(windows.length,2)
+    assert.ok(windows[0].at < windows[1].at)
+    const tail=sample.tails.find(row=>row.clip===i)
+    assert.ok(tail)
+    for(const row of [...windows,tail])for(const stream of [row.wav,row.mp4]){
+      assert.ok(stream.correlation>0.9 && Math.abs(stream.gainDb)<1 && Math.abs(stream.delayMs)<=1,
+        'Audio offset or signal mismatch: '+name+' clip '+i)
+    }
+  }
+  console.log('Source audio alignment passed',name,frames,'frames')
+}
 include('text.style export','Chrome + FFmpeg')
 const extra=read('final/extra/results.json')
 assert.ok(extra.mediaRename)
@@ -163,6 +187,7 @@ assert.match(upgrade,/Old editor reopened the explicit compatibility save/)
 include('workspace.section','Chrome 35 sections')
 include('workspace.panel workspace.tab','Chrome layout',false)
 const harness=browserLog('harness.log')
+assert.match(harness,/Full OpenReel skill injected before first tool: timeline, intake, batch/)
 assert.match(harness,/Chat skill, Web drop, desktop @path/)
 assert.match(harness,/Batch chat drop: 2 files, 1 caption job, 0 confirmations, 4 saved cues, 1 undo and 1 redo passed/)
 assert.match(harness,/MP4, custom video and WAV downloads verified/)
@@ -172,6 +197,7 @@ include('auto_caption','DSH caption recovery',false)
 // mode verifies already recorded results and does not send any requests.
 if(process.argv.includes('--live')){
   const live=read('final/live/results.json')
+  assert.equal(live.tree,proof.tree)
   assert.ok(live.passed && live.credentialTimestampUnchanged)
   assert.equal(live.events.find(r=>r.name==='quality')?.edits,0)
   for(const name of ['real-auto-save','reopened','restored'])assert.ok(live.events.some(r=>r.name===name),name)
@@ -179,6 +205,7 @@ if(process.argv.includes('--live')){
   assert.deepEqual([single.cues,single.confirmations],[3,0])
   for(const [path,count] of [['live-batch',2],['live-three',3]]){
     const multi=read('final/'+path+'/results.json')
+    assert.equal(multi.tree,proof.tree)
     assert.ok(multi.passed && multi.credentialTimestampUnchanged)
     assert.equal(multi.events.find(r=>r.name==='empty-chat-drop').files,count)
     for(const name of ['reopened','restored'])assert.ok(multi.events.some(r=>r.name===name),name)
@@ -194,6 +221,7 @@ if(process.argv.includes('--live')){
   include('inputs import_media insert caption_start trim undo','DSH Web 真实模型及内网字幕',false)
   const desktop=read('final/desktop-live/results.json')
   assert.equal(desktop.tree,proof.tree)
+  assert.deepEqual(desktop.skillChecks,['intake'])
   assert.ok(desktop.passed && desktop.credentialTimestampUnchanged && desktop.review === false && desktop.confirmations === 0 && desktop.upload)
   assert.ok(desktop.drop && desktop.plugin && desktop.linked && desktop.libraryThumbnail)
   assert.deepEqual([desktop.beforeSave.revision,desktop.beforeSave.media,desktop.beforeSave.clips,

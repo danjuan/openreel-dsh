@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { service, synthesize, render, quality, prompts } from './accept-speech.mjs'
 import { connectHarness } from './harness-ui.mjs'
 import { dropVideos, watchCaptionConfirmations } from './chat-workflow.mjs'
+import { describe } from '../scripts/harness-package.mjs'
 
 if (!process.argv.includes('--live')) throw new Error('Use --live only to test with the configured model and intranet service.')
 const three=process.argv.includes('--three')
@@ -193,7 +194,9 @@ try{
     return path
   })
   run('web','--help')
-  run('plugin','--profile','web','add',resolve(process.env.OPENREEL_PACKAGE||'dist'))
+  const dirToInstall=resolve(process.env.OPENREEL_PACKAGE||'dist')
+  run('plugin','--profile','web','add',dirToInstall)
+  evidence.tree=describe(dirToInstall).tree
   const config=join(env.DSH_HOME,'profiles/web/cordis.patch.yml')
   const patch=yaml.parse(readFileSync(config,'utf8'))||[]
   // Keep the temporary profile's own credentials provider. Never mount the

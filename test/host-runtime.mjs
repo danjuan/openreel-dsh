@@ -73,19 +73,41 @@ test("DSH native tool batch crosses the authenticated Connection RPC transport",
   const log = checkSessionLog("test", buildSessionHeader("test"), undefined, undefined, "snapshot");
   const session = Session.fromData(new ArraySessionData(log, {}), { mode: "create" });
   session.append("turn/start", { turn: 1 });
-  session.append("user/message", createUserMessage({
+  const prompt = createUserMessage({
     source: { kind: "user", rpcId: "test" },
     content: [
       { type: "text", text: formatFileMention({ path: info.absolutePath, kind: "file" }, false) +
         " @[剪辑专家](dsh-plugin:dsh-plugin-openreel) 给这两个视频都加字幕" },
       { type: "file", attachment: { name: "upload.mov", attachmentId: "a".repeat(64), bytes: synthetic.length } },
     ],
-  }), { surfaceOp: "append" });
+  });
   const agent = { id: "agent", session };
   const declarations = declaration({ scope: agent });
   for (const name of ["skill", "openreel"]) assert.ok(declarations.schemas.some(tool => tool.name === name));
   const catalog = await host.skills.list({ scope: agent });
   assert.equal(catalog.filter(skill => skill.name === "openreel-editing" && skill.invocation.modelInvocable).length, 1);
+  const beforeStep = messages => host.waterfall("agent/pre-step", {
+    agent, messages, signal: AbortSignal.timeout(5_000), turn: 1, step: 1,
+  }, async () => ({ kind: "enter", messages }));
+  const skillsIn = result => result.messages.filter(m =>
+    m.source.kind === "skill-invocation" && m.source.name === "openreel-editing");
+  const prepare = text => beforeStep([createUserMessage({
+    source: { kind: "user", rpcId: "compare" }, content: [{ type: "text", text }],
+  })]);
+  const slash = skillsIn(await prepare("/openreel-editing 给视频加字幕"));
+  assert.equal(slash.length, 1);
+  const step = await beforeStep([prompt]);
+  assert.equal(step.messages[0], prompt);
+  const injected = skillsIn(step);
+  assert.equal(injected.length, 1);
+  assert.deepEqual(injected[0].source, slash[0].source);
+  assert.deepEqual(injected[0].content, slash[0].content);
+  assert.notEqual(injected[0].id, prompt.id);
+  assert.equal(skillsIn(await prepare("@[剪辑专家](dsh-plugin:dsh-plugin-openreel) /openreel-editing 修改字幕")).length, 1);
+  assert.equal(skillsIn(await prepare("请帮我@[剪辑专家](dsh-plugin:dsh-plugin-openreel)导出视频")).length, 1);
+  assert.equal(skillsIn(await prepare("给视频加字幕")).length, 0);
+  for (const message of step.messages) session.append("user/message", message, { surfaceOp: "append" });
+  assert.equal(skillsIn(await beforeStep([])).length, 0);
   const { installConnection } = await load("dsh-client-connection/client");
   // In-memory HTTP requests retain DSH's request/response envelope, peer and codecs.
   installConnection(client, { transport: {
@@ -150,10 +172,6 @@ test("DSH native tool batch crosses the authenticated Connection RPC transport",
     const { results } = await host.tools.execute({ calls, agent, signal });
     return results[0].result;
   };
-  const skill = await run({ name: "openreel-editing" }, "skill");
-  assert.equal(skill.isError, false, JSON.stringify(skill));
-  assert.match(skill.value.content, /inputs[\s\S]*import_media[\s\S]*caption_start/);
-  assert.match(skill.value.content, /clipIds[\s\S]*intranet[\s\S]*jobId/);
   const offered = await run({ action: "inputs" });
   assert.equal(offered.isError, false, JSON.stringify(offered));
   assert.deepEqual(offered.value.inputs.map(input => input.name), ["dragged video.mp4", "upload.mov"]);
@@ -199,16 +217,23 @@ test("DSH native tool batch crosses the authenticated Connection RPC transport",
   assert.equal((await run({ action: "auto_caption", clipId, expectedRevision: 2 })).isError, true);
   assert.equal(captionCalls.at(-1).command.action, "auto_caption");
   assert.equal(captionCalls.at(-1).intent, intent);
-  session.append("user/message", createUserMessage({
-    source: { kind: "user", rpcId: "inspect" },
-    content: [{ type: "text", text: "先让我确认" }],
-  }), { surfaceOp: "append" });
+  const review = await prepare('先预览，@[剪辑专家](dsh-plugin:dsh-plugin-openreel) 先让我确认\n> @"给视频加字幕.mp4"');
+  assert.equal(skillsIn(review).length, 1);
+  for (const message of review.messages) session.append("user/message", message, { surfaceOp: "append" });
+  assert.deepEqual((await run({ action: "inputs" })).value.inputs, []);
   assert.equal((await run({ action: "caption_start", expectedRevision: 2, clipId })).value.status, "awaiting_upload");
   assert.equal(captionCalls.at(-1).intent, undefined);
+  // The model-facing loader is still available independently of @mentions.
+  const skill = await run({ name: "openreel-editing" }, "skill");
+  assert.equal(skill.isError, false, JSON.stringify(skill));
+  assert.match(skill.value.content, /inputs[\s\S]*import_media[\s\S]*caption_start/);
+  assert.match(skill.value.content, /clipIds[\s\S]*intranet[\s\S]*jobId/);
+  assert.deepEqual(skill.content, injected[0].content);
   opened.abort();
   await live;
 
   await plugin.dispose();
+  assert.equal(skillsIn(await beforeStep([prompt])).length, 0);
   assert.equal(await host.skills.get("openreel-editing"), undefined);
   assert.equal(routes.has("/openreel"), false);
   assert.equal(host.tools.get("openreel"), undefined);

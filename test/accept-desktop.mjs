@@ -125,7 +125,8 @@ try{
     assert.equal((await response.innerText()).trim(),'OpenReel intake ready '+status)
     const count=await confirmations()
     assert.equal(count,0)
-    const details={tree,drop:true,plugin:true,model:'loopback',beforeSave,verifiedFile:name,
+    assert.deepEqual(model.skillChecks,['intake'])
+    const details={tree,drop:true,plugin:true,model:'loopback',skillChecks:model.skillChecks,beforeSave,verifiedFile:name,
       review:count>0,confirmations:count,upload:live,status}
     if(live){
       await editor.locator('[data-pi-draft-revision="3"][data-pi-draft-dirty="false"]').waitFor()

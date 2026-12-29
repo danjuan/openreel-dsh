@@ -13,6 +13,9 @@
 
 ## 如何维护覆盖检查
 
+- 当前主会话通过菜单选中 **@剪辑专家** 并发送后，模型首次请求必须已含完整的 `openreel-editing` Skill，重复提及或并用显式 Skill 时不重复注入。用隔离的 DSH 运行时和打包后的聊天链路验证。仅注册 Skill、向模型提示调用或在脚本里先调用 Skill 均不能证明自动加载。提及本身不授予文件或音频权限。
+- 修改音频导入或导出时，用合成素材分别对照原片与 MP4、WAV 中每段的首尾波形。包含普通 AAC 首包及首包时间异常的 MP4，防止两个导出结果带有同一偏移而漏报。
+
 - 从 `docs/agent-operations.tsv` 核查 Agent 实际发现的操作、参数和范围。从 `docs/agent-coverage.tsv` 核查源文件中的界面入口与测试位置。一个操作可以有多个入口。组件回调数量不能用作已验证的功能总数。
 - 修改操作时要同时维护 `src/edits/request.js`、宿主工具和 Skill 中受影响的部分。编辑器操作在 `editor/apps/web/src/dsh/agent-editor.ts` 注册，并在对应的 `*.test.ts` 验证实际效果。已有控件代理只用于真实可见控件。引入新业务操作必须增加具名调用和独立行为测试，不能仅登记通用点击。
 - 实现和测试完成后，运行 `npm --prefix editor/apps/web run test:run -- src/dsh/agent-editor.test.ts -u` 更新确实改变的参数快照，运行 `node scripts/agent-coverage.mjs --write` 更新界面清单。逐行审查两份差异，再运行 `npm run check`。常规检查不得自动改写任何基线。

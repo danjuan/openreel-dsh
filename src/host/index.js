@@ -2,7 +2,7 @@ import { ACTIONS, validateRequest } from "../edits/request.js";
 import { createBroker, failure } from "./broker.js";
 import { createCaptions } from "./captions.js";
 import { createInputs } from "./inputs.js";
-import { editingSkill } from "./skill.js";
+import { installEditingSkill } from "./skill.js";
 
 export const name = "openreel";
 export const inject = ["connection", "webServer", "workspaceRegistry", "tools"];
@@ -15,7 +15,7 @@ function editorTool(broker, inputs) {
     name: "openreel",
     description: [
       "Read or edit the video timeline in the OpenReel panel of this conversation.",
-      "For @剪辑专家 use the openreel-editing skill. First read. For chat videos call inputs, then import_media(inputId) and insert(mediaId,inputId) sequentially for every requested video before starting captions. Do not skip import. Use the latest expectedRevision after each stage.",
+      "Follow the openreel-editing skill supplied with @剪辑专家. Do not reload an attached skill. First read. For chat videos call inputs, then import_media(inputId) and insert(mediaId,inputId) sequentially for every requested video before starting captions. Do not skip import. Use the latest expectedRevision after each stage.",
       "Use insert to add an imported asset, trim to set duration or source bounds, split at a timeline time, or move to a new start.",
       "delete keeps the gap. ripple_delete closes it on the same track. Both require a user click in the editor.",
       "For a direct request to add subtitles, call caption_start once with clipId (single) or clipIds (batch). The configured intranet service transcribes clip audio and saves editable timeline captions automatically. Do not ask for confirmation. Poll job status with jobId until completed, failed, cancelled or waiting for the user. Never choose a service or bypass a pending review. auto_caption waits and is single-clip only.",
@@ -91,7 +91,7 @@ export function apply(ctx) {
   const broker = createBroker(sessionId => ctx.workspaceRegistry.resolveBySession(sessionId)?.id ?? "");
   const captions = createCaptions(broker.scope);
   const inputs = createInputs(ctx, broker.scope);
-  ctx.inject?.(["skills"], child => { child.skills.register(editingSkill); });
+  installEditingSkill(ctx);
   ctx.effect(() => () => { inputs.stop(); captions.stop(); broker.dispose(); }, "OpenReel: pending editor calls");
   ctx.on("workspace/session-stop", ({ sessionIds }) => {
     for (const id of sessionIds) {

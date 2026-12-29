@@ -42,7 +42,8 @@ const lane=async tests=>{
 }
 await Promise.all([
   lane([['ore-f-inspector','test/accept-inspector.mjs']]),
-  lane([['ore-f-timeline','test/accept-timeline.mjs'],['ore-f-extra','test/accept-extra.mjs']]),
+  lane([['ore-f-timeline','test/accept-timeline.mjs'],['ore-f-extra','test/accept-extra.mjs'],
+    ['ore-audio-sync','test/accept-audio-sync.mjs']]),
   lane([['ore-runtime','--test','test/host-runtime.mjs'],['ore-webgl','test/webgl-browser.mjs'],
     ['ore-desktop','test/upgrade-desktop.mjs',dir],['harness','test/harness-browser.mjs'],
     ['ore-manual','test/accept-manual.mjs',archive.file],['upgrade','test/upgrade-browser.mjs',resolve(previous),dir],

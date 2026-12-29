@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
-import { createChatScenario } from "./chat-workflow.mjs";
+import { createChatScenario, injectedEditingSkill } from "./chat-workflow.mjs";
 
 function answer(response, block) {
   const stop = block.type === "tool_use" ? "tool_use" : "end_turn";
@@ -24,7 +24,7 @@ function blocks(content) {
   return typeof content === "string" ? [text(content)] : Array.isArray(content) ? content : [];
 }
 
-function reply(request, calls, fail, scenario) {
+function reply(request, calls, fail, scenario, skillChecks) {
   const turns = (request.messages ?? []).filter(message => message.role === "user")
     .flatMap(message => blocks(message.content));
   const tagged = turns.some(block => block.type === "text" && block.text.includes("OpenReel E2E"));
@@ -42,7 +42,11 @@ function reply(request, calls, fail, scenario) {
     return { type: "tool_use", name: "openreel", id: "tool_" + action, input: { action, ...args } };
   };
   const last = calls.at(-1);
-  if (!last) return command("read");
+  if (!last) {
+    injectedEditingSkill(turns, "OpenReel E2E");
+    skillChecks.push("timeline");
+    return command("read");
+  }
   if (last === "done") return text("OpenReel OK");
   const result = turns.findLast(block => block.type === "tool_result" && block.tool_use_id === "tool_" + last);
   if (!result) return fail("Missing tool result after " + last);
@@ -69,7 +73,8 @@ function reply(request, calls, fail, scenario) {
 export async function startModel(desktopFile) {
   const apiKey = "sk-" + randomUUID().replaceAll("-", "");
   const calls = [];
-  const scenario = createChatScenario(desktopFile);
+  const skillChecks = [];
+  const scenario = createChatScenario(desktopFile, stage => skillChecks.push(stage));
   let error;
   function fail(message) {
     error ??= message;
@@ -86,7 +91,7 @@ export async function startModel(desktopFile) {
         if (bytes > 8 * 1024 * 1024) return res.writeHead(413).end();
         chunks.push(chunk);
       }
-      const block = reply(JSON.parse(Buffer.concat(chunks).toString()), calls, fail, scenario);
+      const block = reply(JSON.parse(Buffer.concat(chunks).toString()), calls, fail, scenario, skillChecks);
       // Poll at human-scale intervals while the detached job is transcribing.
       if (block.input?.action === "job" && block.input.operation === "status") await delay(desktopFile ? 1500 : 250);
       answer(res, block);
@@ -100,6 +105,7 @@ export async function startModel(desktopFile) {
   return {
     env: { DEEPSEEK_BASE_URL: baseURL, DEEPSEEK_SEARCH_BASE_URL: baseURL, DEEPSEEK_API_KEY: apiKey },
     calls,
+    skillChecks,
     get error() { return error; },
     async close() {
       if (!server.listening) return;

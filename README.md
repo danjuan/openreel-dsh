@@ -118,8 +118,11 @@ Drag one or more videos into the Harness message, choose **@剪辑专家** and s
 “给这个视频加字幕” or “给这些视频都加字幕”. Leave the video tab open in this main conversation.
 The plugin registers the `openreel-editing` Skill and native `openreel` tool
 in Harness. No separate Skill installation, MCP server or speech model is required.
-The active model must support tool calls. The mention opens the editor. The model
-chooses the calls after you send the message.
+Choose the expert from the @ menu to open the editor. Sending the mention in
+the main conversation loads the full `openreel-editing` instructions before the
+model's first action, even when the model does not call the `skill` tool.
+No slash command is needed. The model must support tool calls and still chooses
+the actual edits. The mention alone never grants file or subtitle permissions.
 
 1. The assistant lists files supplied in this message and reads the current draft.
    A web upload uses the Harness attachment stream. A quoted desktop file reference
@@ -252,11 +255,18 @@ The browser test also requires Playwright resolvable from Node (or via
 node --test test/host-runtime.mjs
 node test/harness-browser.mjs
 node test/webgl-browser.mjs
+node test/accept-audio-sync.mjs
 node test/upgrade-desktop.mjs dist
 node test/upgrade-browser.mjs /path/to/previous/unpacked/package dist
 ```
 
 The transport test uses real Harness tool dispatch and an in-memory client.
+It compares the editing instructions supplied by the mention, an explicit
+Skill and the Skill loader. The isolated chat test checks the complete
+instructions in the first model request before making any tool calls.
+The audio test compares the start and end of each clip in the exported
+WAV and MP4 with FFmpeg's decode of the sources. It covers ordinary AAC
+and MP4 files whose first packet spans an extended encoder delay.
 The browser test creates an isolated Harness home, installs the plugin, imports
 synthetic clips, checks the unsent mention and tab reuse, verifies the exported
 picture and audio, and restores a draft after a browser restart. Inspect the

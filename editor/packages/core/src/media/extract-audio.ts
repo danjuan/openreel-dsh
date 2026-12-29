@@ -1,3 +1,5 @@
+import { aacPrerollRemainder } from "./aac-preroll";
+
 class NoAudioStreamError extends Error {
   constructor() {
     super("Media has no matching audio stream.");
@@ -23,8 +25,11 @@ export async function extractAudioWav(
     if (!track) throw new NoAudioStreamError();
 
     const target = new BufferTarget();
+    const start = await aacPrerollRemainder(track);
+    const end = start > 0 ? await track.computeDuration() : 0;
     const conversion = await Conversion.init({
       input,
+      trim: end > start && Number.isFinite(end) ? { start, end } : undefined,
       output: new Output({ format: new WavOutputFormat(), target }),
       video: { discard: true },
       audio: (candidate) => candidate === track

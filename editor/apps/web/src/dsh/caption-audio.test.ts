@@ -1,5 +1,6 @@
 import { Blob as NodeBlob } from "node:buffer";
 import { createClip, type MediaItem } from "@openreel/core";
+import * as preroll from "@openreel/core/media/aac-preroll";
 import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { captionSourceDuration, extractCaptionAudio, extractCaptionBatch, planCaptionBatches } from "./caption-audio";
@@ -60,6 +61,23 @@ it("includes only the trimmed source at its original speed, mixed to mono", asyn
     expect(Math.max(...pcm)).toBeLessThanOrEqual(6001);
   } finally {
     input.dispose();
+  }
+});
+
+it("maps both clip boundaries into the decoder clock without shifting batch timing", async () => {
+  const media = stereoWav();
+  const expected = await extractCaptionAudio(clip, media, signal);
+  const batch = { start: 0.03125, end: 0.09375 };
+  const expectedBatch = await extractCaptionAudio(clip, media, signal, batch);
+  const offset = 1920 / 48000;
+  const shifted = { ...clip, inPoint: clip.inPoint - offset, outPoint: clip.outPoint - offset };
+  expect(await extractCaptionAudio(shifted, media, signal)).not.toEqual(expected);
+  const correction = vi.spyOn(preroll, "aacPrerollRemainder").mockResolvedValue(offset);
+  try {
+    expect(await extractCaptionAudio(shifted, media, signal)).toEqual(expected);
+    expect(await extractCaptionAudio(shifted, media, signal, batch)).toEqual(expectedBatch);
+  } finally {
+    correction.mockRestore();
   }
 });
 

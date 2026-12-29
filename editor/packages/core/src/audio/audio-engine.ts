@@ -13,6 +13,7 @@ import type {
 import { mappedSourceRange, needsAudioRemap, remapClipAudio, type AudioRemapper } from "./clip-audio-time";
 import { audioWorkSlice } from "./audio-work";
 import { SourceAudioCache } from "./source-audio-cache";
+import { aacPrerollRemainder } from "../media/aac-preroll";
 import { DEFAULT_AUDIO_CONFIG } from "./types";
 import { AudioEffectsEngine } from "./audio-effects-engine";
 import {
@@ -43,6 +44,7 @@ type MediaBunnyAudioInput = {
 class SegmentedAudioDecoder {
   private input: MediaBunnyAudioInput | null = null;
   private sink: InstanceType<typeof import("mediabunny").AudioBufferSink> | null = null;
+  private preroll = 0;
   private initialized = false;
 
   constructor(
@@ -79,6 +81,7 @@ class SegmentedAudioDecoder {
         return false;
       }
 
+      this.preroll = await aacPrerollRemainder(audioTrack);
       this.sink = new AudioBufferSink(audioTrack);
       this.initialized = true;
       return true;
@@ -96,8 +99,11 @@ class SegmentedAudioDecoder {
       return;
     }
 
-    for await (const wrapped of this.sink.buffers(startTime, endTime)) {
-      yield wrapped;
+    // Decode the pre-roll too, for AAC overlap at a seek. Convert back to
+    // the clip clock before the mixer intersects this packet with the cut.
+    for await (const wrapped of this.sink.buffers(startTime, endTime + this.preroll)) {
+      const timestamp = wrapped.timestamp - this.preroll;
+      if (timestamp + wrapped.duration > startTime) yield { ...wrapped, timestamp };
     }
   }
 
