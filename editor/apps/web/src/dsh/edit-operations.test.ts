@@ -78,6 +78,16 @@ async function roundTrip<T>(name: Edit, params: Args, read: () => T) {
   return edited;
 }
 
+it("trims the source and shifts the rest of its track together through one undo and redo", async () => {
+  const bounds = () => main().clips.map(c => [c.id, c.startTime, c.duration, c.inPoint, c.outPoint]);
+  expect(await roundTrip("clip.rippleTrim", { clipId: "b", edge: "start", seconds: 2 }, bounds)).toEqual([
+    ["a", 0, 4, 2, 6], ["b", 4, 2, 4, 6], ["c", 6, 4, 2, 6],
+  ]);
+  expect(await roundTrip("clip.rippleTrim", { clipId: "a", edge: "end", seconds: 1 }, bounds)).toEqual([
+    ["a", 0, 3, 2, 5], ["b", 3, 2, 4, 6], ["c", 5, 4, 2, 6],
+  ]);
+});
+
 it("changes the draft name, canvas and frame clock through editor history", async () => {
   expect(await roundTrip("draft.rename", { name: "Film" }, () => store().project.name)).toBe("Film");
   const settings = { width: 1080, height: 1920, frameRate: 24 };

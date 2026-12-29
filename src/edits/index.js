@@ -1,7 +1,7 @@
 import { calculateProjectDuration } from "../../editor/packages/core/src/timeline/project-duration.ts";
 import { getTimelineItems, getTrackItems, hasAudioLink, trackEditRestriction, validSourceRange } from "../../editor/packages/core/src/timeline/timeline-items.ts";
 import { fail, MAX_RESULT_BYTES, validateRequest } from "./request.js";
-import { applyLinkedCaptions, captionLinks } from "./linked-captions.js";
+import { applyLinkedCaptions, assertCaptionTrack, captionLinks } from "./linked-captions.js";
 
 const EPSILON = 1e-6;
 const ordered = (a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id);
@@ -73,17 +73,18 @@ function mediaFor(project, id) {
   return media;
 }
 
-function checkLinks(project, clip) {
+function checkLinks(project, clips) {
+  const ids = new Set(clips.map(clip => clip.id));
   const linked = project.timeline.tracks.some(track =>
-    track.transitions?.some(t => t.clipAId === clip.id || t.clipBId === clip.id) ||
-    track.clips.some(c => c.metadata?.separatedFromClipId === clip.id));
-  const metadata = clip.metadata;
-  if (linked || hasAudioLink(clip) ||
-      metadata?.templateManaged || metadata?.templateSource || metadata?.appliedTemplates?.length ||
-      project.masks?.some(mask => mask.clipId === clip.id) ||
-      project.timeline.beatAnalysis?.sourceClipId === clip.id) {
+    track.transitions?.some(t => ids.has(t.clipAId) || ids.has(t.clipBId)) ||
+    track.clips.some(c => ids.has(c.metadata?.separatedFromClipId)));
+  if (linked || clips.some(clip => hasAudioLink(clip) || clip.metadata?.templateManaged ||
+      clip.metadata?.templateSource || clip.metadata?.appliedTemplates?.length) ||
+      project.masks?.some(mask => ids.has(mask.clipId)) ||
+      ids.has(project.timeline.beatAnalysis?.sourceClipId)) {
     fail("UNSUPPORTED", "Use the editor for clips with dependent transitions or linked items.");
   }
+  return ids;
 }
 
 function hasTimeMap(clip) {
@@ -186,9 +187,9 @@ function remove(project, track, clip, action) {
         item.startTime + item.duration > clip.startTime + EPSILON)) {
       fail("OVERLAP", "Resolve overlapping clips before a ripple delete.");
     }
+    checkLinks(project, track.clips.filter(other => other.startTime > clip.startTime));
     track.clips = track.clips.map(other => {
       if (other.startTime <= clip.startTime) return other;
-      checkLinks(project, other);
       const startTime = Math.max(0, other.startTime - clip.duration);
       shifted.push({
         id: other.id, name: mediaFor(project, other.mediaId).name,
@@ -205,6 +206,106 @@ function remove(project, track, clip, action) {
   };
 }
 
+// A detached audio clip can still reference the original video after unlinking.
+export function clipMediaType(clip, type) {
+  return type && (clip.metadata?.audioOnly || clip.metadata?.separatedFromClipId) ? "audio" : type;
+}
+
+// Discovery and execution must check the same set of affected clips, including
+// the ones that will move but whose source ranges will stay intact.
+function rippleTarget(project, clipId) {
+  const { tracks } = project.timeline;
+  const track = tracks.find(t => t.clips.some(clip => clip.id === clipId));
+  if (!track) fail("CLIP_NOT_FOUND", "Read the draft and choose a current clip.");
+  editableTrack(track, captionLinks(project).sources);
+  const source = track.clips.find(clip => clip.id === clipId);
+  const media = mediaFor(project, source.mediaId);
+  const all = getTimelineItems(project);
+  const items = all.filter(item => item.trackId === track.id);
+  const type = clipMediaType(source, media.type);
+  if (!["audio", "video"].includes(type) || items.some(item => item.kind !== "media" ||
+      !["audio", "video"].includes(item.mediaItem?.type) || clipMediaType(item.item, item.mediaItem.type) !== type) ||
+      project.nestedInstances?.some(item => item.trackId === track.id)) {
+    fail("UNSUPPORTED", "Ripple trim requires an audio or video track without mixed items.");
+  }
+  if (source.duration - 0.001 <= EPSILON) fail("INVALID_EDIT", "This clip is too short for ripple trim.");
+  let end = 0;
+  const affected = [];
+  for (const { item: clip, mediaItem } of items) {
+    if (clip.startTime < end - EPSILON) fail("OVERLAP", "Resolve overlapping clips before ripple trimming.");
+    end = clip.startTime + clip.duration;
+    if (clip.startTime < source.startTime) continue;
+    if (mediaItem.isPlaceholder) fail("MEDIA_NOT_FOUND", "Restore missing media before editing.");
+    if (clip.trackId !== track.id || !Number.isFinite(end) || clip.startTime < 0 || clip.duration <= EPSILON ||
+        !validSourceRange(clip.inPoint, clip.outPoint, mediaItem.metadata.duration)) {
+      fail("INVALID_EDIT", "Check source ranges and timing on this track.");
+    }
+    checkTiming(clip);
+    if (clip.transform?.motionPath || (clip.emphasisAnimation && clip.emphasisAnimation.type !== "none")) {
+      fail("UNSUPPORTED", "Ripple trim does not support animated clips.");
+    }
+    affected.push(clip);
+  }
+  const ids = checkLinks(project, affected);
+  if (ids.size !== affected.length || all.filter(item => ids.has(item.id)).length !== ids.size) {
+    fail("INVALID_EDIT", "The timeline has ambiguous clip IDs.");
+  }
+  const rows = new Map(tracks.map(t => [t.id, t]));
+  const owners = new Map(track.clips.map(clip => [clip.id, clip]));
+  for (const title of project.textClips ?? []) {
+    const owner = owners.get(title.metadata?.captionSourceClipId);
+    if (!owner) continue;
+    const end = title.startTime + title.duration;
+    // Old manual splits can leave a cue on the right half bound to the
+    // left id. Cropping the left would erase it, moving the right would strand it.
+    if (!ids.has(owner.id) && end <= source.startTime + EPSILON) continue;
+    if (!Number.isFinite(end) || title.duration <= 0 || title.startTime < owner.startTime - EPSILON ||
+        end > owner.startTime + owner.duration + EPSILON) {
+      fail("CAPTION_OUT_OF_RANGE", "Check linked captions extending outside their source clips before ripple trimming.");
+    }
+    if (ids.has(owner.id)) assertCaptionTrack(rows.get(title.trackId));
+  }
+  return { track, source, affected };
+}
+
+export function assertRippleTarget(project, clipId) {
+  rippleTarget(project, clipId);
+}
+
+// Build a single candidate. Never publish a trimmed clip before its followers
+// and explicitly linked captions have been checked and retimed.
+export function planRippleTrim(project, clipId, edge, seconds) {
+  if (!["start", "end"].includes(edge) || !Number.isFinite(seconds) || seconds < 0.001 || seconds > 86400) {
+    fail("INVALID_ARGUMENT", "Specify start or end and positive timeline seconds to remove.");
+  }
+  const { track, source, affected } = rippleTarget(project, clipId);
+  const duration = source.duration - seconds;
+  if (duration <= EPSILON || source.outPoint - source.inPoint - seconds <= EPSILON) {
+    fail("INVALID_EDIT", "Ripple trim must leave a non-empty clip.");
+  }
+  const trimmed = { ...source, duration, ...(edge === "start"
+    ? { inPoint: source.inPoint + seconds } : { outPoint: source.outPoint - seconds }) };
+  const shifts = new Map();
+  const changed = new Map([[source.id, trimmed]]);
+  let previous = source, updated = trimmed;
+  for (const clip of affected.slice(1)) {
+    // At a shared cut, use one identical floating-point boundary for both
+    // clips. Independent subtractions can otherwise leave a blank frame.
+    const gap = clip.startTime - (previous.startTime + previous.duration);
+    const startTime = Math.abs(gap) <= EPSILON ? updated.startTime + updated.duration : clip.startTime - seconds;
+    shifts.set(clip.id, startTime - clip.startTime);
+    updated = { ...clip, startTime };
+    changed.set(clip.id, updated);
+    previous = clip;
+  }
+  const clips = track.clips.map(clip => changed.get(clip.id) ?? clip);
+  const tracks = project.timeline.tracks.map(t => t === track ? { ...track, clips } : t);
+  const next = { ...project, timeline: { ...project.timeline, tracks }, modifiedAt: Date.now() };
+  applyLinkedCaptions(next, { source, trimmed, shifts });
+  next.timeline.duration = calculateProjectDuration(next);
+  return next;
+}
+
 function edit(project, request, id, splitRetimed, placementId) {
   const { sources } = captionLinks(project);
   if (request.action === "insert") return insert(project, request, id, sources, placementId);
@@ -214,7 +315,7 @@ function edit(project, request, id, splitRetimed, placementId) {
   editableTrack(track, sources);
   const clip = track.clips.find(c => c.id === request.clipId);
   const media = mediaFor(project, clip.mediaId);
-  checkLinks(project, clip);
+  checkLinks(project, [clip]);
   track.clips.splice(track.clips.indexOf(clip), 1);
   switch (request.action) {
     case "delete":

@@ -52,12 +52,17 @@ function trimCaption(title, source, trimmed) {
   return [{ ...title, startTime: shiftedCaptionStart(kept, -delta), duration: kept.duration }];
 }
 
+export function assertCaptionTrack(track) {
+  if (!track) fail("TRACK_NOT_FOUND", "Check the linked caption track in the editor.");
+  if (track.locked) fail("TRACK_LOCKED", "Unlock the linked caption track first.");
+}
+
 // The UI also permits manually grouped overlays; only an explicit source id
 // authorizes a chat operation to move, rebind or remove a title.
 export function applyLinkedCaptions(project, edit, id) {
   if (!edit || !project.textClips?.length) return;
   const { source, review, moved, trimmed, right } = edit;
-  const shifts = new Map(review?.shifted.map(item => [item.id, item.to - item.from]));
+  const shifts = edit.shifts ?? new Map(review?.shifted.map(item => [item.id, item.to - item.from]));
   if (moved) shifts.set(source.id, moved.startTime - source.startTime);
   const tracks = new Map(project.timeline.tracks.map(track => [track.id, track]));
   const removed = new Set();
@@ -65,14 +70,15 @@ export function applyLinkedCaptions(project, edit, id) {
   const titles = project.textClips.flatMap(title => {
     const clipId = title.metadata?.captionSourceClipId;
     if (clipId !== source.id && !shifts.has(clipId)) return [title];
-    const track = tracks.get(title.trackId);
-    if (!track) fail("TRACK_NOT_FOUND", "Check the linked caption track in the editor.");
-    if (track.locked) fail("TRACK_LOCKED", "Unlock the linked caption track first.");
+    assertCaptionTrack(tracks.get(title.trackId));
     let replacements;
     if (shifts.has(clipId)) {
       replacements = [{ ...title, startTime: shiftedCaptionStart(title, shifts.get(clipId)) }];
-    } else if (trimmed) replacements = trimCaption(title, source, trimmed);
-    else if (right) replacements = splitCaption(title, right, id);
+    } else if (trimmed) {
+      if (edit.shifts && source.inPoint === trimmed.inPoint && title.startTime >= source.startTime &&
+          title.startTime + title.duration <= source.startTime + trimmed.duration) return [title];
+      replacements = trimCaption(title, source, trimmed);
+    } else if (right) replacements = splitCaption(title, right, id);
     else replacements = [];
     if (replacements[0] === title) return [title];
     removed.add(title.id);

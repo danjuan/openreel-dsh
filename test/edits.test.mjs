@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planEdit } from "../src/edits/index.js";
+import { assertRippleTarget, planEdit, planRippleTrim } from "../src/edits/index.js";
 import { ACTIONS, validateRequest } from "../src/edits/request.js";
 import { validateDraft } from "../editor/packages/core/src/pi-draft-format.mjs";
 
@@ -107,6 +107,189 @@ test("source trim bounds and timeline split coordinates are distinct, including 
   assert.deepEqual(trimmed.result.tracks[0].clips[0],
     { id: right.id, mediaId: "green", startTime: 1, duration: 4, inPoint: 6, outPoint: 10 });
   checkRecord(trimmed.project, 4);
+});
+
+function rippleSample() {
+  const options = ids();
+  let p = empty();
+  for (const inPoint of [0, 3, 5]) {
+    p = planEdit(p, 1, { action: "insert", expectedRevision: 1, mediaId: "red", inPoint, duration: 5 }, options).project;
+  }
+  const [track] = p.timeline.tracks;
+  const [a, b, c] = track.clips;
+  b.volume = 0.25;
+  b.transform.scale = { x: 1.2, y: 1.2 };
+  b.effects.push({ id: "fx", type: "contrast", params: { value: 0.7 }, enabled: true });
+  track.groupId = "subtitled";
+  p.timeline.tracks.push({ ...track, id: "cc", role: "captions", clips: [] });
+  const cue = (id, owner, startTime, duration) => ({
+    id, trackId: "cc", startTime, duration, text: id, style: { fontSize: 24 },
+    metadata: { captionSourceClipId: owner.id },
+  });
+  p.textClips = [
+    cue("first", a, 1, 2), cue("head", b, 5, 1), cue("cross", b, 6, 1.05),
+    cue("tail", b, 7.5, 2), cue("next", c, 10.5, 1),
+    { id: "independent", text: "Title", trackId: "cc", startTime: 6, duration: 4 },
+  ];
+  return p;
+}
+
+test("ripple trims a nonzero source in-point and moves only the affected media and explicit captions", () => {
+  const p = rippleSample();
+  const snapshot = structuredClone(p);
+  const [a, b, c] = p.timeline.tracks[0].clips;
+  assertRippleTarget(p, b.id);
+  const next = planRippleTrim(p, b.id, "start", 2);
+  assert.deepEqual(p, snapshot);
+  assert.equal(next.mediaLibrary, p.mediaLibrary);
+  assert.equal(next.timeline.duration, 13);
+  assert.deepEqual(next.timeline.tracks[0].clips, [
+    a, { ...b, inPoint: 5, duration: 3 }, { ...c, startTime: 8 },
+  ]);
+  assert.equal(next.timeline.tracks[0].clips[0], a);
+  const [first, cross, tail, following, independent] = next.textClips;
+  assert.equal(next.textClips.length, 5);
+  assert.equal(first, p.textClips[0]);
+  assert.equal(independent, p.textClips[5]);
+  assert.ok(Math.abs(cross.duration - 0.05) < 1e-9);
+  assert.deepEqual({ ...cross, duration: 0.05 }, { ...p.textClips[2], startTime: 5, duration: 0.05 });
+  assert.deepEqual(tail, { ...p.textClips[3], startTime: 5.5 });
+  assert.deepEqual(following, { ...p.textClips[4], startTime: 8.5 });
+  checkRecord(next, 2);
+});
+
+test("an ordinary head trim of the second same-named video leaves the next clip and caption in place", () => {
+  const p = rippleSample();
+  const [a, b, c] = p.timeline.tracks[0].clips;
+  p.mediaLibrary.items[1].name = p.mediaLibrary.items[0].name;
+  b.mediaId = "green";
+  const { result } = planEdit(p, 3, { action: "read" });
+  const target = result.tracks[0].clips[1];
+  assert.equal(target.id, b.id);
+  const { project } = planEdit(p, 3, {
+    action: "trim", expectedRevision: result.revision, clipId: target.id, inPoint: target.inPoint + 2,
+  });
+  assert.deepEqual(project.timeline.tracks[0].clips, [a, { ...b, inPoint: 5, duration: 3 }, c]);
+  assert.equal(project.timeline.duration, 15);
+  assert.deepEqual(project.textClips.find(t => t.id === "next"), p.textClips[4]);
+  assert.equal(project.textClips.find(t => t.id === "tail").startTime, 5.5);
+  assert.equal(project.textClips.some(t => t.id === "head"), false);
+});
+
+test("end ripple preserves existing gaps, unaffected cues and a longer independent audio bed", () => {
+  const p = rippleSample();
+  const [track] = p.timeline.tracks;
+  const [a, b, c] = track.clips;
+  c.startTime += 1.5;
+  p.textClips[4].startTime += 1.5;
+  p.mediaLibrary.items.push({ id: "sound", type: "audio", metadata: { duration: 20 } });
+  const bed = { ...track, groupId: undefined, id: "music", type: "audio", locked: true, clips: [
+    { ...a, id: "bed", mediaId: "sound", trackId: "music", duration: 20, outPoint: 20 },
+  ] };
+  p.timeline.tracks.push(bed);
+  const next = planRippleTrim(p, b.id, "end", 2);
+  assert.equal(next.timeline.duration, 20);
+  assert.equal(next.timeline.tracks[2], bed);
+  assert.deepEqual(next.timeline.tracks[0].clips, [
+    a, { ...b, outPoint: 6, duration: 3 }, { ...c, startTime: 9.5 },
+  ]);
+  assert.equal(next.textClips[1], p.textClips[1]);
+  assert.equal(next.textClips[2], p.textClips[2]);
+  assert.deepEqual(next.textClips[3], { ...p.textClips[3], duration: 0.5 });
+  assert.deepEqual(next.textClips[4], { ...p.textClips[4], startTime: 10 });
+  bed.locked = false;
+  assert.equal(planRippleTrim(p, "bed", "end", 0.25).timeline.duration, 19.75);
+});
+
+test("fractional ripple joins adjacent clips exactly even when their storage order differs", () => {
+  const p = rippleSample();
+  const [track] = p.timeline.tracks;
+  const [a, b, c] = track.clips;
+  Object.assign(a, { duration: 0.1, outPoint: 0.1 });
+  Object.assign(b, { startTime: 0.1, duration: 0.3, outPoint: 3.3 });
+  c.startTime = 0.4;
+  track.clips.reverse();
+  p.textClips = [{ ...p.textClips[4], startTime: c.startTime }];
+  const next = planRippleTrim(p, b.id, "end", 0.2);
+  const [moved, trimmed] = next.timeline.tracks[0].clips;
+  assert.equal(moved.startTime, trimmed.startTime + trimmed.duration);
+  assert.equal(next.textClips[0].startTime, moved.startTime);
+});
+
+test("ripple treats unlinked audio from a video and a standalone audio source alike", () => {
+  const p = rippleSample();
+  const track = p.timeline.tracks[0];
+  track.type = "audio";
+  p.mediaLibrary.items.push({ id: "wav", type: "audio", metadata: { duration: 12 } });
+  const [a, b, c] = track.clips;
+  a.mediaId = c.mediaId = "wav";
+  b.metadata = { audioOnly: true };
+  assertRippleTarget(p, b.id);
+  const next = planRippleTrim(p, b.id, "start", 2);
+  assert.deepEqual(next.timeline.tracks[0].clips, [
+    a, { ...b, inPoint: 5, duration: 3 }, { ...c, startTime: 8 },
+  ]);
+});
+
+test("ripple refuses either side of an old split with captions still bound to the left", () => {
+  const p = rippleSample();
+  const [a, b] = p.timeline.tracks[0].clips;
+  p.textClips[2].metadata.captionSourceClipId = a.id;
+  const original = structuredClone(p);
+  for (const id of [a.id, b.id]) {
+    assert.throws(() => assertRippleTarget(p, id), { code: "CAPTION_OUT_OF_RANGE" });
+    assert.throws(() => planRippleTrim(p, id, "end", 1), { code: "CAPTION_OUT_OF_RANGE" });
+    assert.deepEqual(p, original);
+  }
+});
+
+test("ripple discovery and application both reject unsafe followers before exposing any edit", () => {
+  for (const [code, change] of [
+    ["TRACK_LOCKED", (p, track) => { track.locked = true; }],
+    ["TRACK_LOCKED", p => {
+      p.timeline.tracks[1].locked = true;
+      p.textClips = [p.textClips[4]]; // Only the following clip has captions.
+    }],
+    ["TRACK_NOT_FOUND", p => { p.textClips[4].trackId = "gone"; }],
+    ["INVALID_EDIT", (p, track, c) => { c.id = track.clips[1].id; }],
+    ["OVERLAP", (p, track, c) => { c.startTime -= 0.1; }],
+    ["UNSUPPORTED", (p, track, c) => { c.speed = 2; }],
+    ["UNSUPPORTED", (p, track, c) => { c.reversed = true; }],
+    ["UNSUPPORTED", (p, track, c) => { c.metadata = { audioDetached: true }; }],
+    ["UNSUPPORTED", (p, track, c) => { c.metadata = { audioOnly: true }; }],
+    ["UNSUPPORTED", (p, track, c) => { track.transitions.push({ clipAId: c.id }); }],
+    ["UNSUPPORTED", (p, track, c) => { c.automation = { pan: [{ time: 1, value: 0 }] }; }],
+    ["UNSUPPORTED", (p, track, c) => { c.keyframes = [{ time: 1 }]; }],
+    ["UNSUPPORTED", (p, track, c) => { c.transform.motionPath = { points: [] }; }],
+    ["UNSUPPORTED", (p, track, c) => { c.emphasisAnimation = { type: "pulse" }; }],
+    ["UNSUPPORTED", (p, track) => { p.textClips[5].trackId = track.id; }],
+    ["UNSUPPORTED", (p, track) => { p.nestedInstances = [{ trackId: track.id }]; }],
+  ]) {
+    const p = rippleSample();
+    const [track] = p.timeline.tracks;
+    const [, b, c] = track.clips;
+    change(p, track, c);
+    const original = structuredClone(p);
+    assert.throws(() => assertRippleTarget(p, b.id), { code });
+    assert.throws(() => planRippleTrim(p, b.id, "start", 2), { code });
+    assert.deepEqual(p, original);
+  }
+});
+
+test("ripple cannot delete a whole clip, introduce an empty range or guess an invalid edge", () => {
+  const p = rippleSample();
+  const b = p.timeline.tracks[0].clips[1];
+  const original = structuredClone(p);
+  const trim = (edge, seconds) => planRippleTrim(p, b.id, edge, seconds);
+  for (const value of [0, 0.0001, -1, Infinity, NaN, "1"]) {
+    assert.throws(() => trim("start", value), { code: "INVALID_ARGUMENT" });
+  }
+  for (const value of [5, 4.9999999, 5.1]) {
+    assert.throws(() => trim("end", value), { code: "INVALID_EDIT" });
+  }
+  assert.throws(() => trim("left", 1), { code: "INVALID_ARGUMENT" });
+  assert.throws(() => planRippleTrim(p, "unknown", "start", 1), { code: "CLIP_NOT_FOUND" });
+  assert.deepEqual(p, original);
 });
 
 test("default still duration, explicit destination track and overlap protection", () => {

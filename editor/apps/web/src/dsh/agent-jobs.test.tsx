@@ -464,6 +464,50 @@ it("restores automatic progress silently and resumes only the remaining 22 secon
   expect(session.getCaptionTasks()).toHaveLength(0);
 });
 
+it.each(["move", "trim"])("checks a 60s speech checkpoint after ripple %s and separates subtitle undo", async change => {
+  const p = project(60);
+  const task = { ...taskFor(p), automatic: true, batches: [{ start: 0, end: 60 }], completed: [],
+    partial: { nextStart: 20, cues: preview.cues } };
+  const track = p.timeline.tracks[0];
+  track.clips.unshift({ ...createClip("source", track.id, 0, 2), id: "intro" });
+  const { bridge, commit } = await open(p, task);
+  const agent = createAgentEditor(session);
+  const moving = change === "move";
+  const edit = (operation: string, params = {}) => agent.execute({
+    action: "operate", operation, params, expectedRevision: session.getState().revision,
+  }, call());
+  try {
+    await edit("clip.rippleTrim", { clipId: moving ? "intro" : "clip", edge: "start", seconds: 1 });
+    const clip = () => store().getClip("clip")!;
+    expect(clip()).toMatchObject({ startTime: moving ? 1 : 2, inPoint: moving ? 0 : 1 });
+    await edit("undo");
+    expect(clip()).toMatchObject({ startTime: 2, inPoint: 0, duration: 60 });
+    await edit("redo");
+    expect(bridge.transcribe).not.toHaveBeenCalled();
+    expect(commit).toHaveBeenCalledTimes(3);
+    const parts = vi.spyOn(audio, "extractCaptionBatch").mockResolvedValue([0, 20, 40].map(start =>
+      ({ start, audio: new Uint8Array([start]), pauses: [], hasSignal: () => true })));
+    vi.mocked(bridge.transcribe).mockResolvedValue(preview);
+    const request = moving ? { action: "job", jobId: task.jobId, operation: "resume" }
+      : { ...command, expectedRevision: 6, language: task.language };
+    await manager.execute(request, automaticCall());
+    await waitFor(async () => expect(await status()).toMatchObject({ status: "completed", savedRevision: 7 }));
+    expect(parts.mock.calls[0][0].inPoint).toBe(moving ? 0 : 1);
+    expect(parts.mock.calls[0][3]).toEqual({ start: 0, end: moving ? 60 : 59 });
+    expect(vi.mocked(bridge.transcribe).mock.calls.map(args => args[1][0])).toEqual(moving ? [20, 40] : [0, 20, 40]);
+    expect(store().getAllTextClips().map(c => c.startTime)).toEqual(moving ? [1.2, 21.2, 41.2] : [2.2, 22.2, 42.2]);
+    expect(commit).toHaveBeenCalledTimes(4);
+    await edit("undo");
+    expect(store().getAllTextClips()).toHaveLength(0);
+    expect(clip()).toMatchObject({ startTime: moving ? 1 : 2, inPoint: moving ? 0 : 1 });
+    await edit("undo");
+    expect(clip()).toMatchObject({ startTime: 2, inPoint: 0, duration: 60 });
+    expect(bridge.transcribe).toHaveBeenCalledTimes(moving ? 2 : 3);
+  } finally {
+    agent.dispose();
+  }
+});
+
 it("resumes a partially recognized automatic batch without an extra approval, upload or revision", async () => {
   const p = project(60);
   const task = { ...taskFor(p), automatic: true, batches: [{ start: 0, end: 60 }], completed: [],

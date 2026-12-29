@@ -150,12 +150,33 @@ the actual edits. The mention alone never grants file or subtitle permissions.
    This does not delete the original file. Chat edits share manual undo and
    redo history. Save manual undo changes before closing the editor.
 
+### Ripple trim
+
+Right-click a normal-speed video or audio clip, choose **Ripple trim…**
+(**裁短并接上…**), choose the start or end, and enter the seconds to
+remove. Check the remaining length, then apply or cancel. For example, send
+“剪掉第二段视频开头 2 秒，后面接上” to do the same thing in chat.
+The clip keeps its place and gain. Later clips on that track move earlier by
+the removed duration. Existing gaps remain. Explicitly linked captions follow
+their clips and are cropped at the new boundaries. Other tracks stay put.
+Save manual edits before closing. One undo restores the entire ripple trim,
+including affected captions. Generating new captions is a separate stage.
+
+Use a non-overlapping track of one media type. The edit checks the target,
+all affected followers, and their linked caption tracks. Audio-only clips
+count as audio even when sourced from video. Check any linked caption
+outside its original clip before retrying, especially on older splits.
+Resolve locked tracks, missing media, dependent transitions, linked audio, custom timing,
+fades or animations first. The whole edit stops if synchronization is unsafe.
+To keep later clips at the same time, use ordinary trim.
+
 ### Native operations
 
 | Goal | Tool calls and verification |
 | --- | --- |
 | Current message files | `inputs` → `read` → `import_media(inputId)` → `insert(mediaId,inputId)`. Reuse the same input ID on retries. Omit it to deliberately insert another copy. |
 | Timeline | `read`, `insert`, `trim`, `split`, `move`, `delete`, `ripple_delete`. Deletion requires owner confirmation. Explicitly linked titles follow supported source edits. |
+| Ripple trim | `operate` with `operation: "clip.rippleTrim"`, `params: {clipId, edge: "start", seconds: 2}` and the latest `expectedRevision`. Use `"end"` for the tail. Remove at least 0.001 s and leave a non-empty clip. Check availability with `inspect operations` and the clip ID, then verify source bounds, later clip times and duration with `read` and `inspect items`. |
 | Captions | `caption_start` with `clipId` or `clipIds` (1–100 distinct IDs), `expectedRevision` and optional `language` returns a job ID. Use `job` with `status`, `cancel` or `resume`. Manual review also offers `settings`, `listen` (one-based index), `download` or `clear`. Blocking `auto_caption` supports one clip. |
 | Inspect | `inspect` with `state`, `operations`, `items`, `media`, `tracks`, `markers`, `shortcuts`, `controls` or `history`. Use `query`, `clipId`, `trackId` where relevant and follow `nextOffset` using `offset`. |
 | Edit | `operate` with a listed operation and named `params`. Use `media.replace` to relink, `captions.importFile` for SRT/VTT and `color.loadLUT` for .cube/.3dl. `timeBase` defaults to clip-relative seconds when a clip is supplied, otherwise project time. |
@@ -164,6 +185,11 @@ the actual edits. The mention alone never grants file or subtitle permissions.
 | Export | `export` with `plan`, `start`, `status` or `cancel`. Check effective settings, adjustments and job ID. A browser download request does not establish that the file reached disk. |
 
 Every edit and export start needs `expectedRevision` from the latest result.
+For instructions tied to the selected clip, read `inspect state` first.
+Pass the sole selected ID and top-level `requireSelected: true` with
+`trim`, `split`, `move`, `delete`, `ripple_delete` or `operate` using
+`params.clipId`. A changed selection cancels the pending edit even if
+the draft revision is unchanged. Do not reselect a clip to force a retry.
 On a conflict, read again before retrying. View changes do not advance the
 revision. An unchanged result does not prove a requested edit took effect.
 Chat can split a consistent speed curve or freeze at an absolute timeline time.

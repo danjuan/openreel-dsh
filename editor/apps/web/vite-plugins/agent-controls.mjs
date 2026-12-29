@@ -44,7 +44,8 @@ export function controlsIn(file, source, annotate = false) {
         const label = labels.map(k => text(attrs.get(k)?.initializer)).find(Boolean) ||
           (ts.isJsxElement(n.parent) && text(n.parent.children.find(ts.isJsxText))) || "";
         const desc = [tag, label.slice(0, 65), events.join("+")].filter(Boolean).join(" ");
-        const target = section ? "workspace.section" :
+        const target = component === "RippleTrimDialog" || tag === "RippleTrimDialog" ? "clip.rippleTrim" :
+          section ? "workspace.section" :
           file.endsWith("/dsh/CloudCaptions.tsx") ? "caption_start/job + user" :
           file.endsWith("/dsh/main.tsx") && /captionProgress|dsh-caption-progress/.test(text(n)) ? "caption_start/job" :
           file.endsWith("/dsh/main.tsx") ? "draft.recovery + user" :
@@ -58,7 +59,9 @@ export function controlsIn(file, source, annotate = false) {
         ts.isStringLiteral(n.elements[0]) && file.endsWith("/useKeyboardShortcuts.ts")) {
       put(n.elements[0].text, "shortcut", text(n));
     } else if (ts.isPropertyAssignment(n) && /^on[A-Z]/.test(text(n.name))) {
-      put(text(n.name), "controls via component", text(n));
+      const ripple = (component === "ClipContextMenu" && text(n.initializer) === "onRippleTrim") ||
+        (component === "ClipComponent" && text(n.name) === "onRippleTrim");
+      put(text(n.name), ripple ? "clip.rippleTrim" : "controls via component", text(n));
     } else if (ts.isCallExpression(n) && text(n.expression).endsWith(".addEventListener") &&
         ts.isStringLiteral(n.arguments[0] ?? n) && /^(mouse|drag|pointer|click|dblclick|contextmenu|key|drop|wheel|touch|input|change)/.test(n.arguments[0].text)) {
       put(text(n.expression) + " " + n.arguments[0].text, "controls via component", text(n));

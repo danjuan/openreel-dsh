@@ -1,6 +1,9 @@
 import { v4 as uuidv4 } from "uuid";
 import type { StoreApi } from "zustand";
-import type { Action } from "@openreel/core";
+import { speedForClip, splitClipAt, type Action, type ActionResult } from "@openreel/core";
+import { planEdit } from "../../../../../../src/edits/index.js";
+import { piEditorLabel, usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
+import { toast } from "../notification-store";
 import type { ProjectState } from "../project-store";
 import { moveClipsTogether, moveLinkedAudio, separateClipAudio, unlinkClipAudio } from "./linked-audio";
 import { calculateTimelineDuration } from "./index";
@@ -169,8 +172,36 @@ export function createClipSlice(set: Set, get: Get): ClipSlice {
       return result;
     },
 
-    splitClip: async (clipId: string, time: number) => {
-      const { project, actionExecutor } = get();
+    splitClip: async (clipId: string, time: number): Promise<ActionResult> => {
+      const { project, actionExecutor, getFullProject, applyTrackEdit } = get();
+      const before = getFullProject();
+      if (before.textClips?.some(title => title.metadata?.captionSourceClipId === clipId)) {
+        // The local snapshot is planned and applied synchronously. Keep both
+        // halves and their caption ownership in one undoable track edit.
+        let plan: ReturnType<typeof planEdit>;
+        try {
+          plan = planEdit(before, 0, { action: "split", expectedRevision: 0, clipId, time }, {
+            id: uuidv4,
+            splitRetimed(clip, at, rightId) {
+              const duration = speedForClip(clip).getEffectiveDuration(clip.id);
+              if (!Number.isFinite(duration) || Math.abs(duration - clip.duration) > 1e-6) return;
+              return splitClipAt(clip, at, rightId);
+            },
+          });
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error)) throw error;
+          const locked = error.code === "TRACK_LOCKED";
+          const message = zh()
+            ? locked ? "请先解锁片段和关联字幕所在的轨道。" : "请检查素材、分割位置和关联片段。"
+            : error.message;
+          toast.error(zh() ? "无法同步拆分字幕" : "Cannot split linked captions", message);
+          return { success: false, error: { code: locked ? "TRACK_LOCKED" : "INVALID_PARAMS", message } };
+        }
+        const after = plan.project!;
+        const captions = plan.captionEdit && { ...plan.captionEdit, before, after };
+        applyTrackEdit(after.timeline.tracks, piEditorLabel("Split"), after.modifiedAt, captions);
+        return { success: true };
+      }
       const action: Action = {
         type: "clip/split",
         id: uuidv4(),

@@ -1,6 +1,6 @@
 import React from "react";
 import { separatePiDraftAudio } from "../../../pi/environment";
-import { piEditorLabel } from "../../../pi/editor-copy";
+import { piEditorLabel, usePiEditorCopy } from "../../../pi/editor-copy";
 import type { ToolcraftContextMenuOption as ContextMenuOption } from "@openreel/ui";
 import {
   Copy,
@@ -27,13 +27,16 @@ interface ClipContextMenuProps {
   clip: Clip;
   track: Track;
   onClose?: () => void;
+  onRippleTrim?: () => void;
 }
 
 export function useClipContextMenuItems({
   clip,
   track,
   onClose,
+  onRippleTrim,
 }: ClipContextMenuProps): ContextMenuOption[] {
+  const t = usePiEditorCopy();
   const {
     copyClips,
     duplicateClip,
@@ -185,6 +188,15 @@ export function useClipContextMenuItems({
       onClick: handleCloseGap,
     },
   ];
+
+  if (onRippleTrim && (isVideo || isAudio)) {
+    items.push({
+      label: t("Ripple trim…"),
+      icon: <Scissors size={14} aria-hidden />,
+      isDisabled: track.locked || clip.duration <= 0.001 || hasAudioLink(clip),
+      onClick: onRippleTrim,
+    });
+  }
 
   if (isVideo || isImage) {
     items.push({

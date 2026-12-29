@@ -112,6 +112,7 @@ export function collect() {
   for (const path of ["operation-schema.ts","agent-export.ts","agent-jobs.ts","automatic-captions.ts"]) {
     add("definition "+path, "editor", read(web+"dsh/"+path), path === "operation-schema.ts" ? "agent-editor.test.ts" : "agent-jobs.test.tsx");
   }
+  add("definition ripple-trim.ts", "editor", read(web+"dsh/ripple-trim.ts"), "edit-operations.test.ts");
   const jobs = read(web+"dsh/agent-jobs.test.tsx");
   for (const op of ["status","cancel","listen","download","resume","clear","settings","start","plan"]) {
     if (!jobs.includes('"'+op+'"')) errors.push("Missing job or export test: "+op);
@@ -146,10 +147,11 @@ export function collect() {
           errors.push(path+" "+name+" missing "+op);
         }
         if (target === "shortcut" && !definitions.delete(name)) errors.push("Missing shortcut definition: "+name);
-        const test = target === "workspace.section" ? "view-operations" :
+        const test = target === "clip.rippleTrim" ? "agent-timeline-parity" :
+          target === "workspace.section" ? "view-operations" :
           target === "shortcut" ? "agent-shortcuts" : target.includes("caption_start") ? "agent-jobs" :
           target.includes("draft.") ? "agent-editor" : target.includes("input +") ? "agent-files" : "agent-controls";
-        add(path.slice(7)+" "+name,target,code,test+".test."+(test === "agent-jobs" ? "tsx" : "ts"));
+        add(path.slice(7)+" "+name,target,code,test+".test."+(["agent-jobs","agent-timeline-parity"].includes(test) ? "tsx" : "ts"));
       }
     }
   }

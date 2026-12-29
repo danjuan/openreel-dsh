@@ -81,7 +81,11 @@ async function testEditor(url) {
   assert.equal(choosers.length, 1)
   assert.equal(await editor.getByRole('button', { name: '跳过引导' }).count(), 0)
   assert.match(await tools.getByRole('status').innerText(), /未保存/)
-  await editor.getByRole('img', { name: 'one.mp4' }).dblclick()
+  // Hover shows an action overlay over the image. Double-click the actual
+  // thumbnail control away from its Add and Delete buttons.
+  const thumbnail = editor.getByRole('img', { name: 'one.mp4', exact: true })
+  await thumbnail.waitFor()
+  await thumbnail.locator('..').dblclick({ position: { x: 12, y: 12 } })
   await editor.getByRole('button', { name: '匹配视频', exact: true }).click()
   await timeline.getByText('one.mp4').first().waitFor()
   const original = await frame.elementHandle()

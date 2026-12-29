@@ -11,6 +11,7 @@ import {
   getClipWaveformBarAmplitudes,
 } from "./utils";
 import { useClipContextMenuItems } from "./ClipContextMenu";
+import { RippleTrimDialog } from "./RippleTrimDialog";
 import { toast } from "../../../stores/notification-store";
 import { getTransitionBridge } from "../../../bridges/transition-bridge";
 import {
@@ -125,7 +126,8 @@ export const ClipComponent = React.memo(function ClipComponent({
     startY: 0,
   });
   const clipRef = useRef<HTMLDivElement>(null);
-  const contextMenuItems = useClipContextMenuItems({ clip, track });
+  const [rippleTrimOpen, setRippleTrimOpen] = useState(false);
+  const contextMenuItems = useClipContextMenuItems({ clip, track, onRippleTrim: () => setRippleTrimOpen(true) });
   const moveCommitRafRef = useRef<number | null>(null);
   const pendingCommitRef = useRef<(() => void) | null>(null);
 
@@ -726,7 +728,8 @@ export const ClipComponent = React.memo(function ClipComponent({
   const isApplyingEffect = effectApplicationClipId === clip.id;
 
   return (
-    <ContextMenu items={contextMenuItems} menuWidth={220} size="sm">
+    <>
+      <ContextMenu items={contextMenuItems} menuWidth={220} size="sm">
         <div
           ref={clipRef}
           role="button"
@@ -972,6 +975,8 @@ export const ClipComponent = React.memo(function ClipComponent({
       )}
 
         </div>
-    </ContextMenu>
+      </ContextMenu>
+      {rippleTrimOpen && <RippleTrimDialog clip={clip} name={clipName} close={() => setRippleTrimOpen(false)} />}
+    </>
   );
 });

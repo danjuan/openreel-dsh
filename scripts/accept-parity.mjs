@@ -76,7 +76,7 @@ writeFileSync(result('final/inspector/comparison.json'),JSON.stringify(compariso
 console.log('Preview pixel matches',comparison.exact,'/',comparison.cases)
 assert.equal(comparison.exact,comparison.cases,'A manual and Agent preview differ')
 const scenarios=read('final/timeline/timeline.json')
-assert.ok(scenarios.length>=12)
+assert.ok(scenarios.length>=13)
 for(const row of scenarios)assert.equal(row.status,'passed',row.name)
 const evidence = {
   'timeline-views':'timeline.maximize timeline.zoom timeline.snap timeline.trackHeight timeline.scroll',
@@ -85,6 +85,7 @@ const evidence = {
   'context-duplicate-selection':'clip.duplicate selection.set',
   'context-split-history':'split undo redo',
   'drag-trim-gap':'move clip.closeGap trim',
+  'ripple-trim':'clip.rippleTrim',
   'media-drop':'insert',
   'reviewed-removal':'delete ripple_delete',
   'track-lock':'track.lock track.hide track.rename',
@@ -95,6 +96,21 @@ for(const [test,names] of Object.entries(evidence)){
   assert.ok(scenarios.find(item=>item.name===test&&Object.keys(item.evidence).length),test)
   include(names,'Chrome '+test)
 }
+const linkedSplit=scenarios.find(item=>item.name==='ripple-trim').evidence['linked-split']
+assert.deepEqual(linkedSplit.manual,[[1,5.5,0.5],[1,6.5,0.5],[2,7,1],[3,11,2]])
+assert.deepEqual(linkedSplit.agent,linkedSplit.manual)
+include('split','Chrome 分割跨界字幕，重开及撤销')
+const ripple=scenarios.find(item=>item.name==='ripple-trim').evidence['clip.rippleTrim']
+assert.equal(ripple.client,proof.client)
+assert.deepEqual(ripple.manual,ripple.agent)
+assert.equal(ripple.original.duration,15)
+assert.equal(ripple.manual.duration,13)
+assert.deepEqual(ripple.manual.video.map(v=>[v.startTime,v.duration,v.inPoint,v.outPoint,v.volume]),
+  [[0,5,0,5,1],[5,3,5,8,0.63],[8,5,8,13,1]])
+assert.deepEqual(ripple.manual.captions.map(c=>[c.startTime,c.duration]),[[5,1],[9,2]])
+assert.deepEqual([ripple.cancelled,ripple.reopenedUndo,ripple.reopenedRedo,ripple.frames],[true,true,true,390])
+assert.deepEqual(preview('final/timeline/ripple-manual.png'),preview('final/timeline/ripple-agent.png'),
+  'Ripple trim previews differ at 8.2 seconds')
 const loop=scenarios.find(item=>item.name==='timeline-loop')?.evidence
 assert.ok(loop.samples.length>1 && loop.manualSamples.length>1)
 for(const key of ['timeline.loop','timeline.thumbnails','timeline.autoScroll','timeline.waveforms']){
@@ -122,13 +138,43 @@ function movie(path,seconds){
 }
 const decoded={}
 for (const [manual,agent,seconds] of [['export/export.mp4','export/agent-mp4.mp4',7],
+  ['final/timeline/ripple-manual.mp4','final/timeline/ripple-agent.mp4',13],
   ['final/render/manual.mp4','final/render/agent.mp4',3]]){
   decoded[manual]=movie(manual,seconds)
   decoded[agent]=movie(agent,seconds)
   assert.deepEqual(decoded[manual],decoded[agent],agent)
 }
 writeFileSync(result('decoded-streams.json'),JSON.stringify(decoded,null,2)+'\n')
-console.log('Decoded video and PCM matched for 210 and 90 frames')
+console.log('Decoded video and PCM matched for 210, 390 and 90 frames')
+// Comparing the two exports alone would miss captions omitted on both paths.
+// In the solid red, green and blue fixture only subtitle glyphs have high luma.
+const frameSize=480*270
+for(const kind of ['manual','agent']){
+  const moviePath=result('final/timeline/ripple-'+kind+'.mp4')
+  const luma=execFileSync('ffmpeg',['-v','error','-i',moviePath,'-an','-pix_fmt','gray','-f','rawvideo','-'],
+    {maxBuffer:frameSize*391})
+  assert.equal(luma.length,frameSize*390)
+  for(let frame=0;frame<390;frame++){
+    let white=0
+    for(let i=frame*frameSize;i<(frame+1)*frameSize;i++)if(luma[i]>175)white++
+    const caption=(frame>=150&&frame<180)||(frame>=270&&frame<330)
+    assert.ok(caption?white>200:white===0,kind+' unexpected subtitle pixels at frame '+frame)
+  }
+}
+console.log('Ripple preview matched and caption visibility verified on every frame of both exports')
+const resume=read('final/ripple-resume/results.json')
+assert.equal(resume.client,proof.client)
+assert.ok(resume.simulated && resume.passed)
+assert.deepEqual(resume.cases.map(row=>row.kind),['move','trim'])
+for (const row of resume.cases){
+  assert.ok(row.pcmMatched && row.noRetransmit)
+  assert.deepEqual([row.checkpoint,row.confirmations],[20,0])
+  assert.deepEqual(row.interrupted,[[0,20],[20,40]])
+  assert.deepEqual(row.resumed,row.kind==='move'?[[20,40],[40,60]]:[[2,22],[22,42],[42,60]])
+  assert.deepEqual(row.intervals,[[8,10],[28,30],[48,50]])
+  assert.deepEqual(row.revisions,[3,4,5,6,7,8,9])
+}
+include('clip.rippleTrim caption_start job undo redo','Chrome 60 秒断点、分阶段撤销和重做，模拟识别',false)
 // The same import offset can affect both the manual and Agent exports.
 // Compare each against independent source decodes, including normal AAC files.
 const sync=read('final/audio-sync/results.json')
@@ -214,6 +260,11 @@ if(process.argv.includes('--live')){
       [2*count+1,count,count,3*count,Array(count).fill(3),Array(count).fill(0),0])
     const undone=multi.events.find(r=>r.name==='batch-undo')
     assert.deepEqual([undone.revision,undone.media,undone.clips,undone.cues],[2*count+2,count,count,0])
+    if(count===3){
+      const restored=multi.events.find(r=>r.name==='ripple-restored')
+      assert.deepEqual([restored.revision,restored.trimmed,restored.shifted],[10,2,2])
+      include('clip.rippleTrim','DSH Web 三段聊天裁剪、重开及撤销',false)
+    }
   }
   for(const [revision,media,clips,cues] of [[1,1,0,0],[2,1,1,0],[3,1,1,3],[4,1,1,3],[5,1,1,3]]){
     assert.ok(live.events.some(r=>r.revision===revision && r.media===media && r.clips===clips && r.cues===cues),revision+'')

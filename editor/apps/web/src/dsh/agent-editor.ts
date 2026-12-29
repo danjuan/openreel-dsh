@@ -1,4 +1,5 @@
 import { validateRequest } from "../../../../../src/edits/request.js";
+import { assertRippleTarget, clipMediaType } from "../../../../../src/edits/index.js";
 import { useProjectStore } from "../stores/project-store";
 import { useUIStore } from "../stores/ui-store";
 import { keyboardShortcuts } from "../services/keyboard-shortcuts";
@@ -22,7 +23,7 @@ import type { Call } from "./review";
 
 type Editor = Awaited<ReturnType<typeof createSession>>;
 type Command = {
-  action: string; operation?: string; params?: Args; expectedRevision?: number;
+  action: string; operation?: string; params?: Args; expectedRevision?: number; requireSelected?: boolean;
   offset?: number; query?: string; clipId?: string; trackId?: string;
 };
 const store = useProjectStore.getState;
@@ -53,7 +54,7 @@ function timelineItems(command: Command) {
       const shape = shapes.get(id), sticker = stickers.get(id), svg = vectors.get(id);
       const owner = clip ?? shape ?? sticker ?? svg ?? text;
       const duck = clip?.metadata?.audioDucking;
-      const type = clip ? media.get(clip.mediaId) : kind === "media" ? null : kind;
+      const type = clip ? clipMediaType(clip, media.get(clip.mediaId)) : kind === "media" ? null : kind;
       const fx = (items: NonNullable<typeof clip>["effects"] = []) => items.map(({ id,type,enabled,params,metadata }) => ({
         id,type,enabled,previewBypass:metadata?.previewBypass === true, settings:Object.fromEntries(Object.entries(params ?? {}).filter(([,v]) =>
           typeof v === "boolean" || typeof v === "number" || typeof v === "string" && /^#[0-9a-f]{3,8}$/i.test(v))),
@@ -122,6 +123,7 @@ function assertTargets(name: string, params: Args, op: Operation) {
   if (params.clipId && (name.startsWith("speed.") || name === "clip.speed" || name === "clip.reverse")) {
     assertSpeedEditable(String(params.clipId));
   }
+  if (name === "clip.rippleTrim" && params.clipId) assertRippleTarget(project, String(params.clipId));
 }
 
 function checkOutcome(result: unknown) {
@@ -270,16 +272,39 @@ export function createAgentEditor(editor: Editor) {
       ...(result && typeof result === "object" && "id" in result && typeof result.id === "string" ? {id:result.id} : {}) };
   }
 
+  function dispatch(command: Command, call: Call) {
+    switch(command.action) {
+      case "inspect": return inspect(command);
+      case "operate": return operate(command,call);
+      case "auto_caption": return call.captionIntent ? jobs.execute(command,call) : editor.execute(command,call);
+      case "caption_start": case "job": case "export": return jobs.execute(command,call);
+      default: controls.reset(); return editor.execute(command,call);
+    }
+  }
+
   return {
     async execute(raw: unknown, call: Call) {
       const command = structuredClone(raw) as Command;
       validateRequest(command);
-      switch(command.action) {
-        case "inspect": return inspect(command);
-        case "operate": return operate(command,call);
-        case "auto_caption": return call.captionIntent ? jobs.execute(command,call) : editor.execute(command,call);
-        case "caption_start": case "job": case "export": return jobs.execute(command,call);
-        default: controls.reset(); return editor.execute(command,call);
+      if (!command.requireSelected) return dispatch(command, call);
+      // Selection is a view change, so the draft revision alone cannot protect
+      // a request about "this clip". Invalidate it even if the user switches back.
+      const target = command.action === "operate" ? command.params?.clipId : command.clipId;
+      const matches = () => {
+        const selected = useUIStore.getState().selectedItems;
+        return selected.length === 1 && selected[0].id === target;
+      };
+      const changed = new Error("Selection changed. Inspect the selection again before editing.");
+      if (!matches()) throw changed;
+      const guard = new AbortController();
+      const signal = AbortSignal.any([call.signal, guard.signal]);
+      const unsubscribe = useUIStore.subscribe(() => { if (!matches()) guard.abort(); });
+      try {
+        return await dispatch(command, { ...call, signal });
+      } catch (error) {
+        throw guard.signal.aborted ? changed : error;
+      } finally {
+        unsubscribe();
       }
     },
     dispose() { jobs.dispose(); controls.reset(); },

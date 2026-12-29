@@ -186,6 +186,28 @@ async function verifyBatch(reopen) {
   assert.deepEqual(undone,beforeSave.map(clip=>({...clip,revision:committed+1})))
   record('batch-undo',summary(undone))
   await saveEvidenceShot('03-batch-undone')
+  if (three) {
+    // Keep the batch undo above a separate assertion. The next chat turn has
+    // no attachment and must edit the saved clips, not import them again.
+    await reopen(committed+1)
+    await send('剪掉第二段视频开头 2 秒，后面接上。第一段和第三段的内容保持不变，整个裁剪能一次撤销。')
+    const revision=committed+2
+    await waitFor('chat-ripple',d=>d.revision>=revision)
+    const edited=await states()
+    const [first,middle,last]=undone
+    assert.deepEqual(edited[0],{...first,revision})
+    assert.deepEqual(edited[1],{...middle,revision,offset:middle.offset+2,length:middle.length-2})
+    assert.ok(Math.abs(edited[2].start-last.start+2)<1e-6)
+    assert.ok(Math.abs(edited[2].start-edited[1].start-edited[1].length)<1e-6)
+    assert.deepEqual(edited[2],{...last,revision,start:edited[2].start})
+    await saveEvidenceShot('04-ripple')
+    await reopen(revision)
+    assert.deepEqual(await states(),edited)
+    await send('只撤销刚才这次裁剪，恢复三段原来的位置和时长。')
+    await waitFor('chat-ripple-undo',d=>d.revision>revision)
+    assert.deepEqual(await states(),undone.map(clip=>({...clip,revision:revision+1})))
+    record('ripple-restored',{revision:revision+1,trimmed:2,shifted:2})
+  }
 }
 try{
   const paths=names.map((name,i)=>{

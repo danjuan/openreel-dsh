@@ -2,11 +2,40 @@
 // The only programmatic editor API used here is the packaged public bridge.
 // Mouse, keyboard and drop events run through the mounted React controls.
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { runAcceptance } from './accept-fixture.mjs'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { importSample, runAcceptance } from './accept-fixture.mjs'
 
-await runAcceptance('timeline', async ({ page, editor, execute, read, frame, open, reset, dir }) => {
+// A [0,5), B [3,8), C [8,13) overlap in the source, not on the timeline.
+// Trimming two seconds from B should restore the original red/green/blue cuts.
+function verifyRippleMovie(file) {
+  const decode = (...args) => execFileSync('ffmpeg', ['-v','error','-i',file,...args,'-'],
+    { maxBuffer: 4 * 1024 * 1024 })
+  const rgb = decode('-an','-vf','scale=2:2','-pix_fmt','rgb24','-f','rawvideo')
+  assert.equal(rgb.length, 390 * 12)
+  for (let frame = 0; frame < 390; frame++) {
+    const color = frame < 150 ? 0 : frame < 240 ? 1 : 2
+    const pixel = rgb.subarray(frame * 12, frame * 12 + 3)
+    assert.ok(pixel[color] > 90 && pixel[color] === Math.max(...pixel), 'Wrong color at frame ' + frame)
+  }
+  const audio = decode('-vn','-ac','1','-ar','48000','-f','f32le')
+  assert.equal(audio.length, 13 * 48000 * 4)
+  const rms = second => {
+    let sum = 0
+    for (let i = 0; i < 48000; i++) sum += audio.readFloatLE((second * 48000 + i) * 4) ** 2
+    return Math.sqrt(sum / 48000)
+  }
+  const level = rms(1)
+  assert.ok(level > 0.01)
+  assert.ok(Math.abs(rms(6) / level - 0.63) < 0.02, 'The manual gain on B was lost')
+  assert.ok(Math.abs(rms(10) / level - 1) < 0.02, 'The gain on C changed')
+  return rgb.length / 12
+}
+
+await runAcceptance('timeline', async ({ page, editor, execute, read, frame, open, reset, dir, scope, sample }) => {
+  const client = createHash('sha256').update(await readFile(join(process.env.OPENREEL_PACKAGE || 'dist','client.js'))).digest('hex')
   const results = []
   const lanes = editor.getByTestId('timeline-tracks-scroll')
   const headers = editor.getByTestId('timeline-track-headers-scroll')
@@ -133,12 +162,12 @@ await runAcceptance('timeline', async ({ page, editor, execute, read, frame, ope
     assert.deepEqual(actual, expected, name + ' manual/agent mismatch')
     assert.equal((await inspect()).revision, rev + 3)
   }
-  async function scenario(name, action) {
+  async function scenario(name, action, prepare = reset) {
     const record = { name, evidence:{} }
     evidence = record.evidence
     results.push(record)
     try {
-      const draft = await reset()
+      const draft = await prepare()
       const track = draft.tracks[0]
       await clip.waitFor()
       page.setDefaultTimeout(5500)
@@ -482,6 +511,153 @@ await runAcceptance('timeline', async ({ page, editor, execute, read, frame, ope
     await compare('trim-end', () => drag(clip.locator('.cursor-ew-resize').last(),-100),
       () => command({action:'trim',clipId,duration:2}), state => assert.equal(state.duration,2))
   })
+
+  async function rippleSource() {
+    const home = join(dirname(sample), 'ripple')
+    await mkdir(home)
+    const file = join(home, 'purple.mp4') // importSample's expected media label
+    execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i',
+      'color=red:s=480x270:r=30:d=5[r];color=green:s=480x270:r=30:d=3[g];' +
+      'color=blue:s=480x270:r=30:d=5[b];[r][g][b]concat=n=3:v=1:a=0',
+      '-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=13',
+      '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-movie_timescale','48000',file])
+    const binding = { ...scope, sessionId:'timeline-ripple' }
+    const panel = await open(binding)
+    await importSample(page, panel, file)
+    await save()
+    return { ...await read(), binding }
+  }
+
+  await scenario('ripple-trim', async ({draft, trackId, clipId, mediaId}) => {
+    await command({action:'trim', clipId, duration:5})
+    const insert = inPoint => command({action:'insert', trackId, mediaId, inPoint, duration:5})
+    const b = (await insert(3)).clipId
+    const c = (await insert(8)).clipId
+    await op('captions.import',{clipId:b,
+      text:'1\n00:00:00,500 --> 00:00:01,000\nCut\n\n2\n00:00:01,500 --> 00:00:03,000\nKeep\n'})
+    await op('captions.import',{clipId:c, text:'1\n00:00:01,000 --> 00:00:03,000\nMove\n'})
+    const selectB = async () => {
+      await op('timeline.zoom',{pixelsPerSecond:40})
+      await op('selection.set',{ids:[b]})
+      await flush()
+    }
+    await selectB()
+    const audio = editor.locator('#pi-inspector-pane [data-section-id="clip-audio"]')
+    const header = audio.locator(':scope > [aria-expanded]').first()
+    if (await header.getAttribute('aria-expanded') === 'false') await header.click()
+    await button('编辑音量数值', audio).click()
+    const volume = audio.locator('input:focus')
+    await volume.fill('63')
+    await volume.press('Enter')
+    await save()
+
+    const state = async () => {
+      const {duration} = await read()
+      const {entries} = await inspect('items')
+      const byTime = (a,b) => a.startTime - b.startTime
+      const video = entries.filter(i => i.type==='video').sort(byTime)
+      const captions = entries.filter(i => i.caption).sort(byTime)
+      return { duration, video, captions }
+    }
+    const original = await state()
+    assert.equal(original.duration,15)
+    assert.deepEqual(original.video.map(v => [v.id,v.startTime,v.inPoint,v.outPoint,v.volume]),
+      [[clipId,0,0,5,1],[b,5,3,8,0.63],[c,10,8,13,1]])
+    assert.deepEqual(original.captions.map(i=>[i.sourceClipId,i.startTime,i.duration]),
+      [[b,5.5,0.5],[b,6.5,1.5],[c,11,2]])
+    // Older manual splits could leave both halves of a cue bound to the
+    // left clip. Exercise the real context menu before trimming this draft.
+    const split = {}
+    for (const source of ['manual','agent']) {
+      await selectB()
+      await op('preview.seek',{time:7})
+      const revision = (await read()).revision
+      if (source === 'manual') {
+        await context('在播放头位置拆分',lanes.locator('[data-or-clip-id="'+b+'"]'))
+        await save()
+      } else await command({action:'split',clipId:b,time:7})
+      assert.equal((await read()).revision,revision+1)
+      await open(draft.binding)
+      const {video,captions} = await state()
+      assert.deepEqual(video.map(i=>[i.startTime,i.duration,i.volume]),[[0,5,1],[5,2,0.63],[7,3,0.63],[10,5,1]])
+      split[source] = captions.map(i=>[video.findIndex(v=>v.id===i.sourceClipId),i.startTime,i.duration])
+      assert.deepEqual(split[source],[[1,5.5,0.5],[1,6.5,0.5],[2,7,1],[3,11,2]])
+      await op('undo')
+      assert.deepEqual(await state(),original,source+' linked split undo')
+    }
+    evidence['linked-split'] = split
+    const expected = structuredClone(original)
+    expected.duration = 13
+    Object.assign(expected.video[1],{inPoint:5,duration:3})
+    expected.video[2].startTime = 8
+    expected.captions.shift()
+    Object.assign(expected.captions[0],{startTime:5,duration:1})
+    expected.captions[1].startTime = 9
+    const dialog = editor.getByRole('dialog',{name:'裁短并接上'})
+    const edit = async choice => {
+      await context('裁短并接上…', lanes.locator('[data-or-clip-id="'+b+'"]'))
+      await dialog.locator('select[name="edge"]').selectOption('start')
+      await dialog.locator('input[name="seconds"]').fill('2')
+      if (choice==='取消') await picture('ripple-dialog')
+      await button(choice,dialog).click()
+      await dialog.waitFor({state:'hidden'})
+    }
+    const start = (await read()).revision
+    await edit('取消')
+    assert.equal((await inspect()).dirty,false)
+    assert.equal((await read()).revision,start)
+    assert.deepEqual(await state(),original)
+    const pair = {client,original,cancelled:true}
+    for (const source of ['manual','agent']) {
+      await selectB()
+      const revision = (await read()).revision
+      if (source==='manual') {
+        await edit('应用')
+        await save()
+      } else {
+        await op('clip.rippleTrim',{clipId:b,edge:'start',seconds:2})
+      }
+      assert.equal((await read()).revision,revision+1)
+      pair[source] = await state()
+      assert.deepEqual(pair[source],expected,source+' ripple trim')
+      // Check the decoded canvas on both sides of the join before reopening.
+      for (const [time, channel] of [[4.8,0],[5.2,1],[7.8,1],[8.2,2]]) {
+        await op('preview.seek',{time})
+        await wait(() => preview.locator('canvas').first().evaluate((canvas,channel) => {
+          const [r,g,b] = canvas.getContext('2d').getImageData(canvas.width/4,canvas.height/4,1,1).data
+          const value = [r,g,b][channel]
+          return value > 90 && value === Math.max(r,g,b)
+        },channel),source+' wrong preview color at '+time)
+      }
+      await picture('ripple-'+source)
+      await open(draft.binding)
+      assert.deepEqual(await state(),expected)
+      const [download] = await Promise.all([
+        page.waitForEvent('download',{timeout:90000}),
+        source==='manual' ? button('导出').click() : command({action:'export',operation:'start',preset:'mp4'}),
+      ])
+      const file = join(dir,'ripple-'+source+'.mp4')
+      await download.saveAs(file)
+      await editor.locator('.dsh-tools[aria-busy="false"]').waitFor()
+      pair.frames = verifyRippleMovie(file)
+      assert.equal((await read()).revision,revision+1)
+      if (source==='manual') {
+        await button('撤销').click()
+        await save()
+      } else await op('undo')
+      assert.deepEqual(await state(),original,source+' single undo')
+      await open(draft.binding)
+      await op('redo')
+      assert.deepEqual(await state(),expected,source+' single redo')
+      assert.equal((await read()).revision,revision+3)
+      if (source==='manual') {
+        await op('undo')
+        assert.deepEqual(await state(),original)
+      }
+    }
+    assert.deepEqual(pair.manual,pair.agent)
+    evidence['clip.rippleTrim'] = {...pair,reopenedUndo:true,reopenedRedo:true}
+  }, rippleSource)
 
   await scenario('media-drop', async ({trackId,mediaId}) => {
     await op('timeline.zoom',{pixelsPerSecond:100})

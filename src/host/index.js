@@ -17,6 +17,7 @@ function editorTool(broker, inputs) {
       "Read or edit the video timeline in the OpenReel panel of this conversation.",
       "Follow the openreel-editing skill supplied with @剪辑专家. Do not reload an attached skill. First read. For chat videos call inputs, then import_media(inputId) and insert(mediaId,inputId) sequentially for every requested video before starting captions. Do not skip import. Use the latest expectedRevision after each stage.",
       "Use insert to add an imported asset, trim to set duration or source bounds, split at a timeline time, or move to a new start.",
+      "To shorten and close only the resulting gap in one undo step, use operate clip.rippleTrim with params {clipId, edge: 'start' or 'end', seconds: amount removed}. Plain trim leaves later clips in place.",
       "delete keeps the gap. ripple_delete closes it on the same track. Both require a user click in the editor.",
       "For a direct request to add subtitles, call caption_start once with clipId (single) or clipIds (batch). The configured intranet service transcribes clip audio and saves editable timeline captions automatically. Do not ask for confirmation. Poll job status with jobId until completed, failed, cancelled or waiting for the user. Never choose a service or bypass a pending review. auto_caption waits and is single-clip only.",
       "Use inspect operation=state, items, media, tracks, markers, operations, controls, history or shortcuts; then operate with the exact advertised operation and named params. Use export plan before start.",
@@ -29,6 +30,7 @@ function editorTool(broker, inputs) {
       properties: {
         action: { type: "string", enum: ACTIONS },
         expectedRevision: { type: "integer", description: "Saved revision required for every edit." },
+        requireSelected: { type: "boolean", description: "For trim, split, move, delete, ripple_delete or operate with params.clipId. Set true for 'this selected clip' to stop if it is no longer the sole selection." },
         mediaId: id("Imported media ID for insert."),
         trackId: id("Optional destination track ID for insert or move."),
         clipId: id("Target timeline clip ID, including caption_start and auto_caption."),

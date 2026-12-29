@@ -10,6 +10,7 @@ import {
 } from "../bridges/audio-bridge-effects";
 import { audibleTarget } from "./audio-operations";
 import { assertSpeedEditable } from "./speed-operations";
+import { applyRippleTrim } from "./ripple-trim";
 import { useTimelineStore } from "../stores/timeline-store";
 import { duplicateTimelineItem } from "../utils/timeline-item-actions";
 import { checkParams, operation, number, string, pick, duration, seconds, target, track,
@@ -163,6 +164,8 @@ export const editOperations = {
   "track.consolidate": edit(track, a => store().consolidateTrack(row(a))),
   "clip.duplicate": edit(target, a => duplicateTimelineItem(store(), clip(a))),
   "clip.closeGap": edit(target, a => store().closeGapBeforeClip(clip(a))),
+  "clip.rippleTrim": edit({ ...target, edge: "start|end", seconds: duration }, a =>
+    applyRippleTrim(clip(a), pick(a.edge, ["start", "end"] as const), number(a, "seconds"))),
   "clip.slip": edit({ ...target, delta: "number -86400 86400" }, a => store().slipClip(clip(a), number(a,"delta"))),
   "clip.slide": edit({ ...target, delta: "number -86400 86400" }, a => store().slideClip(clip(a), number(a,"delta"))),
   "clip.roll": edit({ ...target, rightClipId:"string", delta:"number -86400 86400" },

@@ -931,6 +931,7 @@ apps/web/src/components/editor/timeline/CaptionBatchSelectButton.tsx Button {`Se
 apps/web/src/components/editor/timeline/ClipComponent.tsx div onMouseDown+onClick	control.drag,control.click	ace42d36b28621ea	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipComponent.tsx div onMouseDown+onClick#2	control.drag,control.click	f52a58d45257c8aa	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipComponent.tsx div {`Select clip ${clipName}`} onClick+onMouseDown+onKeyDown+onDragOver+onDragLeave+onDrop	control.click,control.drag,control.key	c3a6a7cf52f198cb	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipComponent.tsx onRippleTrim	clip.rippleTrim	30a47e08e3597b95	agent-timeline-parity.test.tsx
 apps/web/src/components/editor/timeline/ClipComponent.tsx window.addEventListener mousemove	controls via component	c8ed7cb0bbda9b74	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipComponent.tsx window.addEventListener mousemove#2	controls via component	d70208be759e3bcc	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipComponent.tsx window.addEventListener mousemove#3	controls via component	d70208be759e3bcc	agent-controls.test.ts
@@ -938,18 +939,19 @@ apps/web/src/components/editor/timeline/ClipComponent.tsx window.addEventListene
 apps/web/src/components/editor/timeline/ClipComponent.tsx window.addEventListener mouseup#2	controls via component	77f8114076e2cf85	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipComponent.tsx window.addEventListener mouseup#3	controls via component	e1e06fe07d8ea566	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick	controls via component	5c46b8262751c980	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#10	controls via component	be4086021e3f80f3	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#11	controls via component	95a16453f6276c15	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#12	controls via component	38c7e4cadb6eb386	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#13	controls via component	1bbbb3d61918e343	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#10	controls via component	41643db90622e969	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#11	controls via component	be4086021e3f80f3	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#12	controls via component	95a16453f6276c15	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#13	controls via component	38c7e4cadb6eb386	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#14	controls via component	1bbbb3d61918e343	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#2	controls via component	b488fed8e7cc82eb	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#3	controls via component	fe7c5f76fcd47d1d	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#4	controls via component	cd21fa4350a0d961	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#5	controls via component	b6f18144bf0906b9	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#6	controls via component	be4086021e3f80f3	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#7	controls via component	95a16453f6276c15	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#8	controls via component	dede1abe207cbb48	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#9	controls via component	41643db90622e969	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#6	clip.rippleTrim	9d3add9d39369c60	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#7	controls via component	be4086021e3f80f3	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#8	controls via component	95a16453f6276c15	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#9	controls via component	dede1abe207cbb48	agent-controls.test.ts
 apps/web/src/components/editor/timeline/GraphicsClipContextMenu.tsx onClick	controls via component	b488fed8e7cc82eb	agent-controls.test.ts
 apps/web/src/components/editor/timeline/GraphicsClipContextMenu.tsx onClick#2	controls via component	fe7c5f76fcd47d1d	agent-controls.test.ts
 apps/web/src/components/editor/timeline/GraphicsClipContextMenu.tsx onClick#3	controls via component	1bbbb3d61918e343	agent-controls.test.ts
@@ -960,6 +962,14 @@ apps/web/src/components/editor/timeline/KeyframeTrack.tsx KeyframeMarker onSelec
 apps/web/src/components/editor/timeline/MarkerIndicator.tsx IconButton "Remove marker" onClick	controls via component	bcc567c7c869d954	agent-controls.test.ts
 apps/web/src/components/editor/timeline/MarkerIndicator.tsx ToolcraftTextInputControl "Marker label" onChange+onKeyDown+onBlur+onClick	controls via component	ab888e0f0da55c5e	agent-controls.test.ts
 apps/web/src/components/editor/timeline/MarkerIndicator.tsx div onMouseEnter+onMouseLeave+onClick+onDoubleClick	control.hover,control.click,control.doubleClick	aa520bea72ad67f2	agent-controls.test.ts
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx button "button" onClick	clip.rippleTrim	219c962a3ee48f5e	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx button "submit"	clip.rippleTrim	0c3d9b2c69783956	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx dialog onKeyDown+onMouseDown+onClick+onCancel	clip.rippleTrim	7387506e4f4c01eb	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx div "alert"	clip.rippleTrim	9fed021681dcc853	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx div "alert"#2	clip.rippleTrim	9fed021681dcc853	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx form onSubmit+onChange	clip.rippleTrim	1b2f4288874db9da	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx input "seconds" onChange	clip.rippleTrim	c07fb105908a270f	agent-timeline-parity.test.tsx
+apps/web/src/components/editor/timeline/RippleTrimDialog.tsx select "edge" onChange	clip.rippleTrim	6675e9b1eacf933e	agent-timeline-parity.test.tsx
 apps/web/src/components/editor/timeline/ShapeClipComponent.tsx div onMouseDown	control.drag	83d32c2f31440131	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ShapeClipComponent.tsx div onMouseDown#2	control.drag	e69db8875a748d81	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ShapeClipComponent.tsx div {`Select ${shapeLabel} clip`} onClick+onMouseDown+onKeyDown	control.click,control.drag,control.key	6941f61644c836a5	agent-controls.test.ts
@@ -1090,19 +1100,20 @@ apps/web/src/stores/theme-store.ts mediaQuery.addEventListener change	controls v
 apps/web/src/stores/theme-store.ts onRehydrateStorage	controls via component	b2eaeaa9bfebb0c9	agent-controls.test.ts
 apps/web/src/utils/load-audio-buffer.ts onProgress	controls via component	d69a45455b6c8692	agent-controls.test.ts
 definition agent-controls.ts	editor	c1b8846f33f13154	agent-controls.test.ts
-definition agent-editor.ts	editor	7d186a36f5321632	agent-editor.test.ts
+definition agent-editor.ts	editor	5779fec2935b6ce9	agent-editor.test.ts
 definition agent-export.ts	editor	14009e0b0f5361d9	agent-jobs.test.tsx
 definition agent-files.ts	editor	abebca9b7612817a	agent-files.test.ts
 definition agent-jobs.ts	editor	b1f190d33891f2df	agent-jobs.test.tsx
 definition audio-operations.ts	editor	e2c1b2168c9be479	audio-operations.test.ts
 definition automatic-captions.ts	editor	588f7359f466ddaf	agent-jobs.test.tsx
-definition edit-operations.ts	editor	4ef2d934789e3772	edit-operations.test.ts
+definition edit-operations.ts	editor	c856cb92d4f24143	edit-operations.test.ts
 definition operation-schema.ts	editor	9ef356b17f1f021a	agent-editor.test.ts
 definition overlay-operations.ts	editor	0cc34d1d109562b5	overlay-operations.test.ts
+definition ripple-trim.ts	editor	47a756c672500483	edit-operations.test.ts
 definition speed-operations.ts	editor	0838834e29a32cbe	speed-operations.test.ts
-definition src/edits/request.js	tool	8b3caa683e1c643c	host-runtime.mjs
-definition src/host/index.js	tool	f8a43a92a1fcaff7	host-runtime.mjs
-definition src/host/skill.js	tool	56d8bd4149889088	host-runtime.mjs
+definition src/edits/request.js	tool	6c4e6ef7b27b687d	host-runtime.mjs
+definition src/host/index.js	tool	30e896303314e05c	host-runtime.mjs
+definition src/host/skill.js	tool	29feed967e1a282e	host-runtime.mjs
 definition view-operations.ts	editor	ce095e265915934a	view-operations.test.ts
 operate audio.add	edit { ...target, type:"eq|compressor|reverb|delay|noiseReduction", settings:"object" }	19d4ceb95ba8c498	edit-operations.test.ts
 operate audio.clearDucking	edit target	533164e09ead6b11	edit-operations.test.ts
@@ -1127,6 +1138,7 @@ operate clip.keyframes	edit { ...target, keyframes:"array" }	f97c9681515ebfa7	ed
 operate clip.opacity	edit { ...target, opacity: "number 0 1" }	a0fae8fd2a900f0e	edit-operations.test.ts
 operate clip.pitch	edit { ...target, pitchCorrection:"boolean" }	7f43bd8b5f220a16	edit-operations.test.ts
 operate clip.reverse	edit { ...target, reversed:"boolean" }	144a03ecce1dc929	edit-operations.test.ts
+operate clip.rippleTrim	edit { ...target, edge: "start|end", seconds: duration }	34a69f443fd91d44	edit-operations.test.ts
 operate clip.roll	edit { ...target, rightClipId:"string", delta:"number -86400 86400" }	24d808effad1c736	edit-operations.test.ts
 operate clip.slide	edit { ...target, delta: "number -86400 86400" }	c13c5da36f52f381	edit-operations.test.ts
 operate clip.slip	edit { ...target, delta: "number -86400 86400" }	e708cadce13355f3	edit-operations.test.ts

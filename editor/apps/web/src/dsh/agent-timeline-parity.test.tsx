@@ -1,6 +1,6 @@
 import "../test/install-local-storage-mock";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { createClip, createTrack, type Project } from "@openreel/core";
 import { getPlaybackBridge } from "../bridges/playback-bridge";
 import { getMediaBridge } from "../bridges/media-bridge";
@@ -38,6 +38,11 @@ function draft(test: string) {
   const main = { ...createTrack("video", "Main"), id:"main", groupId };
   const other = { ...createTrack("video", "Other"), id:"other", groupId };
   for (const [index,id] of ["a","b","c"].entries()) {
+    if (test === "clip.rippleTrim") {
+      main.clips.push({ ...createClip("source", main.id, index * 5, 5), id,
+        inPoint:3, outPoint:8, volume:id === "b" ? 0.63 : 1 });
+      continue;
+    }
     const start = test === "track.consolidate" && index === 2 ? 5 : index*2;
     main.clips.push({ ...createClip("source", main.id, start, 2), id, inPoint:1, outPoint:3 });
   }
@@ -331,6 +336,151 @@ it("track.group matches creating a first pair from two ungrouped track headers",
 });
 
 const cut = (id:string) => document.querySelector<HTMLElement>('[data-or-clip-id="'+id+'"]')!;
+
+async function openCaptionedSplit() {
+  await open("clip.rippleTrim");
+  await operate("captions.import", { clipId:"b", text:[
+    "1\n00:00:01,250 --> 00:00:01,750\nLeft",
+    "2\n00:00:02,000 --> 00:00:03,000\nCrossing",
+    "3\n00:00:03,500 --> 00:00:04,500\nRight",
+  ].join("\n\n") });
+  expect(store().getAllTextClips()).toHaveLength(3);
+  time().seekTo(7.5);
+  return (command:object) => agent!.execute({ ...command, expectedRevision:session!.getState().revision },
+    { signal:new AbortController().signal, deadline:Date.now()+20000, isActive:async()=>true });
+}
+
+async function splitAtPlayhead() {
+  render(<Timeline />);
+  fireEvent.contextMenu(cut("b"),{ clientX:120,clientY:18 });
+  fireEvent.click(await screen.findByText("Split at Playhead"));
+  cleanup();
+}
+
+it.each(["manual","agent"])("keeps both caption halves through a %s split, undo, redo and subsequent ripple trim", async mode => {
+  const send = await openCaptionedSplit();
+  const snapshot = () => structuredClone({ clips:store().project.timeline.tracks.find(t=>t.id==="main")!.clips,
+    captions:store().getAllTextClips() });
+  const original = snapshot();
+  if (mode === "manual") {
+    await splitAtPlayhead();
+    await session!.save();
+  } else await send({ action:"split", clipId:"b", time:7.5 });
+  expect(session!.getState()).toMatchObject({ revision:5, dirty:false });
+  const split = snapshot();
+  const right = split.clips[2];
+  expect(split.clips).toHaveLength(4);
+  expect(split.clips[1]).toMatchObject({ id:"b", startTime:5, duration:2.5, inPoint:3, outPoint:5.5 });
+  expect(right).toMatchObject({ startTime:7.5, duration:2.5, inPoint:5.5, outPoint:8 });
+  expect(right.id).not.toBe("b");
+  const cues = (project:Project) => project.textClips!.map(c=>[c.text,c.metadata?.captionSourceClipId,c.startTime,c.duration]);
+  expect(cues(disk)).toEqual([
+    ["Left","b",6.25,0.5],["Crossing","b",7,0.5],["Crossing",right.id,7.5,0.5],["Right",right.id,8.5,1],
+  ]);
+  expect(new Set(split.captions.map(c=>c.id)).size).toBe(4);
+  expect(split.captions[3].id).toBe(original.captions[2].id);
+  await send({ action:"operate", operation:"undo" });
+  expect(snapshot()).toEqual(original);
+  await send({ action:"operate", operation:"redo" });
+  expect(snapshot()).toEqual(split);
+  await send({ action:"operate", operation:"clip.rippleTrim", params:{clipId:"b",edge:"start",seconds:1} });
+  expect(store().getClip(right.id)?.startTime).toBe(6.5);
+  expect(cues(disk)).toEqual([
+    ["Left","b",5.25,0.5],["Crossing","b",6,0.5],["Crossing",right.id,6.5,0.5],["Right",right.id,7.5,1],
+  ]);
+  await send({ action:"operate", operation:"undo" });
+  expect(snapshot()).toEqual(split);
+});
+
+it("refuses both split paths when the linked caption track is locked, without adding history",async()=>{
+  const send = await openCaptionedSplit();
+  const trackId = store().getAllTextClips()[0].trackId;
+  await send({ action:"operate", operation:"track.lock", params:{trackId,enabled:true} });
+  const before = structuredClone(store().project.timeline);
+  const titles = structuredClone(store().getAllTextClips());
+  await splitAtPlayhead();
+  await expect(send({ action:"split", clipId:"b", time:7.5 })).rejects.toMatchObject({ code:"TRACK_LOCKED" });
+  expect(session!.getState()).toMatchObject({ revision:5, dirty:false });
+  expect(store().project.timeline).toEqual(before);
+  expect(store().getAllTextClips()).toEqual(titles);
+  await send({ action:"operate", operation:"undo" });
+  expect(store().getTrack(trackId)?.locked).toBe(false);
+});
+
+async function showRippleTrim() {
+  // jsdom lacks modal presentation. Leave all form, edit and history logic intact.
+  const proto = HTMLDialogElement.prototype;
+  if (typeof proto.showModal !== "function") {
+    proto.showModal = function () { this.open = true; };
+    proto.close = function () { this.open = false; };
+    onTestFinished(() => {
+      cleanup();
+      Reflect.deleteProperty(proto,"showModal");
+      Reflect.deleteProperty(proto,"close");
+    });
+  }
+  fireEvent.contextMenu(cut("b"),{clientX:120,clientY:18});
+  fireEvent.click(await screen.findByText("Ripple trim…"));
+  return within(await screen.findByRole("dialog",{name:"Ripple trim"}));
+}
+
+const rippleState = (p:Project) => p.timeline.tracks[0].clips.map(
+  c => [c.id,c.startTime,c.duration,c.inPoint,c.outPoint,c.volume],
+);
+
+it.each(["start","end"])("clip.rippleTrim from %s matches the clip menu, keeping gain and undoing the entire edit",async edge=>{
+  await compare("clip.rippleTrim",{clipId:"b",edge,seconds:2},async()=>{
+    render(<Timeline/>);
+    const original = rippleState(store().getFullProject());
+    const form = await showRippleTrim();
+    fireEvent.change(form.getByRole("combobox"),{target:{value:edge}});
+    fireEvent.change(form.getByRole("spinbutton"),{target:{value:"2"}});
+    fireEvent.click(form.getByRole("button",{name:"Apply"}));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const edited = [
+      ["a",0,5,3,8,1],
+      ["b",5,3,edge==="start" ? 5 : 3,edge==="start" ? 8 : 6,0.63],
+      ["c",8,5,3,8,1],
+    ];
+    expect(rippleState(store().getFullProject())).toEqual(edited);
+    await act(async()=>{ expect((await store().undo()).success).toBe(true); });
+    expect(rippleState(store().getFullProject())).toEqual(original);
+    expect(store().canUndo()).toBe(false);
+    await act(async()=>{ expect((await store().redo()).success).toBe(true); });
+    expect(rippleState(store().getFullProject())).toEqual(edited);
+  },rippleState);
+});
+
+it("cancels a localized ripple trim, rejects invalid ranges and protects concurrent hand edits",async()=>{
+  await open("clip.rippleTrim");
+  render(<Timeline/>);
+  const before = rippleState(store().getFullProject());
+  const form = await showRippleTrim();
+  for (const value of ["","-1","0.0001","5","6"]) {
+    fireEvent.change(form.getByRole("spinbutton"),{target:{value}});
+    expect(form.getByRole("alert")).toBeVisible();
+    expect(form.getByRole("button",{name:"Apply"})).toBeDisabled();
+  }
+  try {
+    act(()=>setPiEditorLocale("zh-CN"));
+    expect(screen.getByRole("dialog",{name:"裁短并接上"})).toBeVisible();
+    fireEvent.click(form.getByRole("button",{name:"取消"}));
+  } finally { act(()=>setPiEditorLocale("en")); }
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(rippleState(store().getFullProject())).toEqual(before);
+  unchangedProject();
+  const reopened = await showRippleTrim();
+  await act(async()=>{ expect((await store().moveClip("c",11)).success).toBe(true); });
+  const changed = rippleState(store().getFullProject());
+  expect(changed[2][1]).toBe(11);
+  fireEvent.click(reopened.getByRole("button",{name:"Apply"}));
+  expect(reopened.getByRole("alert")).toHaveTextContent("draft changed");
+  expect(rippleState(store().getFullProject())).toEqual(changed);
+  fireEvent.click(reopened.getByRole("button",{name:"Cancel"}));
+  await act(async()=>{ expect((await store().undo()).success).toBe(true); });
+  expect(rippleState(store().getFullProject())).toEqual(before);
+});
+
 function trimHandle(id:string,side:"left"|"right",pixels:number) {
   const handles = cut(id).querySelectorAll(".cursor-ew-resize");
   fireEvent.mouseDown(handles[side==="left"?0:1],{button:0,clientX:100});

@@ -22,6 +22,7 @@ clip.keyframes	edit	{"clipId":"string","keyframes":"array"}
 clip.opacity	edit	{"clipId":"string","opacity":"number 0 1"}
 clip.pitch	edit	{"clipId":"string","pitchCorrection":"boolean"}
 clip.reverse	edit	{"clipId":"string","reversed":"boolean"}
+clip.rippleTrim	edit	{"clipId":"string","edge":"start|end","seconds":"number 0.001 86400"}
 clip.roll	edit	{"clipId":"string","rightClipId":"string","delta":"number -86400 86400"}
 clip.slide	edit	{"clipId":"string","delta":"number -86400 86400"}
 clip.slip	edit	{"clipId":"string","delta":"number -86400 86400"}

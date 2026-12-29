@@ -51,7 +51,7 @@ for (const [name, mode] of rows("agent-operations.tsv")) {
   operations.set(name, { mode, file: records[0]?.[3] });
 }
 for (const [key] of definitions) if (!operations.has(key.slice(8))) errors.push("Unlisted " + key);
-if (operations.size < 152 || ACTIONS.length < 15) errors.push("Operation catalogue below baseline.");
+if (operations.size < 153 || ACTIONS.length < 15) errors.push("Operation catalogue below baseline.");
 const owners = [...new Set([...operations.values()].map(row => row.file).filter(Boolean))];
 for (const file of owners) {
   const source = join(web, "src/dsh", file.replace(".test.ts", ".ts"));
@@ -71,9 +71,11 @@ const sources = [
   ...["dsh/agent-jobs.ts", "dsh/automatic-captions.ts", "dsh/caption-error.ts", "dsh/main.tsx", "dsh/agent-export.ts", "dsh/session.ts", "dsh/operation-schema.ts", "test/agent-coverage.ts",
     "dsh/storage.ts", "dsh/draft-history.ts", "dsh/caption-batches.ts", "dsh/caption-script.ts", "dsh/opencc-ts.json", "dsh/caption-audio.ts",
     "dsh/CloudCaptions.tsx", "dsh/caption-merge.ts", "dsh/caption-limits.ts", "dsh/flac.ts",
-    "stores/project-store.ts", "stores/project/media-slice.ts", "stores/project/subtitle-slice.ts",
+    "stores/project-store.ts", "stores/project/clip-slice.ts", "stores/project/media-slice.ts", "stores/project/subtitle-slice.ts",
     "components/editor/Preview.tsx", "components/editor/ProjectSwitcher.tsx", "components/editor/dialogs/DraftPropertyDialog.tsx",
     "components/editor/timeline/TimelineSettings.tsx", "components/editor/timeline/timeline-loop.ts",
+    "components/editor/timeline/ClipContextMenu.tsx", "components/editor/timeline/ClipComponent.tsx",
+    "components/editor/timeline/RippleTrimDialog.tsx", "dsh/ripple-trim.ts",
     "components/editor/inspector/AudioEffectsSection.tsx",
     "components/editor/ProjectCaptionControls.tsx", "components/editor/timeline/TrackHeader.tsx", "components/editor/AssetsPanel.tsx",
     "hooks/useKeyboardShortcuts.ts", "services/keyboard-shortcuts.ts", "stores/project/smooth-slow-motion.ts",
@@ -84,7 +86,8 @@ const sources = [
     "audio/audio-engine", "media/aac-preroll", "media/extract-audio", "media/mediabunny-engine"]
     .map(file => join(root, "editor/packages/core/src", file+".ts")),
   ...["test/chat-workflow.mjs", "test/loopback-model.mjs", "test/accept-desktop.mjs", "test/accept-live.mjs",
-    "test/accept-audio-sync.mjs", "test/accept-long.mjs", "test/accept-speech.mjs"].map(file => join(root, file)),
+    "test/accept-fixture.mjs", "test/harness-browser.mjs", "test/accept-ripple-resume.mjs",
+    "test/accept-audio-sync.mjs", "test/accept-long.mjs", "test/accept-speech.mjs", "test/accept-timeline.mjs"].map(file => join(root, file)),
   ...["src/edits/index.js", "src/edits/linked-captions.js", "src/edits/request.js", "src/host/index.js",
     "src/host/broker.js", "src/host/captions.js", "src/host/caption-service.js", "src/host/skill.js", "src/client/captions.js", "src/client/connection.js", "src/host/inputs.js", "scripts/agent-coverage.mjs", "scripts/accept-operations.mjs"].map(file => join(root, file)),
   join(root, "docs/agent-operations.tsv"), join(root, "docs/agent-coverage.tsv"),

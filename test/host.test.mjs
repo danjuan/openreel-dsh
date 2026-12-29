@@ -287,6 +287,8 @@ test("the tool advertises the full action boundary but no approval, path or sess
     }), { code: "openreel/session" });
   }
   assert.equal(tool.parameters.additionalProperties, false);
+  assert.equal(fields.requireSelected.type, "boolean");
+  assert.match(tool.description, /clip\.rippleTrim/);
   assert.equal(fields.clipIds.maxItems, 100);
   assert.equal(fields.clipIds.uniqueItems, true);
   for (const field of ["approved", "confirmed", "captionIntent", "intranetOnly", "path", "endpoint", "sessionId", "workspaceId"]) {
@@ -305,6 +307,8 @@ test("the tool advertises the full action boundary but no approval, path or sess
 test("malformed command variants cannot reach the editor or impersonate a human decision", async t => {
   const { call } = harness(t);
   const invalid = [
+    { ...trim, requireSelected: "true" }, { ...previewGrid, requireSelected: true },
+    { ...startCaptions, requireSelected: true },
     null, [], { action: "inputs", path: "/video.mp4" }, { action: "inputs", attachmentId: "injected" },
     { ...importInput, inputId: "" }, { ...importInput, file: "video.mp4" }, { ...importInput, sessionId: "b" },
     { ...startCaptions, clipId: null }, { ...startCaptions, language: "es" },

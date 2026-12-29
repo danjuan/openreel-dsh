@@ -110,7 +110,10 @@ export async function importSample(page, { editor, tools }, sample) {
   await tools.getByText('未保存').waitFor()
   const media = editor.locator('[data-pi-panel-toggle="media"]')
   if (await media.count()) await media.click()
-  await editor.getByRole('img', { name: 'purple.mp4' }).dblclick()
+  // The hover overlay is a sibling of the image inside the double-click target.
+  const thumbnail = editor.getByRole('img', { name: 'purple.mp4', exact: true })
+  await thumbnail.waitFor()
+  await thumbnail.locator('..').dblclick({ position: { x: 12, y: 12 } })
   await editor.getByRole('button', { name: '匹配视频', exact: true }).click()
   await editor.getByTestId('timeline-tracks-scroll').getByText('purple.mp4').first().waitFor()
 }

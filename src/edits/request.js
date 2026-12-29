@@ -3,11 +3,11 @@
 const fields = {
   read: [],
   insert: ["mediaId", "inputId", "trackId", "startTime", "duration", "inPoint", "outPoint"],
-  trim: ["clipId", "duration", "inPoint", "outPoint"],
-  split: ["clipId", "time"],
-  move: ["clipId", "startTime", "trackId"],
-  delete: ["clipId"],
-  ripple_delete: ["clipId"],
+  trim: ["clipId", "duration", "inPoint", "outPoint", "requireSelected"],
+  split: ["clipId", "time", "requireSelected"],
+  move: ["clipId", "startTime", "trackId", "requireSelected"],
+  delete: ["clipId", "requireSelected"],
+  ripple_delete: ["clipId", "requireSelected"],
   auto_caption: ["clipId", "language"],
   inputs: [],
   import_media: ["inputId"],
@@ -15,7 +15,7 @@ const fields = {
   job: ["jobId", "operation", "index"],
   export: ["jobId", "operation", "preset", "params"],
   inspect: ["operation", "offset", "query", "clipId", "trackId"],
-  operate: ["operation", "params"],
+  operate: ["operation", "params", "requireSelected"],
 };
 
 export const ACTIONS = Object.freeze(Object.keys(fields));
@@ -69,7 +69,10 @@ export function validateRequest(request) {
   for (const [key, value] of Object.entries(request)) {
     if (key === "action" || (needsRevision && key === "expectedRevision")) continue;
     if (!fields[action].includes(key)) invalid(`Unexpected field for ${action}.`);
-    if (key === "params") {
+    if (key === "requireSelected") {
+      if (typeof value !== "boolean") invalid("requireSelected must be a boolean.");
+      if (value && action === "operate") checkId("params.clipId", request.params?.clipId);
+    } else if (key === "params") {
       if (!value || Array.isArray(value) || typeof value !== "object") invalid("Use named parameters.");
       parameters(value);
       if (JSON.stringify(value).length > 131072) invalid("Oversized parameters.");

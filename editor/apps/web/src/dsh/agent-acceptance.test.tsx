@@ -119,6 +119,78 @@ function mockDecode() {
   }));
 }
 
+it("reports an unlinked audio clip as audio and blocks a mixed ripple without changing the draft", async () => {
+  const p = fixture();
+  const track = p.timeline.tracks[0];
+  track.clips[1] = { ...track.clips[1], metadata: { audioOnly: true } };
+  await open(p);
+  expect(await dispatch("inspect", { operation: "items", clipId: "b" })).toMatchObject({
+    entries: [{ id: "b", type: "audio", mediaId: "source" }],
+  });
+  expect(await dispatch("inspect", { operation: "operations", query: "clip.rippleTrim", clipId: "a" }))
+    .toMatchObject({ entries: [{ disabledReason: expect.stringMatching(/mixed/i) }] });
+  await expect(operate("clip.rippleTrim", { clipId: "a", edge: "end", seconds: 1 })).rejects.toThrow(/mixed/i);
+  expect(editor.getState()).toMatchObject({ revision: 3, dirty: false });
+  expect(store().canUndo()).toBe(false);
+});
+
+it("checks the selected target across async approval even when the revision and final selection match", async () => {
+  await open();
+  const select = (id: string) => ui().selectMultiple([{ type: "clip", id, trackId: "main" }]);
+  const command = { action: "operate", operation: "clip.rippleTrim", expectedRevision: 3,
+    requireSelected: true, params: { clipId: "a", edge: "start", seconds: 2 } };
+  const initial = structuredClone(disk.timeline);
+  ui().selectMultiple([]);
+  await expect(agent.execute(command, call())).rejects.toThrow(/selection/i);
+  ui().selectMultiple(["a","b"].map(id => ({ type: "clip" as const, id, trackId: "main" })));
+  await expect(agent.execute(command, call())).rejects.toThrow(/selection/i);
+  select("b");
+  await expect(agent.execute(command, call())).rejects.toThrow(/selection/i);
+  await expect(dispatch("trim", { clipId: "a", inPoint: 1, requireSelected: true })).rejects.toThrow(/selection/i);
+  select("a");
+  const switchBack = async () => { select("b"); select("a"); return true; };
+  await expect(agent.execute(command, { ...call(), isActive: switchBack })).rejects.toThrow(/selection/i);
+  await expect(agent.execute({ action: "move", clipId: "a", startTime: 12, expectedRevision: 3, requireSelected: true },
+    { ...call(), isActive: switchBack })).rejects.toThrow(/selection/i);
+  expect(editor.getState()).toMatchObject({ revision: 3, dirty: false });
+  expect(disk.timeline).toEqual(initial);
+  expect(store().canUndo()).toBe(false);
+  expect(await agent.execute(command, call())).toMatchObject({ status: "saved", revision: 4 });
+  expect(disk.timeline.tracks[0].clips).toMatchObject([
+    { id: "a", startTime: 0, inPoint: 2, duration: 3 }, { id: "b", startTime: 3, duration: 5 },
+  ]);
+  await expect(agent.execute(command, call())).rejects.toThrow(/changed/i);
+  expect((await dispatch("read")).revision).toBe(4);
+  await operate("undo");
+  expect(disk.timeline.tracks).toEqual(initial.tracks);
+});
+
+it("exposes ripple constraints and rolls back a cancelled save without changing prior hand edits", async () => {
+  const p = fixture();
+  p.timeline.tracks[0].clips[0] = { ...p.timeline.tracks[0].clips[0], volume: 0.42 };
+  await open(p);
+  const params = { clipId: "a", edge: "end", seconds: 1 };
+  const command = { action: "operate", operation: "clip.rippleTrim", expectedRevision: 3, params };
+  const current = () => store().getFullProject().timeline.tracks[0].clips;
+  const prior = structuredClone(current());
+  const controller = new AbortController();
+  const isActive = async () => {
+    if (current()[0].duration === 4) controller.abort();
+    return true;
+  };
+  await expect(agent.execute(command, { ...call(), signal: controller.signal, isActive })).rejects.toThrow(/current/i);
+  expect(controller.signal.aborted).toBe(true);
+  expect(current()).toEqual(prior);
+  expect(disk.timeline.tracks[0].clips).toEqual(prior);
+  expect(editor.getState()).toMatchObject({ revision: 3, dirty: false });
+  expect(store().canUndo()).toBe(false);
+  await operate("track.lock", { trackId: "main", enabled: true });
+  expect(await dispatch("inspect", { operation: "operations", query: "clip.rippleTrim", clipId: "a" }))
+    .toMatchObject({ entries: [{ operation: "clip.rippleTrim", disabledReason: expect.stringMatching(/locked/i) }] });
+  await expect(operate("clip.rippleTrim", params)).rejects.toThrow(/locked/i);
+  expect(current()).toEqual(prior);
+});
+
 // Uses the actual editor dispatcher, stores, timeline, undo and job manager.
 // Only file decoding, storage, deletion approval and ASR response are fixtures.
 it("verifies media placement, reviewed captions, edits and export planning against stored state", async () => {
