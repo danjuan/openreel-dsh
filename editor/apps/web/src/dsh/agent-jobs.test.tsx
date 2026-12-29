@@ -232,6 +232,24 @@ it("requires an active confirmation to discard a partial checkpoint", async () =
   expect(bridge.transcribe).not.toHaveBeenCalled();
 });
 
+it("shows progress within a restored single batch without uploading or exposing the partial text", async () => {
+  const p = project(60);
+  const task = { ...taskFor(p), batches: [{ start: 0, end: 60 }], completed: [],
+    partial: { nextStart: 20, cues: preview.cues } };
+  const { bridge, commit } = await open(p, task);
+  render(<CloudCaptions review={session.getState().captionReview!} dirty={false} />);
+  await screen.findByRole("button", { name: "Resume transcription" });
+  expect(screen.getByText("20.0 seconds processed in this batch")).toBeVisible();
+  expect(screen.getByRole("progressbar")).toHaveProperty("value", 1 / 3);
+  expect(screen.queryByText("private text")).toBeNull();
+  await send({ action: "job", operation: "resume" });
+  const job = await status();
+  expect(job).toMatchObject({ status: "awaiting_upload", completedBatches: 0, totalBatches: 1 });
+  expect(JSON.stringify(job)).not.toContain("private");
+  expect(bridge.transcribe).not.toHaveBeenCalled();
+  expect(commit).not.toHaveBeenCalled();
+});
+
 it("can verify a restored review even when the first status request arrives after saving", async () => {
   const p = project(320);
   const checkpoint = taskFor(p);
@@ -430,9 +448,9 @@ it("restores automatic progress silently and resumes only the remaining 22 secon
   expect(session.getState().captionReview).toBeUndefined();
   expect(await status()).toMatchObject({ status: "paused", jobId: task.jobId, completedBatches: 1 });
   expect(bridge.transcribe).not.toHaveBeenCalled();
-  const extract = vi.spyOn(audio, "extractCaptionBatch").mockResolvedValue({
-    audio: new Uint8Array([1, 2]), hasSignal: () => true,
-  });
+  const extract = vi.spyOn(audio, "extractCaptionBatch").mockResolvedValue([{
+    start: 0, audio: new Uint8Array([1, 2]), pauses: [], hasSignal: () => true,
+  }]);
   vi.mocked(bridge.transcribe).mockResolvedValue(preview);
   await manager.execute({ action: "job", jobId: task.jobId, operation: "resume" }, automaticCall());
   await waitFor(async () => expect(await status()).toMatchObject({
@@ -444,6 +462,29 @@ it("restores automatic progress silently and resumes only the remaining 22 secon
   expect(saveCaptionTask.mock.calls[0][2]).toMatchObject({ automatic: true, jobId: task.jobId });
   expect(commit.mock.calls[0].at(4)).toEqual([saveCaptionTask.mock.calls[0][2]]);
   expect(session.getCaptionTasks()).toHaveLength(0);
+});
+
+it("resumes a partially recognized automatic batch without an extra approval, upload or revision", async () => {
+  const p = project(60);
+  const task = { ...taskFor(p), automatic: true, batches: [{ start: 0, end: 60 }], completed: [],
+    partial: { nextStart: 20, cues: preview.cues } };
+  const { bridge, commit } = await open(p, task);
+  expect(bridge.transcribe).not.toHaveBeenCalled();
+  expect(session.getState().captionReview).toBeUndefined();
+  vi.spyOn(audio, "extractCaptionBatch").mockResolvedValue([0, 20, 40].map(start =>
+    ({ start, audio: new Uint8Array([start]), pauses: [], hasSignal: () => true })));
+  vi.mocked(bridge.transcribe).mockResolvedValue(preview);
+  await manager.execute({ action: "job", jobId: task.jobId, operation: "resume" }, automaticCall());
+  await waitFor(async () => expect(await status()).toMatchObject({
+    status: "completed", savedRevision: 4, captionCount: 3, completedBatches: 1,
+  }));
+  expect(vi.mocked(bridge.transcribe).mock.calls.map(args => [args[1][0], args[4]])).toEqual([[20,true],[40,true]]);
+  expect(store().getAllTextClips().map(c => c.startTime)).toEqual([2.2, 22.2, 42.2]);
+  expect(commit).toHaveBeenCalledOnce();
+  expect(session.getCaptionTasks()).toHaveLength(0);
+  expect((await store().undo()).success).toBe(true);
+  expect(store().getAllTextClips()).toHaveLength(0);
+  expect(store().getClip("clip")).toBeDefined();
 });
 
 it("keeps earlier captions when a new automatic request returns no speech", async () => {

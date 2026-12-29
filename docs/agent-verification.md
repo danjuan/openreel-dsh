@@ -2,7 +2,7 @@
 
 **在 Harness 直接要求加字幕时，单视频、双视频、三视频实测均无发送或保存弹窗。多段字幕一次写入，重开后可一次撤销。** 152 个具名操作均有执行记录和独立手动对照。其中 143 项对照真实 React 控件、键盘或 Chrome 操作，9 项对照编辑器已有的处理函数。15 个顶层动作均实际执行。验收仅使用合成素材与隔离草稿。
 
-[逐项矩阵](agent-acceptance.tsv) · [源码入口](agent-coverage.tsv) · [参数清单](agent-operations.tsv) · [严格检查](../output/acceptance/parity.json) · [含真实服务的核验日志](../output/acceptance/parity.log) · [本地验收包](../output/agent-build/dsh-plugin-openreel-0.1.5-db23c252b21d2548.tgz)
+[逐项矩阵](agent-acceptance.tsv) · [源码入口](agent-coverage.tsv) · [参数清单](agent-operations.tsv) · [严格检查](../output/acceptance/parity.json) · [含真实服务的核验日志](../output/acceptance/parity.log) · [本地验收包](../output/agent-build/dsh-plugin-openreel-0.1.6-20774308d7d124ed.tgz)
 
 ## 用户路径实测
 
@@ -67,15 +67,15 @@
 
 前 3 项在 390×844 中文、1500×900 英文两套 Chrome 界面共做 6 组控件对照，核查可点击位置、边界、弹窗、取消、手动撤销及 Agent 编辑重载后撤销。改名、背景对话框的浅色标题和错误信息对比度分别为 17.93∶1 和 11.35∶1。后 4 项为视图操作，草稿版本不变。修复循环播放菜单在浅色模式下标题、空白提示和报错文字偏淡的问题。
 
-[双语手动对照](../output/acceptance/manual-db23c252b21d25487d0cf42d662bc752283bbe7764a10f53aad10cd57843d84b/results.json) · [时间线结果](../output/acceptance/final/timeline/timeline.json) · [窄屏设置](../output/acceptance/final/timeline/timeline-loop-invalid-compact.png) · [重开与导出](../output/acceptance/final/extra/results.json) · [背景视频](../output/acceptance/final/extra/background.mp4) · [原始声音](../output/acceptance/final/extra/original.wav) · [压缩后](../output/acceptance/final/extra/compressed.wav) · [移除后](../output/acceptance/final/extra/removed.wav)
+[双语手动对照](../output/acceptance/manual-20774308d7d124ed7eaba93b728f674a015373e692a3adcb4fec0da9c9c6e5d7/results.json) · [时间线结果](../output/acceptance/final/timeline/timeline.json) · [窄屏设置](../output/acceptance/final/timeline/timeline-loop-invalid-compact.png) · [重开与导出](../output/acceptance/final/extra/results.json) · [背景视频](../output/acceptance/final/extra/background.mp4) · [原始声音](../output/acceptance/final/extra/original.wav) · [压缩后](../output/acceptance/final/extra/compressed.wav) · [移除后](../output/acceptance/final/extra/removed.wav)
 
 ## 验收范围与结果
 
 | 项目 | 结果 |
 | --- | --- |
-| [完整检查](../output/acceptance/check-summary.log) | `npm run check` 通过 2,134 项。Node 60、Core 1,136、Web 938。Core、UI、Web 类型检查及 Web ESLint 通过 |
+| [完整检查](../output/acceptance/check-summary.log) | `npm run check` 通过 2,150 项。Node 60、Core 1,136、Web 954。Core、UI、Web 类型检查及 Web ESLint 通过 |
 | [Chrome 着色器](../output/acceptance/ore-webgl.log) | jsdom 缺少 WebGL2，Core 跳过 19 项、Web 跳过 4 项。在实际 Chrome 运行 54 项通过，含上述 23 项。各轮计数不相加 |
-| [操作执行](../output/acceptance/operations/summary.json) | 343 项 Vitest、37 项 Node 定向复核，含 31 个快捷键。记录每个操作的实际调用、断言和测试位置，验证源码与证据指纹 |
+| [操作执行](../output/acceptance/operations/summary.json) | 387 项 Vitest、37 项 Node 定向复核，含 31 个快捷键。记录每个操作的实际调用、断言和测试位置，验证源码与证据指纹 |
 | [操作对照](../output/acceptance/parity.json) | 152/152 有独立对照。15 个顶层动作中 11 个有手动对照。`read`、`inputs`、`inspect`、`operate` 分别用于读取、枚举、检查或分派，不计作手动入口 |
 | [界面清单](agent-coverage.tsv) | 1,131 条静态绑定检测接线变化。多个入口可能指向同一操作，未穷举每个入口、所有参数组合、设备和选区 |
 | [属性面板](../output/acceptance/final/inspector/comparison.json) | 38 组对照覆盖 20 个具名操作。保存值与撤销一致。修复文字选框锁定按钮合成后，同一 574×323 播放器区域的 38 组截图逐像素一致，原 39 个差异像素消失 |
@@ -88,8 +88,8 @@
 ### 恢复、导出与升级
 
 - [AAC 首包回归](../test/accept-audio-sync.mjs)独立解码合成原片，在每段的开头、末段和最后可听的 20 毫秒分别对照 WAV 和 MP4。只比较两种导出文件会漏掉导入时产生的共同偏移。测试同步逐帧核对画面切换、总时长和声道。
-- [0.1.4 对照](../output/acceptance/audio-sync-before.json)使用三段 1280×720、30 帧/秒的 MP4。44.1 kHz AAC 首包时长及剪辑表跳过量均为 2,940 个采样点，而这个包只解出 1,024 个采样点。每段的前后两个检测位置在 WAV、MP4 中均实测晚 43.4375 毫秒。修复在源采样率下计算剩余的 1,916 个采样点，保持时间线和原有字幕时码不变。
-- [0.1.5 对照](../output/acceptance/final/audio-sync/results.json)覆盖上述三段视频以及两段普通 44.1 kHz、48 kHz AAC 视频。在 48 kHz 检测精度下，5 个片段 × 3 处 × 2 种导出共 30 个窗口均测得 0 毫秒偏移。两条时间线共 1,356 帧。结果限于已验证的音频编码和时间戳组合。
+- [0.1.4 对照](../output/acceptance-db23c252b21d2548/audio-sync-before.json)使用三段 1280×720、30 帧/秒的 MP4。44.1 kHz AAC 首包时长及剪辑表跳过量均为 2,940 个采样点，而这个包只解出 1,024 个采样点。每段的前后两个检测位置在 WAV、MP4 中均实测晚 43.4375 毫秒。修复在源采样率下计算剩余的 1,916 个采样点，保持时间线和原有字幕时码不变。
+- [0.1.6 对照](../output/acceptance/final/audio-sync/results.json)覆盖上述三段视频以及两段普通 44.1 kHz、48 kHz AAC 视频。在 48 kHz 检测精度下，5 个片段 × 3 处 × 2 种导出共 30 个窗口均测得 0 毫秒偏移。两条时间线共 1,356 帧。结果限于已验证的音频编码和时间戳组合。
 - [升级回归](../output/acceptance/upgrade.log)使用 34,636,425 字节附件，分 89 页传输。中途断线没有部分写入，重连重试未重复导入。入库、上轨在同页与每次重开两种条件下分别撤销和重做。修复仅由重做历史持有的视频恢复时缺少缩略图的问题。核查了普通旧稿升级、恢复副本、旧版兼容另存、35 个面板分区和 8 个分类。
 - [桌面 CLI](../output/acceptance/ore-desktop.log)在临时目录验证重装、同版本重建、升级、回退和禁用状态。[脚本模型的 Harness 浏览器测试](../output/acceptance/harness.log)验证重复请求、过期版本、手动审核确认前零上传、自动模式批量写入及一次撤销和重做、取消，以及第二批失败重开后只补传缺少的 22 秒。
 - MP4 AAC 导出在 WebCodecs 可用时校准编码预延迟及尾部补齐，按统一采样时钟处理分块。修复此前 7 秒视频多出 82.667 毫秒、1 秒视频多出 66.667 毫秒的问题。FFprobe 核查容器、视频和音频时长。完整 PCM 解码分别得到 336,000 与 48,000 个采样点，每份都校验了首尾声音。7 秒样本另对照 WAV 的分窗相关性。结果限于实测的编码环境。
@@ -98,19 +98,45 @@
 
 - [中英文短音频](../output/acceptance/speech/results.json)在指定语言及自动模式下共 4 次返回有效时序。服务直出中文与繁体参考一致，与简体有 11/27 字差异。英语忽略大小写及标点后与 75 字母参考一致。
 - 插件仅使用原内网服务识别。中文输出离线按 OpenCC 词组、单字转换为简体，预览、保存及导出 SRT 共用结果。中文界面的自动识别遇到假名或韩文保留原文。未改用户导入的字幕文件。姓名和混合语言仍需校对。
-- 两段 320 秒合成语音在隔离编辑器中经测试桥调用生产字幕客户端和真实内网服务。两段的分批交叠均为 2 秒，均通过重开后整批撤销及再次重开重做。[不同对白](../output/acceptance/final/long-varied/results.json)合并为 32 条，覆盖 32/32 个参考语音中点，字错率 13/348，约 3.74%。[重复对白](../output/acceptance/final/long/results.json)合并为 96 条，覆盖 96/96 个中点，字错率 83/864，约 9.61%。语音中点在字幕区间内只反映覆盖情况，字错率按文本编辑距离计算。未用真实用户视频评估。
+
+### 320 秒长视频重复对白排查
+
+**0.1.6 同一归档的 [12 轮长音频验收](../output/acceptance/caption-rounds.json)全部通过。** 每轮在独立草稿中生成 320 秒合成普通话。每类样本各轮使用相同音频，用于检测服务波动。下表中的覆盖和字错数按每轮统计，重复测试不能当作独立语料。
+
+| 测试素材 | 轮次 | 服务原始条数 → 最终字幕 | 逐句覆盖 | 字错率 |
+| --- | --- | --- | --- | --- |
+| [固定节奏重复](../output/acceptance/final/long/results.json) | 手动 3，自动 3，[自动检测语种](../output/acceptance/final/long-automatic-detect/results.json) 1 | 97 → 96，剔除交叠处重复片段 | 96/96 | 6/864，0.69% |
+| [停顿不规则](../output/acceptance/final/long-irregular/results.json) | 手动 1，自动 1，[自动检测语种](../output/acceptance/final/long-irregular-automatic-detect/results.json) 1 | 72 → 96，按实际停顿分句 | 96/96 | 2/864，0.23% |
+| [不同对白](../output/acceptance/final/long-varied/results.json) | 手动 1，[自动](../output/acceptance/final/long-varied-automatic/results.json) 1 | 32 → 32 | 32/32 | 8/348，2.30% |
+
+每轮仍为两大批，合计 16 个顺序请求，上传共 322 秒，仅原两批交界处交叠 2 秒。各轮逐请求解码音频与选定源范围完全一致，无额外漏传。服务已覆盖的语音中点在时间线上均保留，最终没有跨句、重复或无对应中点的字幕。7 轮自动路径全部零确认，5 轮手动路径均保留审核。各轮重开、撤销、再次重开和重做通过。连续背景声可能让停顿检测失效。旧版已完成的断点和已保存字幕不会被自动重新识别。
+
+**已在内网服务返回的原始时码中复现缺口。** 0.1.5 的五轮历史记录中，漏掉的 21 个语音中点分布在 27.604 至 231.636 秒。第一批和第二批仅在 292.219 至 294.219 秒交叠。原报告的 `rawCues` 实际取自入轨结果，故另做了下列对照。
+
+- [直连对照](../output/diagnose-long/raw.json)使用相同合成语音、插件的 FLAC 编码器和生产字幕客户端，绕过编辑器的静音过滤、拼接和保存。首批 294.21875 秒 FLAC 两次 SHA-256 均以 `dbabd4f346b79ab4` 开头，与历史第三至第五轮相同。第一次服务返回 88 条，缺少 37.604 和 44.602 秒处的对白，第二次返回 89 条，无缺口。连同尾批，分别覆盖 94/96 和 96/96。将同一份原声单独按 20 秒分段对照，16 次请求覆盖 96/96。服务端源码及解码日志不可用，不能确定模型内部漏识别的具体原因。
+- [旧版隔离浏览器复测](../output/diagnose-long/baseline/long/results.json)用 `--baseline` 加载 0.1.5。两次请求都与原始 PCM 相符，本轮服务、预览及入轨均覆盖 96/96，字错 60/864。此轮与旧报告中的五轮分开统计。
+- 0.1.6 保留原有的 300 秒批次上限和 2 秒交叠。在较长批次内，尽量在约 20 秒附近找至少 600 毫秒的停顿。批内短段连续，不重复上传或删减采样。找不到安全停顿时保留连续音频，不强行切句。每个成功小段独立保存进度。中断后重算切点并验证断点，只发送剩余部分。全部完成后再整体写入时间线。
+- 另有独立的[接缝问题](../editor/apps/web/src/dsh/caption-merge.test.ts)。两句相同对白各 1.5 秒、只重叠 0.3 秒，旧实现会将其合并。现在相同文本须重叠至少较短句的三分之一才能按重复内容匹配。该问题无法解释远离接缝的历史缺口。
+
+[验收脚本](../test/accept-long.mjs)使用合成 WAV 和隔离浏览器，测试桥替代外层通信，复用生产字幕客户端及真实内网服务。自动路径模拟主会话已授权的调用上下文，真实聊天链路另行核验。逐请求解码 FLAC 并核对 PCM，核查服务返回的原始时码、人工预览、实际保存的字幕、重开撤销和重做。计数同时要求每条最终字幕只覆盖一个参考语音中点、每个中点只被一条字幕覆盖。字错率按文本编辑距离另算。长音频报告只保留时码、计数、评分和校验值。
+
+**分句复测。** [分段后的初版](../output/acceptance-54928e6ed0671f69/controls/long-irregular/results.json)未通过不规则停顿用例。把每组三句话前后移动 −375 至 +625 毫秒后，服务覆盖了所有 96 个中点，却把其中 36 句放进 12 条长字幕，只有 72 条入轨。初版整段文本仅错 2 字，但单句最差编辑距离达到该句长度的 3.5 倍。只核对中点或总字数会漏报。
+
+[修复后的手动审核](../output/acceptance/final/long-irregular/results.json)与初版逐请求的 FLAC 校验值和服务原始时码一致。插件仅在句末标点与句内至少 600 毫秒的停顿逐一匹配、拆出的各句均不少于 0.5 秒时分句，保留原文字词与首尾时间。无法匹配时保留原句，禁止根据重复规律填词。手动和[自动路径](../output/acceptance/final/long-irregular-automatic/results.json)均入轨 96 条，逐句对应 96/96。文本仍有 2/864 字差异。
 
 ### 隔离与重跑记录
+
+0.1.6 初版在检查中发现 TypeScript 闭包内服务配置的类型收窄错误，修复后重新打包。随后增加不规则停顿用例，发现上文的合句失败。两个中间版本的结果均未纳入最终 12 轮统计。另有一次本机沙箱禁止模拟服务监听回环端口，调整运行环境后重新执行完整检查。未更改服务配置或日常草稿。
 
 0.1.5 的 320 秒重复对白用例暴露了内网识别结果波动。五轮预览和入轨的条数均一致，前四轮因未覆盖所有预期语音中点而失败。第三、四、五轮的两批合成音频逐批校验值相同，但服务在保存前返回的条数已不同。第五轮完整覆盖并通过重开、撤销和重做。此用例 5 次中仅 1 次达到完整覆盖，服务对重复对白的稳定性仍有限。保留原始结果，未修改 96 处的验收标准，插件也不会自动重传用户音频。
 
 | 独立运行 | 服务两批返回条数 | 合并后覆盖 | 结果 |
 | --- | --- | --- | --- |
-| [第一轮](../output/acceptance/long-first-incomplete/results.json) | 77、8 | 84/96 | 未通过 |
-| [第二轮](../output/acceptance/long-second-incomplete/results.json) | 85、8 | 92/96 | 未通过 |
-| [第三轮](../output/acceptance/long-third-incomplete/results.json) | 88、8 | 95/96 | 未通过 |
-| [第四轮](../output/acceptance/long-fourth-incomplete/results.json) | 85、8 | 92/96 | 未通过 |
-| [第五轮](../output/acceptance/final/long/results.json) | 89、8 | 96/96 | 通过 |
+| [第一轮](../output/acceptance-db23c252b21d2548/long-first-incomplete/results.json) | 77、8 | 84/96 | 未通过 |
+| [第二轮](../output/acceptance-db23c252b21d2548/long-second-incomplete/results.json) | 85、8 | 92/96 | 未通过 |
+| [第三轮](../output/acceptance-db23c252b21d2548/long-third-incomplete/results.json) | 88、8 | 95/96 | 未通过 |
+| [第四轮](../output/acceptance-db23c252b21d2548/long-fourth-incomplete/results.json) | 85、8 | 92/96 | 未通过 |
+| [第五轮](../output/acceptance-db23c252b21d2548/final/long/results.json) | 89、8 | 96/96 | 通过 |
 
 0.1.4 初次真实模型测试期间，日常 `~/.dsh/.credentials.yaml` 的修改时间发生变化，无法据此确定写入方或内容，未回写或恢复。后续 Web 测试启动器只读解析选定的模型引用，通过进程环境交给临时服务。macOS 沙箱禁止该服务读取日常 DSH 目录或写入用户主目录。复测出现访问受限的 `EACCES` 提示。桌面应用叠加外部沙箱时会导致 Chromium 无法初始化，改用自身的渲染器沙箱、独立 HOME、DSH_HOME、Electron 数据目录和测试代理，记录了非放行连接的代理失败提示。两条真实服务测试均核对了日常凭据文件的修改时间未变。
 
@@ -118,7 +144,7 @@
 
 ## 复跑
 
-基线 `ba985e7` 加本次变更。DSH Runtime `0.4.0-rc.1`，插件版本 `0.1.5`。[包校验](../output/acceptance/package-proof.json)对照了 `dist`、本地归档及解包目录的文件树。归档 12 个文件，2,680,039 字节，SHA-256 为 `db23c252b21d25487d0cf42d662bc752283bbe7764a10f53aad10cd57843d84b`。
+基线 `bd7014c` 加本次变更。DSH Runtime `0.4.0-rc.1`，插件版本 `0.1.6`。[包校验](../output/acceptance/package-proof.json)对照了 `dist`、本地归档及解包目录的文件树。归档 12 个文件，2,681,003 字节，SHA-256 为 `20774308d7d124ed7eaba93b728f674a015373e692a3adcb4fec0da9c9c6e5d7`。
 
 准备 Node、Chrome、Playwright、FFmpeg、ffprobe、macOS Harness CLI 及解包的 `DSH_RUNTIME_ROOT`。`OPENREEL_PACKAGE` 指向验收包解开的 package 目录，`ARCHIVE` 和 `PREVIOUS_PLUGIN` 分别指向归档和只读旧插件目录。检查失败时先保留日志，修复后再重跑。
 
@@ -135,12 +161,20 @@ npm run check:parity
 export OPENREEL_ACCEPT_DIR=output/acceptance/final
 node test/accept-speech.mjs --live
 node test/accept-long.mjs --live --varied
+node test/accept-long.mjs --live --varied --automatic
 node test/accept-long.mjs --live
+node test/accept-long.mjs --live --automatic
+node test/accept-long.mjs --live --irregular
+node test/accept-long.mjs --live --irregular --automatic
+node test/accept-long.mjs --live --automatic --detect
+node test/accept-long.mjs --live --irregular --automatic --detect
 node test/accept-live.mjs --live
 node test/accept-live.mjs --live --batch
 node test/accept-live.mjs --live --three
 node test/accept-desktop.mjs --live
 npm run check:parity -- --live
 ```
+
+多轮测试每轮用独立的 `OPENREEL_ACCEPT_DIR`。如需旧版对照，单独将 `OPENREEL_PACKAGE` 指向 0.1.5 的解包目录并运行 `node test/accept-long.mjs --live --baseline`。旧包断言恰好两次上传，保留相同的逐句核验和失败记录。严格检查拒绝旧包及带 `--baseline` 的结果。
 
 验收包、截图、视频和运行日志留在本机的 `output/`，未纳入 Git。逐项入口与参数、验收矩阵及本记录保存在 `docs/`。

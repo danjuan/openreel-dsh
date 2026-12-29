@@ -61,6 +61,7 @@ for (const file of owners) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) errors.push("Runtime owner list changed " + file);
 }
 const targets = [...owners, "agent-acceptance.test.tsx", "agent-shortcuts.test.ts", "agent-jobs.test.tsx", "session.test.ts",
+  "caption-audio.test.ts", "caption-batches.test.ts", "caption-merge.test.ts",
   "agent-workspace-parity.test.tsx", "agent-inspector-parity.test.tsx", "agent-overlay-parity.test.tsx",
   "agent-timeline-parity.test.tsx"]
   .map(file => "src/dsh/" + file);
@@ -69,6 +70,7 @@ const sources = [
   ...native.map(file => join(root, file)),
   ...["dsh/agent-jobs.ts", "dsh/automatic-captions.ts", "dsh/caption-error.ts", "dsh/main.tsx", "dsh/agent-export.ts", "dsh/session.ts", "dsh/operation-schema.ts", "test/agent-coverage.ts",
     "dsh/storage.ts", "dsh/draft-history.ts", "dsh/caption-batches.ts", "dsh/caption-script.ts", "dsh/opencc-ts.json", "dsh/caption-audio.ts",
+    "dsh/CloudCaptions.tsx", "dsh/caption-merge.ts", "dsh/caption-limits.ts", "dsh/flac.ts",
     "stores/project-store.ts", "stores/project/media-slice.ts", "stores/project/subtitle-slice.ts",
     "components/editor/Preview.tsx", "components/editor/ProjectSwitcher.tsx", "components/editor/dialogs/DraftPropertyDialog.tsx",
     "components/editor/timeline/TimelineSettings.tsx", "components/editor/timeline/timeline-loop.ts",
@@ -82,7 +84,7 @@ const sources = [
     "audio/audio-engine", "media/aac-preroll", "media/extract-audio", "media/mediabunny-engine"]
     .map(file => join(root, "editor/packages/core/src", file+".ts")),
   ...["test/chat-workflow.mjs", "test/loopback-model.mjs", "test/accept-desktop.mjs", "test/accept-live.mjs",
-    "test/accept-audio-sync.mjs"].map(file => join(root, file)),
+    "test/accept-audio-sync.mjs", "test/accept-long.mjs", "test/accept-speech.mjs"].map(file => join(root, file)),
   ...["src/edits/index.js", "src/edits/linked-captions.js", "src/edits/request.js", "src/host/index.js",
     "src/host/broker.js", "src/host/captions.js", "src/host/caption-service.js", "src/host/skill.js", "src/client/captions.js", "src/client/connection.js", "src/host/inputs.js", "scripts/agent-coverage.mjs", "scripts/accept-operations.mjs"].map(file => join(root, file)),
   join(root, "docs/agent-operations.tsv"), join(root, "docs/agent-coverage.tsv"),

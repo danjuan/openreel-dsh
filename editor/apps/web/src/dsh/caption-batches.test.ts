@@ -17,6 +17,7 @@ vi.mock("./caption-audio", async original => ({
 const settings = { endpoint: "https://captions.example", version: "first" };
 const reply = { cues: [{ text: "你好", startTime: 4, endTime: 5 }], srt: "\uFEFF1\r\n00:00:04,000 --> 00:00:05,000\r\n你好\r\n" };
 const empty = { code: "openreel/caption-empty" };
+const part = (start: number) => ({ start, audio: new Uint8Array([start]), pauses: [], hasSignal: () => true });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -26,7 +27,7 @@ beforeEach(() => {
       ({ start: i * 298, end: Math.min(i * 298 + 300, duration) }));
   });
   vi.mocked(extractCaptionAudio).mockResolvedValue(new Uint8Array(10));
-  vi.mocked(extractCaptionBatch).mockResolvedValue({ audio: new Uint8Array(10), hasSignal: () => true });
+  vi.mocked(extractCaptionBatch).mockResolvedValue([part(0)]);
 });
 
 function fixture(seconds = 320) {
@@ -77,12 +78,88 @@ it("keeps auto conversion scoped to the Chinese interface and avoids kana and Ha
   }
 });
 
-it("preserves the original SRT and skips task storage up to and including five minutes", async () => {
+it("preserves the original SRT and skips task storage for an uninterrupted five minutes", async () => {
   const { run, review, transcribe } = fixture(300);
   expect(await run()).toEqual({ ...reply, version: settings.version });
   expect(transcribe).toHaveBeenCalledTimes(1);
   expect(review.persist).not.toHaveBeenCalled();
   expect(review.prepareDraft).not.toHaveBeenCalled();
+});
+
+it("resumes at a pause inside a batch, keeps repetitions on their own clocks and never resends a completed part", async () => {
+  const { run, review, transcribe, checkpoint } = fixture(65);
+  review.intranetOnly = true;
+  vi.mocked(extractCaptionBatch).mockResolvedValue([part(0), part(20), part(41)]);
+  transcribe.mockResolvedValueOnce(reply).mockRejectedValueOnce({ code: "openreel/caption-http-500" });
+  await expect(run()).rejects.toMatchObject({ code: "openreel/caption-http-500" });
+  expect(checkpoint()).toMatchObject({ completed: [], partial: { nextStart: 20, cues: reply.cues } });
+  expect(validTask(checkpoint())).toBe(true);
+  expect(review.finish).not.toHaveBeenCalled();
+  await expect(generateCaptions(review, settings, "zh", checkpoint(), vi.fn(), true))
+    .rejects.toMatchObject({ code: "caption-progress" });
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  review.clip = { ...review.clip, speed: 2, duration: 32.5 };
+  const result = await run({ ...settings, version: "new" });
+  expect(transcribe.mock.calls.map(args => [args[0], args[1][0], args[4]])).toEqual([
+    ["first", 0, true], ["first", 20, true], ["new", 20, true], ["new", 41, true],
+  ]);
+  expect(result.cues).toEqual([2, 12, 22.5].map(startTime => ({ text: "你好", startTime, endTime: startTime + 0.5 })));
+  expect(result.srt).toContain("00:00:45,000 --> 00:00:46,000");
+  expect(checkpoint().completed).toHaveLength(1);
+  expect(checkpoint().partial).toBeUndefined();
+  const preview = await generateCaptions(review, settings, "zh", checkpoint(), vi.fn(), true);
+  expect(preview.cues).toEqual(result.cues);
+  expect(transcribe).toHaveBeenCalledTimes(4);
+});
+
+it("restores the second batch and applies its offset once, even after an empty part", async () => {
+  const { run, transcribe, checkpoint } = fixture(360);
+  vi.mocked(extractCaptionBatch).mockResolvedValueOnce([part(0)]).mockResolvedValue([part(0), part(20), part(40)]);
+  transcribe.mockResolvedValueOnce(reply).mockRejectedValueOnce(empty).mockResolvedValueOnce(reply)
+    .mockRejectedValueOnce({ code: "openreel/caption-timeout" });
+  await expect(run()).rejects.toMatchObject({ code: "openreel/caption-timeout" });
+  expect(checkpoint().completed).toHaveLength(1);
+  expect(checkpoint().partial).toMatchObject({ nextStart: 40, cues: [{ startTime: 24 }] });
+  expect((await run()).cues.map(c => c.startTime)).toEqual([4, 322, 342]);
+  expect(transcribe).toHaveBeenCalledTimes(5);
+});
+
+it("splits a grouped service response on its own audio clock before applying batch and playback offsets", async () => {
+  const { run, review, transcribe, checkpoint } = fixture(360);
+  review.clip = { ...review.clip, speed: 2, duration: 180 };
+  vi.mocked(extractCaptionBatch).mockResolvedValueOnce([part(0)])
+    .mockResolvedValueOnce([part(0), { ...part(20), pauses: [{ start: 4, end: 5 }] }]);
+  transcribe.mockResolvedValueOnce(reply).mockRejectedValueOnce(empty)
+    .mockResolvedValueOnce({ cues: [{ text: "再见。再见。", startTime: 2, endTime: 7 }] });
+  const result = await run();
+  expect(result.cues.map(c => [c.startTime, c.endTime])).toEqual([[2, 2.5], [160, 161.05], [161.45, 162.5]]);
+  expect(checkpoint().completed[1].map(c => c.text)).toEqual(["再见。", "再见。"]);
+  expect(result.srt).toContain("00:05:22,900 --> 00:05:25,000");
+  expect(await run()).toEqual(result);
+  expect(transcribe).toHaveBeenCalledTimes(3);
+});
+
+it("rejects damaged or changed part boundaries before sending any more audio", async () => {
+  const { run, transcribe, checkpoint } = fixture(60);
+  vi.mocked(extractCaptionBatch).mockResolvedValue([part(0), part(20), part(40)]);
+  transcribe.mockResolvedValueOnce(reply).mockRejectedValueOnce({ code: "openreel/caption-timeout" });
+  await expect(run()).rejects.toMatchObject({ code: "openreel/caption-timeout" });
+  const task = checkpoint();
+  for (const nextStart of [NaN, 0, 3, 60]) {
+    expect(validTask({ ...task, partial: { nextStart, cues: reply.cues } })).toBe(false);
+  }
+  task.partial!.nextStart = 21;
+  await expect(run()).rejects.toMatchObject({ code: "caption-progress" });
+  expect(transcribe).toHaveBeenCalledTimes(2);
+});
+
+it("checks cancellation within a batch without overwriting its last checkpoint", async () => {
+  const { run, controller, transcribe, checkpoint } = fixture(60);
+  vi.mocked(extractCaptionBatch).mockResolvedValue([part(0), part(20), part(40)]);
+  transcribe.mockResolvedValueOnce(reply).mockImplementationOnce(async () => { controller.abort(); return reply; });
+  await expect(run()).rejects.toMatchObject({ name: "AbortError" });
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  expect(checkpoint()).toMatchObject({ completed: [], partial: { nextStart: 20, cues: reply.cues } });
 });
 
 it("resumes an hour at batch 10 from persisted boundaries using the new settings version", async () => {
@@ -143,7 +220,7 @@ it("keeps silent batches without compressing time and does not offer an empty re
 
 it("ignores service hallucinations that fall entirely within a silent interval", async () => {
   const { run, checkpoint } = fixture();
-  vi.mocked(extractCaptionBatch).mockResolvedValueOnce({ audio: new Uint8Array(10), hasSignal: () => false });
+  vi.mocked(extractCaptionBatch).mockResolvedValueOnce([{ ...part(0), hasSignal: () => false }]);
   expect((await run()).cues).toEqual([{ text: "你好", startTime: 302, endTime: 303 }]);
   expect(checkpoint().completed[0]).toEqual([]);
 });

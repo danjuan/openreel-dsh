@@ -172,11 +172,63 @@ function signalLookup(flags: Uint8Array) {
   };
 }
 
-export async function extractCaptionBatch(
-  clip: Clip, media: MediaItem, signal: AbortSignal, batch: CaptionBatch,
-): Promise<{ audio: Uint8Array; hasSignal: (startTime: number, endTime: number) => boolean }> {
-  const samples = await readCaptionSamples(clip, media, signal, batch);
-  const size = captionSampleRate / windowsPerSecond;
+// Long stretches of repeated speech can be omitted from an otherwise valid
+// service response. Give the recognizer a fresh context at a natural pause.
+// Within a batch the cuts partition the actual PCM: no padding, gaps, extra
+// overlap or second pass. Keep continuous audio intact if there is no pause.
+export const singleRequestSeconds = 30;
+const size = captionSampleRate / windowsPerSecond;
+const margin = 30; // 300 ms of quiet on each side of a cut.
+type Pause = { first: number; last: number }; // Exclusive end, in 10 ms frames.
+
+function findPauses(samples: Float32Array) {
+  const pauses: Pause[] = [];
+  let lastSound = -1;
+  for (let i = 0; (i + 1) * size <= samples.length; i++) {
+    let energy = 0;
+    for (let j = i * size; j < (i + 1) * size; j++) energy += samples[j] ** 2;
+    if (energy / size < 10 ** (-48 / 10)) continue;
+    if (lastSound >= 0 && i - lastSound - 1 >= 2 * margin) {
+      pauses.push({ first: lastSound + 1, last: i });
+    }
+    lastSound = i;
+  }
+  return pauses;
+}
+
+function requestStarts(length: number, pauses: Pause[]) {
+  // Aim for 20 seconds. Keep at least 15 seconds before each cut and
+  // 10 seconds for the final request. Ignore leading and trailing silence.
+  const starts = [0];
+  const frames = Math.floor(length / size);
+  let start = 0;
+  while (frames - start > singleRequestSeconds * windowsPerSecond) {
+    const target = start + 20 * windowsPerSecond;
+    let best = Infinity;
+    for (const { first, last } of pauses) {
+      if (first <= start) continue; // Never cut twice in the same long silence.
+      const low = Math.max(first + margin, start + 15 * windowsPerSecond);
+      const high = Math.min(last - margin, frames - 10 * windowsPerSecond);
+      if (low > high) continue;
+      const cut = Math.max(low, Math.min(target, high));
+      if (Math.abs(cut - target) < Math.abs(best - target)) best = cut;
+      if (cut >= target) break;
+    }
+    if (!Number.isFinite(best)) break;
+    starts.push(best * size);
+    start = best;
+  }
+  return starts;
+}
+
+export type CaptionPart = {
+  start: number;
+  audio: Uint8Array;
+  pauses: CaptionBatch[];
+  hasSignal: (startTime: number, endTime: number) => boolean;
+};
+
+function captionPart(samples: Float32Array, offset: number, pauses: Pause[]): CaptionPart {
   const flags = new Uint8Array(Math.ceil(samples.length / size));
   for (let i = 0; i < flags.length; i++) {
     const end = Math.min((i + 1) * size, samples.length);
@@ -187,5 +239,18 @@ export async function extractCaptionBatch(
       }
     }
   }
-  return { audio: encodeCaptionFlac(samples), hasSignal: signalLookup(flags) };
+  return {
+    start: offset / captionSampleRate, audio: encodeCaptionFlac(samples), hasSignal: signalLookup(flags),
+    pauses: pauses.filter(p => p.first * size > offset && p.last * size < offset + samples.length)
+      .map(p => ({ start: (p.first * size - offset) / captionSampleRate, end: (p.last * size - offset) / captionSampleRate })),
+  };
+}
+
+export async function extractCaptionBatch(
+  clip: Clip, media: MediaItem, signal: AbortSignal, batch: CaptionBatch,
+): Promise<CaptionPart[]> {
+  const samples = await readCaptionSamples(clip, media, signal, batch);
+  const pauses = findPauses(samples);
+  const starts = requestStarts(samples.length, pauses);
+  return starts.map((offset, i) => captionPart(samples.subarray(offset, starts[i + 1]), offset, pauses));
 }

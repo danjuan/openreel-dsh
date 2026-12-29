@@ -35,6 +35,9 @@ export function CloudCaptions({ review, dirty }: { review: CaptionReview; dirty:
   const total = captionBatchCount(clip.outPoint - clip.inPoint);
   const resumable = task && settings && matchesTask(task, clip, media, language, settings.endpoint);
   const done = resumable ? task.completed.length : 0;
+  const current = resumable ? task.batches[done] : undefined;
+  const offset = resumable && task.partial ? task.partial.nextStart : 0;
+  const inBatch = current ? offset / (current.end - current.start) : 0;
   const action = !resumable
     ? task ? label("重新识别", "Start over") : label("生成云端字幕", "Generate cloud captions")
     : done === total ? label("查看字幕", "Review captions")
@@ -215,10 +218,11 @@ export function CloudCaptions({ review, dirty }: { review: CaptionReview; dirty:
     {!editing && !preview && settings && <>
       {resumable ? <div className="caption-progress">
         <strong>{label("已完成 " + done + "/" + total + " 批", done + " of " + total + " batches complete")}</strong>
-        <progress max={total} value={done} aria-label={label("识别进度", "Transcription progress")} />
+        {offset > 0 && <small>{label("本批已识别 " + offset.toFixed(1) + " 秒", offset.toFixed(1) + " seconds processed in this batch")}</small>}
+        <progress max={total} value={done + inBatch} aria-label={label("识别进度", "Transcription progress")} />
         {!phase && <small>{done === total
           ? label("已保存在本机，可直接预览。", "Saved locally and ready for review.")
-          : label("进度已保存在本机。继续时仅发送未完成的批次。", "Progress saved locally. Only unfinished batches will be sent.")}</small>}
+          : label("进度已保存在本机。继续时仅发送未完成的部分。", "Progress saved locally. Only unfinished audio will be sent.")}</small>}
       </div> : task ? <p>{label("素材、裁切范围、语种或服务已变更。重新识别将替换原进度。",
         "The source, trim, language or service changed. Starting over replaces saved progress.")}</p>
         : total > 1 && <p>{label("将分为 " + total + " 批，每批最多 5 分钟。识别进度会保存在本机。",

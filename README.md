@@ -75,17 +75,23 @@ must accept multipart `POST /transcribe` with a 16 kHz mono 16-bit FLAC
 `application/x-subrip` relative to the uploaded audio. Use a direct LAN or
 HTTPS address without credentials, query parameters or redirects.
 
-The editor sends up to five minutes of source audio at a time. Longer clips
-are processed sequentially, with a two-second overlap and cuts near pauses
-where possible. The editor uses the overlap to match repeated dialogue,
-filters lines over digital silence and combines the results. Review the joins
-if the service transcribed a phrase differently in each batch.
+The editor processes source audio in batches of up to five minutes with a
+two-second overlap between batches. To reduce omissions in repetitive speech,
+it looks for pauses of at least 600 ms in batches longer than 30 seconds.
+When possible it sends consecutive parts of about 20 seconds to the same
+service. The parts add no overlap and omit no samples. Continuous audio
+without a suitable pause stays together. If a response groups sentences
+in one subtitle, the editor separates them when measured pauses match
+the sentence breaks and keeps the original words. It matches duplicate cues
+at batch joins and filters cues over digital silence. Check the result when
+the audio is noisy or the service gives different readings at a join.
 
-Each completed batch is saved on this device with the cut points, language
-and service address. The checkpoint belongs to this workspace, session and
-clip. **Cancel** stops the current request and retains completed batches.
+For split audio, each completed response is saved on this device with
+its timing, language and service address. The checkpoint belongs to this
+workspace, session and clip. **Cancel** stops the current request and retains
+completed parts.
 Reopen the draft and choose **Resume transcription** (**继续识别**) to send
-only unfinished batches. Restore unsaved edits first if prompted. Reopening
+only unfinished parts. Restore unsaved edits first if prompted. Reopening
 alone never sends audio. A completed preview can be reopened without another
 upload. **Clear progress** discards the checkpoint without changing saved
 captions. Clearing client storage also removes progress.

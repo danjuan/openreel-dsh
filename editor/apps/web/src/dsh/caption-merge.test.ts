@@ -1,8 +1,23 @@
 import { expect, it } from "vitest";
-import { mergeCaptionBatches } from "./caption-merge";
+import { mergeCaptionBatches, splitAtPauses } from "./caption-merge";
 
 const cue = (text: string, startTime: number, endTime: number) => ({ text, startTime, endTime });
 type Cue = ReturnType<typeof cue>;
+
+it("separates a paragraph only at matching sentence breaks and measured pauses", () => {
+  const gaps = [{ start: 2, end: 3 }, { start: 5, end: 6 }];
+  const paragraph = cue("别走。等一下！等一下！", 0.2, 8.4);
+  expect(splitAtPauses(paragraph, gaps)).toEqual([
+    cue("别走。", 0.2, 2.1), cue("等一下！", 2.9, 5.1), cue("等一下！", 5.9, 8.4),
+  ]);
+  expect(splitAtPauses(cue("Wait. Are you sure? Yes!", 0.2, 8.4), gaps).map(c => c.text))
+    .toEqual(["Wait.", "Are you sure?", "Yes!"]);
+  for (const original of [cue("一个完整的句子。", 0.2, 8.4), cue("版本 3.14 不分。好。", 0.2, 8.4),
+    cue("好。好。好。", 1.9, 8.4), cue("好。好。好。", 2.1, 8.4)]) {
+    expect(splitAtPauses(original, gaps)).toEqual([original]);
+  }
+  expect(splitAtPauses(paragraph, [])).toEqual([paragraph]);
+});
 
 function merge(a: Cue[], b: Cue[]) {
   return mergeCaptionBatches([
@@ -53,6 +68,24 @@ it("keeps successive repetitions and distinct dialogue even inside the shared tw
     .toEqual([cue("the", 298, 300), cue("there", 298, 300)]);
   expect(merge([cue("人来了", 298, 300)], [cue("了不起", 0, 2)]).cues)
     .toEqual([cue("人来了", 298, 300), cue("了不起", 298, 300)]);
+});
+
+it("preserves the two original intervals when repeated lines share only their edges", () => {
+  const first = cue("再来一次！", 297.5, 299);
+  const second = cue("再来一次", 0.7, 2.2);
+  const result = merge([first], [second]);
+  expect(result.cues).toEqual([first, cue("再来一次", 298.7, 300.2)]);
+  expect(result.srt).toContain("00:04:58,700 --> 00:05:00,200");
+
+  // The weaker match must not consume the actual duplicate in the next pair.
+  expect(merge([first, cue("再来一次", 299.05, 300)], [second]).cues).toEqual(result.cues);
+});
+
+it("still joins partial phrases and clipped copies at a batch boundary", () => {
+  expect(merge([cue("请再来一次", 297.5, 299)], [cue("再来一次", 0.7, 2.2)]).cues)
+    .toEqual([cue("请再来一次", 297.5, 300.2)]);
+  expect(merge([cue("再来一次", 299.7, 300)], [cue("再来一次", 1.7, 3.2)]).cues)
+    .toEqual([cue("再来一次", 299.7, 301.2)]);
 });
 
 it("reconciles either direction of one-to-many segmentation without deleting actual repetitions", () => {

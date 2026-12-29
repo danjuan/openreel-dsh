@@ -5,11 +5,32 @@ type Batch = { start: number; end: number; cues: readonly Cue[] };
 
 const byTime = (a: Cue, b: Cue) => a.startTime - b.startTime || a.endTime - b.endTime;
 
+// The same speech may be returned as individual sentences or a paragraph.
+// Split only when each internal sentence break has a corresponding pause.
+// Keep the original words, punctuation and outer timestamps. Never guess
+// missing words or distribute sentences evenly across the time range.
+export function splitAtPauses(cue: Cue, pauses: readonly { start: number; end: number }[]): Cue[] {
+  const gaps = pauses.filter(p => p.start > cue.startTime && p.end < cue.endTime);
+  if (!gaps.length) return [cue];
+  const sentences = cue.text.split(/(?<=[。！？!?])\s*(?=[\p{L}\p{N}])|(?<=\.)\s+(?=[\p{L}\p{N}])/u);
+  if (sentences.length !== gaps.length + 1 || sentences.some(s => !/[\p{L}\p{N}]/u.test(s))) return [cue];
+  const result = sentences.map((text, i) => ({
+    text: text.trim(),
+    startTime: i === 0 ? cue.startTime : gaps[i - 1].end - 0.1,
+    endTime: i === gaps.length ? cue.endTime : gaps[i].start + 0.1,
+  }));
+  return result.every(c => c.endTime - c.startTime >= 0.5) ? result : [cue];
+}
+
 // Touching cues and small timing errors between successive repetitions are
 // not enough evidence that both requests transcribed the same utterance.
 function coincides(a: Cue, b: Cue) {
   const common = Math.min(a.endTime, b.endTime) - Math.max(a.startTime, b.startTime);
-  return common >= Math.min(0.25, (a.endTime - a.startTime) / 3, (b.endTime - b.startTime) / 3);
+  const shorter = Math.min(a.endTime - a.startTime, b.endTime - b.startTime);
+  if (common >= shorter / 3) return true;
+  // A quarter second can still link fragments of a longer sentence. For
+  // identical words require the relative overlap before grouping neighbors.
+  return common >= 0.25 && key(tokens(a.text)) !== key(tokens(b.text));
 }
 
 // Ignore punctuation, case and line wrapping for comparison only. Keep Latin
@@ -20,6 +41,8 @@ function tokens(text: string) {
     offset: match.index!,
   }));
 }
+
+const key = (parts: ReturnType<typeof tokens>) => "\0" + parts.map(part => part.key).join("\0") + "\0";
 
 function reconcile(left: Cue[], right: Cue[]): Cue[] {
   const first = Math.min(left[0].startTime, right[0].startTime);
@@ -34,7 +57,6 @@ function reconcile(left: Cue[], right: Cue[]): Cue[] {
 
   // A sentence may be split into two cues by one request and returned as
   // one by the other. Preserve the finer timing when the words are identical.
-  const key = (parts: typeof prefix) => "\0" + parts.map(part => part.key).join("\0") + "\0";
   const x = key(prefix);
   const y = key(suffix);
   const keepLeft = x === y ? left.length >= right.length : x.includes(y);

@@ -234,11 +234,49 @@ if(process.argv.includes('--live')){
     assert.equal(row.cues,row.spans.length)
     assert.ok(row.intervals.every(([start,end])=>start>=0 && start<end && end<=row.duration))
   }
-  for(const [name,count] of [['long-varied',32],['long',96]]){
-    const batch=read('final/'+name+'/results.json')
-    assert.ok(batch.verified && batch.undo && batch.reopenedRedo && batch.status==='completed',name)
-    assert.equal(batch.uploads.length,2)
-    assert.deepEqual([batch.expected,batch.midpoints,batch.saved,batch.preview],[count,count,count,count])
+  for(const [fixture,count] of [['long-varied',32],['long',96],['long-irregular',96]]){
+    let manual
+    for(const automatic of [false,true]){
+      const name=fixture+(automatic?'-automatic':'')
+      const batch=read('final/'+name+'/results.json')
+      assert.equal(batch.client,proof.client,name)
+      assert.equal(batch.irregular,fixture==='long-irregular',name)
+      assert.ok(batch.verified && batch.undo && batch.reopenedRedo && batch.status==='completed',name)
+      assert.deepEqual([batch.baseline,batch.automatic,batch.confirmations],[false,automatic,automatic?0:1],name)
+      assert.deepEqual([batch.expected,batch.midpoints,batch.saved,batch.preview],[count,count,count,automatic?undefined:count],name)
+      assert.equal(batch.serviceCoverage.midpoints,count,name)
+      assert.deepEqual(batch.pluginMissed,[],name)
+      const full={midpoints:count,missed:[],duplicate:0,spanning:0,unmatched:0}
+      assert.deepEqual(batch.timelineCoverage,full,name)
+      assert.deepEqual(batch.previewCoverage,automatic?undefined:full,name)
+      assert.ok(Number.isFinite(batch.words.charErrorRate) && Number.isFinite(batch.worstLineError),name)
+      // Two outer checkpoints still share exactly two seconds. Requests
+      // within each checkpoint must form a contiguous, lossless partition.
+      const {batches,uploads}=batch
+      assert.equal(batches.length,2)
+      assert.deepEqual([batches[0].start,batches[0].end-batches[1].start,batches[1].end],[0,2,320],name)
+      let n=0
+      for(const [i,{start,end}] of batches.entries()){
+        assert.ok(end>start && end-start<=300,name)
+        let cursor=start
+        while(uploads[n]?.batch===i+1){
+          const u=uploads[n++]
+          assert.ok(u.pcmMatched && u.intranetOnly===automatic && u.duration>0 && Math.abs(u.start-cursor)<1e-8,name)
+          assert.match(u.fixtureSha256,/^[a-f0-9]{64}$/)
+          assert.equal(u.relative.length,u.cues)
+          assert.ok(u.relative.every(([a,b])=>0<=a && a<b && b<=u.duration),name)
+          assert.deepEqual(u.absolute,u.relative.map(([a,b])=>[u.start+a,u.start+b]))
+          cursor+=u.duration
+        }
+        if(i===0 && fixture!=='long-varied') assert.ok(n>1,'Repeated dialogue must use short requests')
+        assert.ok(Math.abs(cursor-end)<1e-8,name)
+      }
+      assert.equal(n,uploads.length)
+      if(batch.irregular) assert.ok(uploads.some(u=>u.batch===1 && u.start%20!==0),name)
+      const inputs=uploads.map(u=>u.fixtureSha256)
+      if(automatic) assert.deepEqual(inputs,manual,'Different manual and automatic input for '+fixture)
+      else manual=inputs
+    }
   }
   console.log('Live Web, Desktop and 320-second caption checks passed')
 }
