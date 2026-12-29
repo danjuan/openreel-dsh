@@ -277,6 +277,7 @@ export type EffectAction =
         clipId: string;
         effectId: string;
         params: Record<string, unknown>;
+        replaceParams?: boolean;
       };
     }
   | {
@@ -369,6 +370,7 @@ export type AudioAction =
         clipId: string;
         effectId: string;
         params: Record<string, unknown>;
+        replaceParams?: boolean;
       };
     }
   | {

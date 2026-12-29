@@ -56,7 +56,7 @@ import { toast } from "../../stores/notification-store";
 import { observePiBox, useObservedWidth } from "../../pi/responsive-layout";
 import { useEngineStore } from "../../stores/engine-store";
 import { getPlaybackBridge } from "../../bridges/playback-bridge";
-import { hasAudioLink } from "@openreel/core";
+import { hasAudioLink, splitClipAt } from "@openreel/core";
 import { trackOverview } from "./timeline/track-overview";
 import {
   deleteTimelineItem,
@@ -83,9 +83,11 @@ import {
 import { getTrackDragAutoScrollDelta } from "./timeline/track-drag-auto-scroll";
 import {
   moveLinkedCaptions,
-  trimLinkedCaptions,
+  croppedCaption,
+  getLinkedCaptions,
 } from "../../utils/linked-caption-edit";
 import { CaptionBatchSelectButton } from "./timeline/CaptionBatchSelectButton";
+import { TimelineSettings } from "./timeline/TimelineSettings";
 
 const TRACK_LAYER_FILTERS: readonly {
   id: TrackLayerFilter;
@@ -122,12 +124,13 @@ function TimelineCursor({ tracksRef, headerWidth, duration }: {
 }) {
   const playheadPosition = useTimelineStore(state => state.playheadPosition);
   const playbackState = useTimelineStore(state => state.playbackState);
+  const autoScroll = useUIStore(state => state.autoScroll);
   const pixelsPerSecond = useTimelineStore(state => state.pixelsPerSecond);
   const scrollX = useTimelineStore(state => state.scrollX);
   const viewportWidth = useTimelineStore(state => state.viewportWidth);
 
   useEffect(() => {
-    if (playbackState !== "playing") return;
+    if (!autoScroll || playbackState !== "playing") return;
     const el = tracksRef.current;
     if (!el) return;
 
@@ -135,7 +138,7 @@ function TimelineCursor({ tracksRef, headerWidth, duration }: {
       playheadPosition * pixelsPerSecond, scrollX, viewportWidth - headerWidth, duration * pixelsPerSecond,
     );
     if (target !== scrollX) el.scrollLeft = target;
-  }, [playheadPosition, playbackState, pixelsPerSecond, scrollX, viewportWidth, headerWidth, duration, tracksRef]);
+  }, [autoScroll, playheadPosition, playbackState, pixelsPerSecond, scrollX, viewportWidth, headerWidth, duration, tracksRef]);
 
   return <Playhead position={playheadPosition} pixelsPerSecond={pixelsPerSecond}
     scrollX={scrollX} headerOffset={headerWidth} />;
@@ -150,7 +153,6 @@ export const Timeline: React.FC = () => {
   const trackDragPointerYRef = useRef<number | null>(null);
   const trackDragAutoScrollFrameRef = useRef<number | null>(null);
   const timelineWidth = useObservedWidth(rootRef, true);
-  const compactTools = timelineWidth < 840;
   const headerWidth = Math.min(170, Math.max(82, Math.round(timelineWidth * 0.39)));
 
   const {
@@ -174,6 +176,8 @@ export const Timeline: React.FC = () => {
     removeTrack,
   } = useProjectStore();
   const tracks = project.timeline.tracks;
+  const hasCaptions = tracks.some(track => track.role === "captions" || track.name.trim().toLowerCase() === "captions");
+  const compactTools = timelineWidth < (hasCaptions ? 1080 : 900);
 
   const [draggedTrackId, setDraggedTrackId] = React.useState<string | null>(
     null,
@@ -263,6 +267,25 @@ export const Timeline: React.FC = () => {
     setScrollX, setScrollY, setViewportDimensions, zoomIn, zoomOut, setZoom,
     setTrackHeight, setTrackHeightById, getTrackHeight,
   } = useTimelineStore.getState();
+
+  // A scroll command must move the same viewport as a wheel gesture. Reflect
+  // browser clamping in the store before the caller reads back the position.
+  React.useLayoutEffect(() => {
+    const tracks = tracksRef.current;
+    const headers = trackHeadersRef.current;
+    if (!tracks || !headers) return;
+    return useTimelineStore.subscribe((next, previous) => {
+      if (next.scrollX !== previous.scrollX && tracks.scrollLeft !== next.scrollX) {
+        tracks.scrollLeft = next.scrollX;
+        if (tracks.scrollLeft !== next.scrollX) setScrollX(tracks.scrollLeft);
+      }
+      if (next.scrollY !== previous.scrollY) {
+        if (tracks.scrollTop !== next.scrollY) tracks.scrollTop = next.scrollY;
+        if (headers.scrollTop !== tracks.scrollTop) headers.scrollTop = tracks.scrollTop;
+        if (tracks.scrollTop !== next.scrollY) setScrollY(tracks.scrollTop);
+      }
+    });
+  }, [setScrollX, setScrollY]);
 
   const [showLayersPanel, setShowLayersPanel] = useState(false);
   const [trackLayerQuery, setTrackLayerQuery] = useState("");
@@ -832,59 +855,50 @@ export const Timeline: React.FC = () => {
 
   const handleTrimClip = useCallback(
     (clipId: string, edge: "left" | "right", newTime: number) => {
-      const clip = tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
+      const store = useProjectStore.getState();
+      const clip = store.getClip(clipId);
       if (!clip) return;
-
-      const oldDuration = clip.duration;
-      const newDuration =
-        edge === "left"
-          ? Math.max(0.1, clip.startTime + clip.duration - newTime)
-          : Math.max(0.1, newTime - clip.startTime);
-
-      const updates =
-        edge === "left"
-          ? {
-              startTime: newTime,
-              duration: newDuration,
-            }
-          : {
-              duration: newDuration,
-            };
-
-      const adjustedKeyframes = clip.keyframes.map((kf) => {
-        if (kf.id.startsWith("kf-exit-")) {
-          const relativeTime = kf.time - oldDuration;
-          return { ...kf, time: newDuration + relativeTime };
-        }
-        return kf;
+      const tracks = store.project.timeline.tracks;
+      const row = tracks.find(track => track.id === clip.trackId);
+      if (!row || row.locked) return;
+      const media = store.getMediaItem(clip.mediaId);
+      const left = edge === "left";
+      const end = clip.startTime + clip.duration;
+      const mapped = clip.speedKeyframes?.length || clip.freezeFrames?.length;
+      const speed = clip.speed || 1;
+      // Curves and holds can be cropped using the existing source clock.
+      // Extending them needs new timing data beyond the mapped range.
+      const sourceLimit = media?.type === "image" ? Infinity : media?.metadata.duration ?? Infinity;
+      const available = mapped ? 0 : (left !== !!clip.reversed ? clip.inPoint : sourceLimit - clip.outPoint) / speed;
+      const startTime = left ? Math.max(0, newTime, clip.startTime - Math.max(0, available)) : clip.startTime;
+      const stop = left ? end : Math.min(newTime, end + Math.max(0, available));
+      const duration = stop - startTime;
+      if (duration <= 0 || Math.abs(duration - clip.duration) < 1e-8) return;
+      const change = (clip.duration - duration) * speed;
+      const timing = mapped
+        ? splitClipAt(clip, left ? startTime : stop, clip.id)[left ? 1 : 0]
+        : { ...clip, startTime, duration, ...(left !== !!clip.reversed
+          ? { inPoint: Math.max(0, clip.inPoint + change) }
+          : { outPoint: Math.min(sourceLimit, clip.outPoint - change) }) };
+      const trimmed = { ...timing, keyframes: clip.keyframes.map(kf => kf.id.startsWith("kf-exit-")
+        ? { ...kf, time: kf.time + duration - clip.duration } : kf) };
+      const next = tracks.map(track => track !== row ? track : {
+        ...track, clips: track.clips.map(item => item.id === clipId ? trimmed : item),
       });
-
-      useProjectStore.setState((state) => ({
-        project: {
-          ...state.project,
-          timeline: {
-            ...state.project.timeline,
-            tracks: state.project.timeline.tracks.map((track) => ({
-              ...track,
-              clips: track.clips.map((c) =>
-                c.id === clipId
-                  ? { ...c, ...updates, keyframes: adjustedKeyframes }
-                  : c,
-              ),
-            })),
-          },
-          modifiedAt: Date.now(),
-        },
-      }));
-      const newStartTime = edge === "left" ? newTime : clip.startTime;
-      trimLinkedCaptions(
-        useProjectStore.getState(),
-        clip,
-        newStartTime,
-        newStartTime + newDuration,
-      );
+      const linked = getLinkedCaptions(store, clip);
+      if (!linked.length) return store.applyTrackEdit(next, "Trim clip");
+      if (linked.some(title => tracks.find(track => track.id === title.trackId)?.locked)) return;
+      const before = store.getFullProject();
+      const removed = new Set(linked.map(cue => cue.id));
+      const textClips = (before.textClips ?? []).flatMap(title => {
+        if (!removed.has(title.id)) return [title];
+        const range = croppedCaption(title, startTime, stop);
+        return range.duration < 0.1 ? [] : [{ ...title, ...range }];
+      });
+      const added = textClips.filter(cue => removed.has(cue.id));
+      store.applyTrackEdit(next, "Trim clip", Date.now(), { before, after: { ...before, textClips }, removed, added });
     },
-    [tracks],
+    [],
   );
 
   const visualOrderTracks = useMemo(() => tracks, [tracks]);
@@ -1321,6 +1335,7 @@ export const Timeline: React.FC = () => {
           />
         </Popover>
 
+        <TimelineSettings />
         <CaptionBatchSelectButton />
 
         {compactTools && (

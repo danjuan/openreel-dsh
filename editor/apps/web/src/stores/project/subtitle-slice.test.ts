@@ -27,6 +27,46 @@ function dialogue() {
 
 const speech = [{ text: "Hello there", startTime: 0.5, endTime: 2.5 }];
 
+it("maps clip-relative SRT through trim and speed, clamps the tail and skips cues beyond the clip", async () => {
+  const { source } = dialogue();
+  const file = "1\n00:00:01,000 --> 00:00:04,000\nFirst\n\n2\n00:00:05,000 --> 00:00:08,000\nLast\n\n" +
+    "3\n00:00:08,000 --> 00:00:09,000\nSkipped\n";
+  const result = await store().importSRT(file, { sourceClipId: source.id, timeBase: "clip" });
+  expect(result.success).toBe(true);
+  expect(result.errors).toHaveLength(1);
+  expect(store().getAllTextClips()).toMatchObject([
+    { startTime: 6.5, duration: 1.5, text: "First" }, { startTime: 8.5, duration: 0.5, text: "Last" },
+  ]);
+  await store().undo();
+  expect(store().getAllTextClips()).toHaveLength(0);
+  await store().importSRT(file, { sourceClipId: source.id });
+  expect(store().getAllTextClips().map(item => item.startTime)).toEqual([1, 5, 8]);
+});
+
+it("resolves a reversed clip using the original source timecodes", async () => {
+  const project = createEmptyProject("Reverse");
+  const track = createTrack("video");
+  const clip = { ...createClip("source", track.id, 4, 5), reversed: true };
+  track.clips.push(clip);
+  project.timeline.tracks.push(track);
+  store().loadProject(project);
+  const result = await store().importSRT(srt(2), { sourceClipId: clip.id, timeBase: "clip" });
+  expect(result.success).toBe(true);
+  expect(store().getAllTextClips()).toMatchObject([
+    { startTime: 6, duration: 1, text: "字幕 2" }, { startTime: 8, duration: 1, text: "字幕 1" },
+  ]);
+});
+
+it("does not apply a stale or fully out-of-range clip import", async () => {
+  const { source } = dialogue();
+  const options = { sourceClipId: source.id, timeBase: "clip" } as const;
+  const file = "1\n00:00:07,000 --> 00:00:08,000\nMiss\n";
+  expect((await store().importSRT(file, options)).success).toBe(false);
+  expect((await store().importSRT(srt(1), options, () => false)).success).toBe(false);
+  expect(store().getAllTextClips()).toHaveLength(0);
+  expect(store().canUndo()).toBe(false);
+});
+
 it("places previewed cloud captions relative to the selected clip and undoes the entire group", async () => {
   const { source } = dialogue();
   const rows = store().project.timeline.tracks;

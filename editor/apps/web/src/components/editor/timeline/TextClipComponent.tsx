@@ -234,6 +234,7 @@ export const TextClipComponent = React.memo(function TextClipComponent({
     <ContextMenu items={contextMenuItems} menuWidth={200} size="sm">
         <div
           ref={clipRef}
+          data-or-text-id={textClip.id}
           role="button"
           tabIndex={0}
           aria-label={`Select text clip ${textClip.text || "Text"}`}

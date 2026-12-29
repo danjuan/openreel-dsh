@@ -11,7 +11,6 @@ interface TrackPatch {
   rows: { index: number; track: Track }[];
   captions?: {
     remove?: string[];
-    add?: TextClip[];
     restore?: { index: number; clip: TextClip }[];
     styles?: Array<[string, Pick<TextClip["style"], "fontFamily" | "fontSize" | "color" | "backgroundColor">]>;
     capabilities?: Project["capabilities"];
@@ -40,7 +39,7 @@ registerActionHandler({
       // Replaced captions may be interleaved with unrelated overlays.
       for (const { index, clip } of captions.restore ?? []) textClips.splice(index, 0, structuredClone(clip));
       Object.assign(project, {
-        textClips: textClips.concat(structuredClone(captions.add ?? [])),
+        textClips,
         capabilities: captions.capabilities,
         minimumReaderVersion: captions.minimumReaderVersion,
       });
@@ -73,16 +72,19 @@ export function recordTrackEdit(
         changed.has(track.id) ? [{ index, track: structuredClone(track) }] : []),
     },
   });
+  const addedIds = batch?.added && new Set(batch.added.map(clip => clip.id));
+  const positions = (project: Project, ids?: ReadonlySet<string>) =>
+    ids && project.textClips?.flatMap((clip, index) =>
+      ids.has(clip.id) ? [{ index, clip: structuredClone(clip) }] : []);
   history.push(
     snapshot(after, batch && {
       remove: batch.removed && [...batch.removed],
-      add: structuredClone(batch.added), styles: styles(batch.after), capabilities: batch.after.capabilities,
+      restore: positions(batch.after, addedIds), styles: styles(batch.after), capabilities: batch.after.capabilities,
       minimumReaderVersion: batch.after.minimumReaderVersion,
     }),
     snapshot(before, batch && {
-      restore: batch.removed && batch.before.textClips?.flatMap((clip, index) =>
-        batch.removed!.has(clip.id) ? [{ index, clip: structuredClone(clip) }] : []),
-      remove: batch.added?.map(clip => clip.id), styles: styles(batch.before), capabilities: batch.before.capabilities,
+      restore: positions(batch.before, batch.removed),
+      remove: addedIds && [...addedIds], styles: styles(batch.before), capabilities: batch.before.capabilities,
       minimumReaderVersion: batch.before.minimumReaderVersion,
     }),
   );

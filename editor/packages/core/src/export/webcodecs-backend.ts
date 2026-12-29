@@ -1,6 +1,7 @@
 import { CODEC_MAP, type VideoExportSettings, type AudioExportSettings, type ExportError } from "./types";
 import type { Project } from "../types/project";
 import type { EncoderBackend } from "./encoder-backend";
+import { aacLeadIn, editAacTrack, measureAacDelay, timelineSamples, type AudioEdit } from "./aac-timing";
 
 type MediaBunnyModule = typeof import("mediabunny");
 type AudioBufferSourceInstance = InstanceType<MediaBunnyModule["AudioBufferSource"]>;
@@ -34,6 +35,10 @@ export class WebCodecsBackend implements EncoderBackend {
   private audioSource: AudioBufferSourceInstance | null = null;
   private writableStream: FileSystemWritableFileStream | null = null;
   private bytesWritten = 0;
+  private aacBitrate?: number;
+  private audioEdit?: AudioEdit;
+  private mixedSamples = 0;
+  private movieIndex?: { data: Uint8Array; position: number };
 
   constructor(mediabunny: MediaBunnyModule, options?: WebCodecsBackendOptions) {
     this.mediabunny = mediabunny;
@@ -69,6 +74,10 @@ export class WebCodecsBackend implements EncoderBackend {
     } = this.mediabunny;
 
     this.writableStream = writableStream;
+    this.aacBitrate = undefined;
+    this.audioEdit = undefined;
+    this.mixedSamples = 0;
+    this.movieIndex = undefined;
     const diskWriter = writableStream;
     const self = this;
     const chunkWriter = new WritableStream<{ data: Uint8Array; position: number }>({
@@ -89,7 +98,10 @@ export class WebCodecsBackend implements EncoderBackend {
         break;
       case "mp4":
       default:
-        outputFormat = new Mp4OutputFormat({ fastStart: false });
+        outputFormat = new Mp4OutputFormat({
+          fastStart: false,
+          onMoov: (data, position) => { if (this.audioEdit) this.movieIndex = { data, position }; },
+        });
         break;
     }
 
@@ -163,6 +175,9 @@ export class WebCodecsBackend implements EncoderBackend {
       codec: audioCodecResult.codec as "aac" | "opus" | "mp3",
       bitrate: audioCodecResult.bitrate,
     });
+    if (settings.format === "mp4" && audioCodecResult.codec === "aac") {
+      this.aacBitrate = audioCodecResult.bitrate;
+    }
     output.addVideoTrack(videoSource);
     output.addAudioTrack(audioSource);
     output.setMetadataTags({
@@ -177,11 +192,23 @@ export class WebCodecsBackend implements EncoderBackend {
     this.audioSource = audioSource;
   }
 
-  async addAudioBuffer(buffer: AudioBuffer): Promise<void> {
+  async addAudioBuffer(buffer: AudioBuffer, timelineDuration: number): Promise<void> {
     if (!this.audioSource) {
       throw new Error("Encoder backend not started");
     }
+    if (this.aacBitrate && typeof AudioEncoder !== "undefined" && typeof AudioDecoder !== "undefined") {
+      const { numberOfChannels, sampleRate } = buffer;
+      const delay = await measureAacDelay({
+        codec: "mp4a.40.2", numberOfChannels, sampleRate, bitrate: this.aacBitrate,
+      });
+      this.aacBitrate = undefined;
+      const samples = timelineSamples(timelineDuration, sampleRate);
+      const length = aacLeadIn(samples, delay);
+      this.audioEdit = { sampleRate, skip: delay + length, samples };
+      if (length) await this.audioSource.add(new AudioBuffer({ length, numberOfChannels, sampleRate }));
+    }
     await this.audioSource.add(buffer);
+    if (this.audioEdit) this.mixedSamples += buffer.length;
   }
 
   async closeAudio(): Promise<void> {
@@ -210,6 +237,16 @@ export class WebCodecsBackend implements EncoderBackend {
   async finalize(): Promise<void> {
     this.videoSource?.close();
     await this.output?.finalize();
+    if (this.audioEdit && this.writableStream) {
+      if (!this.movieIndex) throw new Error("Missing AAC movie index.");
+      if (this.mixedSamples < this.audioEdit.samples) throw new Error("The audio mix ended before the timeline.");
+      const { data, position } = this.movieIndex;
+      const corrected = editAacTrack(data, this.audioEdit);
+      await this.writableStream.seek(position);
+      await this.writableStream.write(corrected as FileSystemWriteChunkType);
+      this.bytesWritten += corrected.length - data.length;
+      this.movieIndex = undefined;
+    }
     await this.writableStream?.close();
   }
 

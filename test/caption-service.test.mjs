@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import dns from "node:dns/promises";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { normalizeEndpoint, transcribe } from "../src/host/caption-service.js";
+import { createCaptionBridge } from "../src/client/captions.js";
 
 const srt = "\uFEFF1\r\n00:00:00,100 --> 00:00:00,400\r\n字幕\r\nsecond line\r\n";
 const headers = { "Content-Type": "application/x-subrip; charset=utf-8" };
@@ -41,6 +45,50 @@ test("caption addresses allow LAN and HTTPS services and exclude metadata and re
     "https://198.18.0.1", "https://224.0.0.1", "http://8.8.8.8"]) {
     assert.throws(() => normalizeEndpoint(address), error("endpoint"), String(address));
   }
+});
+
+test("automatic captions enforce intranet-only destinations across bridge, settings, literals and changing DNS", async t => {
+  const { createCaptions } = await import("../src/host/captions.js");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const home = await mkdtemp(join(tmpdir(), "openreel-intranet-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const scope = { sessionId: "session", workspaceId: "workspace" };
+  const host = createCaptions(() => scope, home, join(home, ".dsh"));
+  const signal = AbortSignal.timeout(5000);
+  const bridge = createCaptionBridge({ rpc: { async call(channel, method, data, active) {
+    assert.equal(channel, "/openreel");
+    assert.equal(method, "captions");
+    return { ok: true, value: await host.handle(data, active) };
+  } } }, scope, signal);
+  let uploads = 0;
+  const url = await serve(t, (req, res) => {
+    uploads++;
+    req.resume();
+    res.writeHead(200, headers).end(srt);
+  });
+  let addresses = ["127.0.0.1"];
+  const lookup = t.mock.method(dns, "lookup", async () => addresses.map(address => ({ address })));
+  const send = t.mock.method(https, "request", () => { throw new Error("No external network"); });
+  syncBuiltinESMExports();
+  t.after(() => { lookup.mock.restore(); send.mock.restore(); syncBuiltinESMExports(); });
+  let { version } = await bridge.settings(signal);
+  const configure = async endpoint => { ({ version } = await bridge.configure(version, endpoint, signal)); };
+  const automatic = () => bridge.transcribe(version, audio(), "zh", signal, true);
+  await configure(url.replace("127.0.0.1", "captions.test"));
+  assert.equal((await automatic()).cues.length, 1);
+  addresses = ["127.0.0.1", "8.8.8.8"];
+  await assert.rejects(automatic(), error("endpoint"));
+  await configure("https://captions.test");
+  await assert.rejects(automatic(), error("endpoint"));
+  await configure("https://8.8.8.8");
+  await assert.rejects(automatic(), error("endpoint"));
+  assert.equal(uploads, 1);
+  assert.equal(send.mock.callCount(), 0);
+  // Only a manually approved request retains the existing HTTPS option.
+  await assert.rejects(bridge.transcribe(version, audio(), "zh", signal), error("connection"));
+  assert.equal(send.mock.callCount(), 1);
 });
 
 test("caption uploads contain only clip.flac and optional language and return validated clip-relative times", async t => {

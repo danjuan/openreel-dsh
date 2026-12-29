@@ -129,7 +129,10 @@ export interface ProjectState {
     settings?: Partial<ProjectSettings>,
   ) => void;
   loadProject: (project: Project) => void;
-  applyTrackEdit: (tracks: Track[], label: string, modifiedAt?: number) => void;
+  captureEditRollback: () => () => void;
+  applyTrackEdit: (
+    tracks: Track[], label: string, modifiedAt?: number, captions?: Parameters<typeof recordTrackEdit>[4],
+  ) => void;
   unlinkAudio: (clipId: string) => Promise<ActionResult>;
   renameProject: (name: string) => Promise<ActionResult>;
   updateSettings: (settings: Partial<ProjectSettings>) => Promise<ActionResult>;
@@ -141,7 +144,7 @@ export interface ProjectState {
   // Media library actions
   importMedia: (file: File) => Promise<ActionResult>;
   deleteMedia: (mediaId: string, confirmedClipIds?: readonly string[]) => Promise<ActionResult>;
-  replaceMediaAsset: (mediaId: string, file: File, sourceFolder?: string) => Promise<ActionResult>;
+  replaceMediaAsset: (mediaId: string, file: File, sourceFolder?: string, current?: () => boolean) => Promise<ActionResult>;
   renameMedia: (mediaId: string, name: string) => Promise<ActionResult>;
   getMediaItem: (mediaId: string) => MediaItem | undefined;
   // Track actions
@@ -371,12 +374,16 @@ export interface ProjectState {
   ) => import("@openreel/core").Subtitle | undefined;
   importSRT: (
     srtContent: string,
-    options?: { sourceClipId?: string; maxWordsPerLine?: number },
+    options?: { sourceClipId?: string; maxWordsPerLine?: number; timeBase?: "clip" | "timeline" },
+    current?: () => boolean,
   ) => Promise<{ success: boolean; errors: string[] }>;
   prepareCloudCaptions: (
     sourceClipId: string,
     cues: readonly SingleLineCaptionCue[],
-  ) => { project: Project; apply: () => void } | undefined;
+  ) => { project: Project; record: (history: ActionHistory) => void; apply: () => void } | undefined;
+  prepareCloudCaptionBatch: (
+    entries: readonly { clipId: string; cues: readonly SingleLineCaptionCue[] }[],
+  ) => ReturnType<ProjectState["prepareCloudCaptions"]>;
   exportSRT: () => Promise<string>;
   applySubtitleStylePreset: (presetName: string) => Promise<boolean>;
   getSubtitleStylePresets: () => Promise<string[]>;
@@ -823,6 +830,26 @@ export const useProjectStore = create<ProjectState>()(
       return null;
     };
 
+    // Keep the current engine snapshot, the durable draft and history in sync
+    // for properties shared by titles, shapes, SVGs and stickers.
+    const updateOverlayAppearance = (
+      clipId: string,
+      changes: Partial<Pick<OverlayEffectOwner, "blendMode" | "blendOpacity" | "emphasisAnimation">>,
+    ): ActionResult => {
+      const owner = findOverlayEffectOwner(withCurrentOverlays(get().project), clipId);
+      if (owner) {
+        const updated = { ...owner.clip, ...changes };
+        if (applyClipDataSnapshot(owner.prefix, clipId, updated)) {
+          helpers.recordOverlayUpdate(owner.prefix, owner.field, clipId, updated, owner.clip);
+          return { success: true };
+        }
+      }
+      return {
+        success: false,
+        error: { code: "INVALID_PARAMS", message: `Clip ${clipId} not found` },
+      };
+    };
+
     const updateOverlayEffectOwner = (
       clipId: string,
       updater: (effects: Effect[]) => Effect[],
@@ -909,6 +936,18 @@ export const useProjectStore = create<ProjectState>()(
     const trackHasAnyClips = (project: Project, trackId: string): boolean => {
       return getTrackItems(project, trackId).length > 0;
     };
+
+    function withCurrentOverlays(project: Project): Project {
+      const titleEngine = useEngineStore.getState().getTitleEngine();
+      const graphicsEngine = useEngineStore.getState().getGraphicsEngine();
+      return {
+        ...project,
+        textClips: titleEngine?.getAllTextClips() ?? project.textClips ?? [],
+        shapeClips: graphicsEngine?.getAllShapeClips() ?? project.shapeClips ?? [],
+        svgClips: graphicsEngine?.getAllSVGClips() ?? project.svgClips ?? [],
+        stickerClips: graphicsEngine?.getAllStickerClips() ?? project.stickerClips ?? [],
+      };
+    }
 
     const buildEditingTemplateKeyframes = (
       prefix: string,
@@ -1224,7 +1263,7 @@ export const useProjectStore = create<ProjectState>()(
 
       return {
         project: {
-          ...updatedProject,
+          ...withCurrentOverlays(updatedProject),
           modifiedAt: Date.now(),
         },
         applicationState: {
@@ -1515,6 +1554,7 @@ export const useProjectStore = create<ProjectState>()(
         }
       }
 
+      updatedProject = withCurrentOverlays(updatedProject);
       for (const trackId of trackIdsToRemoveIfEmpty) {
         if (!trackHasAnyClips(updatedProject, trackId)) {
           updatedProject = removeTrackFromProjectState(updatedProject, trackId);
@@ -1629,7 +1669,7 @@ export const useProjectStore = create<ProjectState>()(
       syncClipEffectsBridge(updatedProject, applicationState.ownerClipId);
 
       return {
-        ...updatedProject,
+        ...withCurrentOverlays(updatedProject),
         modifiedAt: Date.now(),
       };
     };
@@ -1677,6 +1717,7 @@ export const useProjectStore = create<ProjectState>()(
           hasOpenProject: true,
           actionHistory: newHistory,
           actionExecutor: newExecutor,
+          redoJournal: [],
           clipUndoStack: [],
           clipRedoStack: [],
           templateUndoStack: [],
@@ -1689,14 +1730,43 @@ export const useProjectStore = create<ProjectState>()(
 
       // Apply only the reviewed tracks. A normal edit must preserve the active
       // editor, clipboard, playhead, selection and previous undo entries.
-      applyTrackEdit: (tracks, label, modifiedAt = Date.now()) => {
+      applyTrackEdit: (tracks, label, modifiedAt = Date.now(), captions) => {
         const { project, actionHistory } = get();
-        const next = { ...project, modifiedAt, timeline: { ...project.timeline, tracks } };
+        const next = { ...project, modifiedAt, timeline: { ...project.timeline, tracks },
+          ...(captions && { textClips: captions.after.textClips }),
+        };
         next.timeline.duration = calculateTimelineDuration(next);
-        recordTrackEdit(actionHistory, project.timeline.tracks, tracks, label);
+        recordTrackEdit(actionHistory, project.timeline.tracks, tracks, label, captions);
+        if (captions) useEngineStore.getState().getTitleEngine()?.loadTextClips(next.textClips ?? []);
         syncProjectEffectsBridge(next, project);
         syncProjectTransitionsBridge(next, project);
         set({ project: next, clipRedoStack: [], templateRedoStack: [], redoJournal: [] });
+      },
+
+      captureEditRollback: () => {
+        const {
+          actionHistory, clipUndoStack, clipRedoStack, templateUndoStack, templateRedoStack,
+          redoJournal, clipboard, copiedEffects, lastPastedClipIds, getFullProject,
+        } = get();
+        // The core executor mutates timeline records. Clone editorial state
+        // but retain the immutable library entries, blobs and file handles.
+        const content = getFullProject();
+        const { mediaLibrary } = content;
+        const project = { ...structuredClone({ ...content, mediaLibrary: undefined }),
+          mediaLibrary: { ...mediaLibrary, items: [...mediaLibrary.items] } };
+        const restoreHistory = actionHistory.captureRollback();
+        return () => {
+          const current = get();
+          if (current.actionHistory !== actionHistory || current.project.id !== project.id) return;
+          syncOverlayEnginesFromProject(project);
+          syncProjectEffectsBridge(project, current.project);
+          syncProjectTransitionsBridge(project, current.project);
+          restoreHistory();
+          set({
+            project, clipUndoStack, clipRedoStack, templateUndoStack, templateRedoStack,
+            redoJournal, clipboard, copiedEffects, lastPastedClipIds,
+          });
+        };
       },
 
       loadProject: (incomingProject: Project) => {
@@ -1737,6 +1807,7 @@ export const useProjectStore = create<ProjectState>()(
           hasOpenProject: true,
           actionHistory: newHistory,
           actionExecutor: newExecutor,
+          redoJournal: [],
           clipUndoStack: [],
           clipRedoStack: [],
           templateUndoStack: [],
@@ -2386,39 +2457,7 @@ export const useProjectStore = create<ProjectState>()(
           }
           return result;
         }
-
-        // Text clips live in the title engine.
-        const titleEngine = useEngineStore.getState().getTitleEngine();
-        if (titleEngine) {
-          const textClip = titleEngine.getTextClip(clipId);
-          if (textClip) {
-            titleEngine.updateTextClip(clipId, { blendMode });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-        }
-
-        // Shape / SVG clips live in the graphics engine.
-        const graphicsEngine = useEngineStore.getState().getGraphicsEngine();
-        if (graphicsEngine) {
-          const shapeClip = graphicsEngine.getShapeClip(clipId);
-          if (shapeClip) {
-            graphicsEngine.updateShapeClip(clipId, { blendMode });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-          const svgClip = graphicsEngine.getSVGClip(clipId);
-          if (svgClip) {
-            graphicsEngine.updateSVGClip(clipId, { blendMode });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-        }
-
-        return {
-          success: false,
-          error: { code: "INVALID_PARAMS", message: `Clip ${clipId} not found` },
-        };
+        return updateOverlayAppearance(clipId, { blendMode });
       },
 
       updateClipBlendOpacity: async (
@@ -2453,38 +2492,7 @@ export const useProjectStore = create<ProjectState>()(
           }
           return result;
         }
-
-        const titleEngine = useEngineStore.getState().getTitleEngine();
-        if (titleEngine) {
-          const textClip = titleEngine.getTextClip(clipId);
-          if (textClip) {
-            titleEngine.updateTextClip(clipId, { blendOpacity: opacity });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-        }
-
-        const graphicsEngine = useEngineStore.getState().getGraphicsEngine();
-        if (graphicsEngine) {
-          const shapeClip = graphicsEngine.getShapeClip(clipId);
-          if (shapeClip) {
-            graphicsEngine.updateShapeClip(clipId, { blendOpacity: opacity });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-
-          const svgClip = graphicsEngine.getSVGClip(clipId);
-          if (svgClip) {
-            graphicsEngine.updateSVGClip(clipId, { blendOpacity: opacity });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-        }
-
-        return {
-          success: false,
-          error: { code: "INVALID_PARAMS", message: `Clip ${clipId} not found` },
-        };
+        return updateOverlayAppearance(clipId, { blendOpacity: opacity });
       },
 
       updateClipEmphasisAnimation: async (
@@ -2509,45 +2517,7 @@ export const useProjectStore = create<ProjectState>()(
           }
           return result;
         }
-
-        const titleEngine = useEngineStore.getState().getTitleEngine();
-        if (titleEngine) {
-          const textClip = titleEngine.getTextClip(clipId);
-          if (textClip) {
-            titleEngine.updateTextClip(clipId, { emphasisAnimation });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-        }
-
-        const graphicsEngine = useEngineStore.getState().getGraphicsEngine();
-        if (graphicsEngine) {
-          const shapeClip = graphicsEngine.getShapeClip(clipId);
-          if (shapeClip) {
-            graphicsEngine.updateShapeClip(clipId, { emphasisAnimation });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-
-          const svgClip = graphicsEngine.getSVGClip(clipId);
-          if (svgClip) {
-            graphicsEngine.updateSVGClip(clipId, { emphasisAnimation });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-
-          const stickerClip = graphicsEngine.getStickerClip(clipId);
-          if (stickerClip) {
-            graphicsEngine.updateStickerClip(clipId, { emphasisAnimation });
-            set({ project: { ...project, modifiedAt: Date.now() } });
-            return { success: true };
-          }
-        }
-
-        return {
-          success: false,
-          error: { code: "INVALID_PARAMS", message: `Clip ${clipId} not found` },
-        };
+        return updateOverlayAppearance(clipId, { emphasisAnimation });
       },
 
       updateClipRotate3D: (
@@ -2802,19 +2772,7 @@ export const useProjectStore = create<ProjectState>()(
 
       forceSave: () => savePiDraft(),
 
-      getFullProject: (): Project => {
-        const { project } = get();
-        const titleEngine = useEngineStore.getState().getTitleEngine();
-        const graphicsEngine = useEngineStore.getState().getGraphicsEngine();
-
-        return {
-          ...project,
-          textClips: titleEngine?.getAllTextClips() || [],
-          shapeClips: graphicsEngine?.getAllShapeClips() || [],
-          svgClips: graphicsEngine?.getAllSVGClips() || [],
-          stickerClips: graphicsEngine?.getAllStickerClips() || [],
-        };
-      },
+      getFullProject: (): Project => withCurrentOverlays(get().project),
 
       getEditingTemplates: () => [...getBuiltInEditingTemplates()],
 
@@ -2920,11 +2878,8 @@ export const useProjectStore = create<ProjectState>()(
         clipId: string,
         applicationId: string,
       ) => {
-        const {
-          project,
-          templateUndoStack,
-          templateRedoStack,
-        } = get();
+        const { actionHistory } = get();
+        const project = get().getFullProject();
 
         if (!hasEditingTemplateArtifacts(project, clipId, applicationId)) {
           return false;
@@ -2939,17 +2894,31 @@ export const useProjectStore = create<ProjectState>()(
           matchingEntry?.trackSnapshots.map((snapshot) => snapshot.track.id) || [],
         );
 
-        set({
-          project: updatedProject,
-          templateUndoStack: templateUndoStack.filter(
-            (entry) =>
-              !(entry.ownerClipId === clipId && entry.applicationId === applicationId),
-          ),
-          templateRedoStack: templateRedoStack.filter(
-            (entry) =>
-              !(entry.ownerClipId === clipId && entry.applicationId === applicationId),
-          ),
-        });
+        // A loaded draft may lack the original template application history.
+        // Save the affected rows and actual edited overlays, so removal can
+        // be undone even after reload, and keep earlier edits in the stack.
+        const next = { ...updatedProject };
+        actionHistory.beginGroup("Remove template");
+        try {
+          recordTrackEdit(actionHistory, project.timeline.tracks, next.timeline.tracks, "Remove template");
+          for (const prefix of ["text", "shape", "svg", "sticker"] as const) {
+            const field = `${prefix}Clips` as const;
+            const clips = project[field] ?? [];
+            // Undo replays the group in reverse. Insert in ascending order.
+            for (let position = clips.length - 1; position >= 0; position--) {
+              const clip = clips[position];
+              if (clip.metadata?.templateSource?.applicationId !== applicationId) continue;
+              actionHistory.push(
+                { type: `${prefix}/remove`, id: uuidv4(), timestamp: Date.now(), params: { clipId: clip.id } },
+                { type: `${prefix}/create`, id: uuidv4(), timestamp: Date.now(), params: { clip, position } },
+              );
+            }
+          }
+        } finally {
+          actionHistory.endGroup();
+        }
+        next.timeline = { ...next.timeline, duration: calculateTimelineDuration(next) };
+        set({ project: next, templateRedoStack: [], clipRedoStack: [], redoJournal: [] });
 
         return true;
       },
@@ -3771,7 +3740,7 @@ export const useProjectStore = create<ProjectState>()(
           }
         }
 
-        if (settings.lut) {
+        if (Object.hasOwn(settings, "lut")) {
           const result = effectsBridge.applyLUT(clipId, settings.lut);
           if (!result.success) {
             console.error("Failed to apply LUT:", result.error);
@@ -4021,7 +3990,6 @@ export const useProjectStore = create<ProjectState>()(
             const updatedProject = {
               ...project,
               timeline: { ...project.timeline, tracks: updatedTracks },
-              modifiedAt: Date.now(),
             };
             set({ project: updatedProject });
             return true;
@@ -4068,7 +4036,7 @@ export const useProjectStore = create<ProjectState>()(
           return false;
         }
 
-        set({ project: updatedProject });
+        get().applyTrackEdit(updatedProject.timeline.tracks, "Set audio ducking", updatedProject.modifiedAt);
         return true;
       },
 
@@ -4097,7 +4065,7 @@ export const useProjectStore = create<ProjectState>()(
           return false;
         }
 
-        set({ project: updatedProject });
+        get().applyTrackEdit(updatedProject.timeline.tracks, "Clear audio ducking", updatedProject.modifiedAt);
         return true;
       },
 

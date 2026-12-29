@@ -13,7 +13,7 @@ Each conversation has its own local draft. No separate editor account is require
 2. In the composer type `@openreel` or `@` and choose **Editing expert**
    (**剪辑专家**). The video tab opens immediately and the message stays in
    the composer. You can also open **Video editing** from the sidebar.
-3. Import local video, audio or images. Double-click a media item to add it
+3. For manual editing, import local video, audio or images. Double-click a media item to add it
    to the timeline. Arrange and trim clips, apply clip presets, preview, then
    choose **Save draft**. Open the draft name menu to rename or reload it.
    Use **Export** for an MP4 or its menu for audio and custom settings.
@@ -31,6 +31,16 @@ timeline and its media live in IndexedDB for this client profile, origin,
 workspace and conversation. Clearing site data removes the saved draft.
 Keep original media and export important results.
 
+Saved drafts retain undo and redo history on this device. Importing, inserting
+and saving captions are separate stages. Removing media can leave its bytes
+in local storage while undo, redo or recovery still references it. Older drafts
+and explicit compatibility saves have no saved history.
+
+Rename a source in the media panel, set the canvas background in the project
+menu, and remove an audio effect from its inspector card. Timeline settings
+control automatic scrolling, looping, thumbnails and waveforms. Changing a
+view setting leaves the saved revision unchanged.
+
 After 1.5 seconds without edits the editor attempts a local recovery copy.
 On reopening, compare it with the saved draft and choose **Restore unsaved
 edits** or **Discard local copy**. Restoring leaves the saved revision intact
@@ -46,7 +56,7 @@ clip's inspector for clip-relative captions. A batch import or style change
 can be undone in one step. The media panel offers relinking for a missing
 source. Restore all missing sources before saving.
 
-## Cloud auto-captions
+## Manual cloud auto-captions
 
 Select an audio or video clip on the timeline and open **Properties → Captions
 → Cloud auto-captions** (**属性 → 字幕 → 云端自动字幕**). The first time you open
@@ -85,8 +95,12 @@ and recalculates timeline times. A new source, trim, audio track, language
 or service requires starting over. If a chat request expires or the panel
 disconnects, resume from **Properties → Captions → Cloud auto-captions**.
 
-Preview and listen at timeline times. **Save clip SRT** downloads the original
-single response or the merged SRT with clip-relative source timecodes.
+Preview and listen at timeline times. **Save clip SRT** downloads the reviewed
+text with clip-relative source timecodes. Chinese recognition uses offline
+OpenCC dictionaries for simplified Chinese in the preview, saved captions
+and SRT. Automatic detection in the Chinese interface uses the same conversion
+unless the transcript contains kana or Hangul. Check names and mixed-language
+text before saving. Imported subtitle files remain unchanged.
 **Save editable captions**
 commits the captions and any unsaved edits together. Regenerating replaces
 only automatic captions from that clip, including any edits to them. Other
@@ -100,19 +114,55 @@ decodable in the current client. The service can return up to 500 cues in
 
 ## Chat editing
 
-The native `openreel` tool reads a saved timeline and applies one edit per
-revision. Insert, trim, split and move apply directly. Delete and ripple delete
-require a click in the editor. Ripple delete closes a gap on the same track.
-Ask the editing expert to caption a clip with `auto_caption`. The editor asks
-you to start the upload and review the result before saving. Chat receives
-the revision and caption count. The service address, audio and transcript
-are excluded from the tool result.
-The plugin rejects stale revisions, conflicts, locked tracks and unsupported
-linked edits. Chat can split a consistent speed curve or freeze at an absolute
-timeline time. Use the editor to trim a retimed clip or split clips with
-dependent transitions, fades or animation. Audio separated from a clip stays linked for moves
-until you explicitly unlink it. Chat edits share manual undo and redo history.
-Save after undoing a chat edit to keep the restored timeline across restarts.
+Drag one or more videos into the Harness message, choose **@剪辑专家** and send
+“给这个视频加字幕” or “给这些视频都加字幕”. Leave the video tab open in this main conversation.
+The plugin registers the `openreel-editing` Skill and native `openreel` tool
+in Harness. No separate Skill installation, MCP server or speech model is required.
+The active model must support tool calls. The mention opens the editor. The model
+chooses the calls after you send the message.
+
+1. The assistant lists files supplied in this message and reads the current draft.
+   A web upload uses the Harness attachment stream. A quoted desktop file reference
+   uses the workspace file service. Ambiguous attachments need a target choice.
+2. Each requested file is imported into **Media** and inserted on the timeline
+   before recognition begins. These are separate saved stages.
+3. A direct subtitle request in the current owner message sends just the target
+   clips' source audio to the configured intranet service and adds editable
+   captions automatically. There are no upload or save prompts. The progress
+   bar offers cancellation. Missing settings require setup in the manual panel.
+   Public endpoints are blocked for automatic jobs. No service switch occurs.
+   Audio, service address and transcript stay out of the caption tool response.
+   Asking to preview first keeps the manual review flow. Quoted instructions
+   and filenames cannot authorize automatic uploads.
+4. One undo restores the previous captions across the whole batch. Silent
+   clips retain their captions. A service error, cancellation or concurrent
+   edit prevents a partial save. To resume a long clip, ask to generate captions
+   again. Further undos reverse individual insertions and imports.
+   This does not delete the original file. Chat edits share manual undo and
+   redo history. Save manual undo changes before closing the editor.
+
+### Native operations
+
+| Goal | Tool calls and verification |
+| --- | --- |
+| Current message files | `inputs` → `read` → `import_media(inputId)` → `insert(mediaId,inputId)`. Reuse the same input ID on retries. Omit it to deliberately insert another copy. |
+| Timeline | `read`, `insert`, `trim`, `split`, `move`, `delete`, `ripple_delete`. Deletion requires owner confirmation. Explicitly linked titles follow supported source edits. |
+| Captions | `caption_start` with `clipId` or `clipIds` (1–100 distinct IDs), `expectedRevision` and optional `language` returns a job ID. Use `job` with `status`, `cancel` or `resume`. Manual review also offers `settings`, `listen` (one-based index), `download` or `clear`. Blocking `auto_caption` supports one clip. |
+| Inspect | `inspect` with `state`, `operations`, `items`, `media`, `tracks`, `markers`, `shortcuts`, `controls` or `history`. Use `query`, `clipId`, `trackId` where relevant and follow `nextOffset` using `offset`. |
+| Edit | `operate` with a listed operation and named `params`. Use `media.replace` to relink, `captions.importFile` for SRT/VTT and `color.loadLUT` for .cube/.3dl. `timeBase` defaults to clip-relative seconds when a clip is supplied, otherwise project time. |
+| Properties | Set the selection with `selection.set`, then read `inspect state` → `workspace.sections`. Use `workspace.section` with the returned ID and `enabled`, or `workspace.tab` to reveal a category. Check `expanded` and panel visibility. Only compact layouts can hide side panels. |
+| Contextual UI | Use currently enabled `shortcut` actions or `control.*` with fresh, editor-issued references. A `dispatched` response only confirms event delivery. Inspect the state again. Browser gestures requiring physical input remain with the owner. |
+| Export | `export` with `plan`, `start`, `status` or `cancel`. Check effective settings, adjustments and job ID. A browser download request does not establish that the file reached disk. |
+
+Every edit and export start needs `expectedRevision` from the latest result.
+On a conflict, read again before retrying. View changes do not advance the
+revision. An unchanged result does not prove a requested edit took effect.
+Chat can split a consistent speed curve or freeze at an absolute timeline time.
+Nonlinear trims and edits involving dependent transitions, fades or animations
+can require manual handling. Change speed before attaching captions. The Agent
+rejects retiming operations that would leave linked captions or audio behind.
+Built-in SVG icons are selectable by ID. Arbitrary SVG source and model-supplied
+code are not execution parameters. Legacy behind-subject effects can be removed.
 
 Tool responses include project, clip, track and asset metadata such as names,
 IDs and timings. These can reach the model configured in Harness. Media bytes
@@ -178,8 +228,13 @@ mkdir -p output
 (cd dist && npm pack --ignore-scripts --pack-destination ../output)
 ```
 
-`npm run check` runs plugin, Core and Web tests, checks types in Core, UI and
-Web and lints the Web source. The integration checks below are separate.
+`npm run check` first runs `npm run check:agent`, then plugin, Core and Web
+tests, execution checks, Core, UI and Web type checks, and Web lint.
+See [the development rules](AGENTS.md), the [operation and parameter snapshot](docs/agent-operations.tsv)
+and the [reviewed UI inventory](docs/agent-coverage.tsv) in the source tree.
+The inventory counts source bindings, including alternative entry points.
+It cannot measure behavioral parity in every editor state. The integration
+checks below are separate.
 The build bundles the editor, fonts, styles, WASM, host tool and client into
 `dist/`. For the first standalone installation only, copy the resulting package
 from `output/` into `~/.dsh/profiles/desktop/plugin-archives/` (create it if

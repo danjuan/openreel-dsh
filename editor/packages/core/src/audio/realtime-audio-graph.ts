@@ -78,7 +78,7 @@ export class RealtimeAudioGraph {
   private trackConfigs: Map<string, TrackConfig> = new Map();
   private hasSoloTracks = false;
   private impulseResponseCache: Map<string, AudioBuffer> = new Map();
-  private isPlaying = false;
+  private scheduleAudio: (() => void) | null = null;
   private lastScheduledTime = 0;
   private seekPending = false;
   private scheduleAheadTime = 0.2;
@@ -114,6 +114,17 @@ export class RealtimeAudioGraph {
   setPreviewMuted(muted: boolean): void {
     this.previewMuted = muted;
     this.applyMasterGain();
+  }
+
+  setPreviewRate(rate: number): void {
+    if (rate === this.masterClock.rate) return;
+    this.masterClock.setPlaybackRate(rate);
+    if (this.scheduleAudio) {
+      // Previously scheduled sources and gain ramps use the old clock speed.
+      this.stopAllClips();
+      this.lastScheduledTime = this.masterClock.currentTime;
+      this.scheduleAudio();
+    }
   }
 
   private applyMasterGain(): void {
@@ -551,7 +562,8 @@ export class RealtimeAudioGraph {
 
     const source = this.audioContext.createBufferSource();
     source.buffer = schedule.audioBuffer;
-    source.playbackRate.value = schedule.speed;
+    const rate = this.masterClock.rate;
+    source.playbackRate.value = schedule.speed * rate;
 
     const clipGain = this.audioContext.createGain();
     const fadeGain = this.audioContext.createGain();
@@ -562,7 +574,7 @@ export class RealtimeAudioGraph {
 
     const now = this.masterClock.currentTime;
     const duration = schedule.endTime - schedule.startTime;
-    const playbackStartTime = this.audioContext.currentTime + Math.max(0, schedule.startTime - now);
+    const playbackStartTime = this.audioContext.currentTime + Math.max(0, schedule.startTime - now) / rate;
     const clipOffset = Math.max(0, now - schedule.startTime);
     const playbackDuration = duration - clipOffset;
     const sourceOffset = schedule.mediaOffset + clipOffset * schedule.speed;
@@ -573,17 +585,20 @@ export class RealtimeAudioGraph {
       return;
     }
 
+    // Gain automation runs in AudioContext seconds, independent of source speed.
+    const automation = rate === 1 ? schedule.volumeAutomation :
+      schedule.volumeAutomation.map(point => ({ ...point, time: point.time / rate }));
     scheduleVolumeAutomationOnGain(
-      clipGain, schedule.volumeAutomation, schedule.volume, clipOffset,
-      playbackDuration, playbackStartTime,
+      clipGain, automation, schedule.volume, clipOffset / rate,
+      playbackDuration / rate, playbackStartTime,
     );
     scheduleClipFadeEnvelope(fadeGain.gain, {
       startTime: playbackStartTime,
-      clipOffset,
-      rangeDuration: playbackDuration,
-      clipDuration: duration,
-      fadeIn: schedule.fadeIn,
-      fadeOut: schedule.fadeOut,
+      clipOffset: clipOffset / rate,
+      rangeDuration: playbackDuration / rate,
+      clipDuration: duration / rate,
+      fadeIn: (schedule.fadeIn ?? 0) / rate,
+      fadeOut: (schedule.fadeOut ?? 0) / rate,
     });
     // Web Audio takes source seconds for both offset and duration.
     source.start(playbackStartTime, sourceOffset, playbackDuration * schedule.speed);
@@ -659,17 +674,16 @@ export class RealtimeAudioGraph {
   startScheduler(getClipsAtTime: (time: number) => AudioClipSchedule[]): void {
     if (this.schedulerIntervalId !== null) return;
 
-    this.isPlaying = true;
     if (!this.seekPending) {
       this.lastScheduledTime = this.masterClock.currentTime;
     }
     this.seekPending = false;
 
     const scheduleAudio = () => {
-      if (!this.isPlaying) return;
+      if (this.scheduleAudio !== scheduleAudio) return;
 
       const currentTime = this.masterClock.currentTime;
-      const scheduleUntil = currentTime + this.scheduleAheadTime;
+      const scheduleUntil = currentTime + this.scheduleAheadTime * this.masterClock.rate;
 
       if (scheduleUntil > this.lastScheduledTime) {
         const clips = getClipsAtTime(this.lastScheduledTime);
@@ -692,12 +706,13 @@ export class RealtimeAudioGraph {
       }
     };
 
+    this.scheduleAudio = scheduleAudio;
     this.schedulerIntervalId = window.setInterval(scheduleAudio, 100);
     scheduleAudio();
   }
 
   stopScheduler(): void {
-    this.isPlaying = false;
+    this.scheduleAudio = null;
     if (this.schedulerIntervalId !== null) {
       window.clearInterval(this.schedulerIntervalId);
       this.schedulerIntervalId = null;

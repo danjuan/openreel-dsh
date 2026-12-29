@@ -2,12 +2,15 @@ import { v4 as uuid } from "uuid";
 import type { MediaItem, Project } from "@openreel/core";
 import { assertDraftMedia, recoverDraftMedia } from "./draft-media";
 import { restoreDraftMedia } from "./media-queue";
+import { withoutAudioPreview } from "./draft";
 import type { CaptionTask } from "./caption-batches";
+import { captureHistory, historyMedia, historyMetadata, mediaMetadata, validHistory, type DraftHistory, type PendingStage } from "./draft-history";
 
 export type Session = { workspaceId: string; sessionId: string; locale?: string };
-export type Snapshot = { project: Project; revision: number; version: 1 | 2 };
+export type Snapshot = { project: Project; revision: number; version: 1 | 2; history?: DraftHistory };
 export type Recovery = Snapshot & { copyId: string; savedAt: number; conflict: boolean };
 type StoredSource = { blob: Blob; thumbnailUrl: string | null };
+type CompletedCaptions = CaptionTask | readonly CaptionTask[];
 
 function snapshot(value: Snapshot | undefined) {
   if (value !== undefined && ((value?.version !== 1 && value?.version !== 2) ||
@@ -86,14 +89,27 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
         try {
           saved = snapshot(request.result);
           if (saved?.version !== 2) return;
-          const items = saved.project.mediaLibrary.items;
-          items.forEach((item, index) => {
-            const source = store.get(sourceKey(item));
+          const record = saved;
+          if (!validHistory(record.history, record.project.id)) delete record.history;
+          const groups = new Map<string, MediaItem[]>();
+          const references = historyMedia(record.history);
+          const historic = new Set(references);
+          for (const item of [...record.project.mediaLibrary.items, ...references]) {
+            const id = JSON.stringify(sourceKey(item));
+            const group = groups.get(id) ?? [];
+            group.push(item);
+            groups.set(id, group);
+          }
+          for (const group of groups.values()) {
+            const source = store.get(sourceKey(group[0]));
             source.onsuccess = () => {
               const stored: StoredSource | undefined = source.result;
-              items[index] = { ...item, blob: stored?.blob ?? null, thumbnailUrl: stored?.thumbnailUrl ?? null };
+              for (const item of group) {
+                if (!stored?.blob?.size && historic.has(item)) delete record.history;
+                Object.assign(item, { blob: stored?.blob ?? null, thumbnailUrl: stored?.thumbnailUrl ?? null });
+              }
             };
-          });
+          }
         } catch (error) {
           reject(error);
           tx.abort();
@@ -112,20 +128,18 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
   // that neither version still needs, in one transaction.
   function write(
     mode: "save" | "backup" | "discard", revision: number, current: () => boolean,
-    project?: Project, version: Snapshot["version"] = 2, conflict = false, completed?: CaptionTask,
+    project?: Project, version: Snapshot["version"] = 2, conflict = false, completed?: CompletedCaptions, stage?: PendingStage,
   ) {
     if (project) assertDraftMedia(project);
+    const history = project && version === 2 ? captureHistory(project.id, stage) : undefined;
     const record = project && {
       version, revision: revision + 1,
+      ...(history && { history: historyMetadata(history) }),
       ...(mode === "backup" ? { copyId: uuid(), savedAt: Date.now(), conflict } : {}),
       project: {
-        ...project, mediaLibrary: {
+        ...withoutAudioPreview(project), mediaLibrary: {
           ...project.mediaLibrary,
-          items: project.mediaLibrary.items.map(item => ({
-            ...item, fileHandle: null, blob: version === 1 ? item.blob : null,
-            thumbnailUrl: null, waveformData: null,
-            filmstripThumbnails: undefined, openReelMediaUrl: undefined,
-          })),
+          items: project.mediaLibrary.items.map(item => ({ ...mediaMetadata(item), blob: version === 1 ? item.blob : null })),
         },
       },
     };
@@ -133,7 +147,11 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
       const tx = db.transaction("projects", "readwrite");
       const store = tx.objectStore("projects");
       const main = store.get(key);
-      const task = completed && store.get(captionKey(completed.clipId));
+      const tasks = !completed ? [] : "clipId" in completed ? [completed] : completed;
+      const checkpoints = tasks.map(({ clipId, token }) => {
+        const id = captionKey(clipId);
+        return { id, token, request: store.get(id) };
+      });
       const backup = store.get(recoveryKey);
       tx.oncomplete = () => {
         copyId = record?.copyId;
@@ -147,12 +165,12 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
           if (closed || !current() || (saved?.revision ?? 0) !== revision) {
             throw new Error("Draft changed. Reload the saved draft before editing.");
           }
-          // Consume the checkpoint atomically with the reviewed draft. If
-          // either write fails, the entire preview is available on reopening.
-          if (completed) {
-            if (task?.result?.token !== completed.token) throw new Error("Caption progress changed. Reload the draft.");
-            store.delete(captionKey(completed.clipId));
+          // Validate every checkpoint before consuming any. A conflict on one
+          // clip leaves the whole batch available for recovery.
+          if (checkpoints.some(({ token, request }) => !token || request.result?.token !== token)) {
+            throw new Error("Caption progress changed. Reload the draft.");
           }
+          for (const { id } of checkpoints) store.delete(id);
           // A second tab can edit without incrementing the saved revision.
           // Never replace its newer local copy or collect the media it owns.
           const foreign = recovery?.copyId !== copyId;
@@ -163,7 +181,8 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
           const unused = new Map<string, MediaItem>();
           const retain = (value: Snapshot | undefined, keep: boolean) => {
             if (value?.version !== 2) return;
-            for (const item of value.project.mediaLibrary.items) {
+            const historyItems = validHistory(value.history,value.project.id) ? historyMedia(value.history) : [];
+            for (const item of [...value.project.mediaLibrary.items, ...historyItems]) {
               if (keep) unused.delete(identity(item));
               else unused.set(identity(item), item);
             }
@@ -171,8 +190,13 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
           retain(saved, false);
           retain(recovery, false);
           if (project && version === 2) {
-            for (const item of project.mediaLibrary.items) {
-              if (unused.delete(identity(item))) continue;
+            const retained = new Set<string>();
+            for (const item of [...project.mediaLibrary.items, ...historyMedia(history)]) {
+              const id = identity(item);
+              if (retained.has(id)) continue;
+              retained.add(id);
+              if (unused.delete(id)) continue;
+              if (!item.blob?.size) throw new Error("Missing history media source.");
               const preview = item.thumbnailUrl;
               const source: StoredSource = {
                 blob: item.blob!,
@@ -218,8 +242,8 @@ export async function openStorage({ workspaceId, sessionId }: Session) {
       if (copyId) await write("discard", revision, current);
     },
     async commit(project: Project, revision: number, current: () => boolean, version: Snapshot["version"] = 2,
-      completed?: CaptionTask) {
-      return write("save", revision, current, project, version, false, completed);
+      completed?: CompletedCaptions, stage?: PendingStage) {
+      return write("save", revision, current, project, version, false, completed, stage);
     },
   };
 }

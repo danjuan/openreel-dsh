@@ -1,0 +1,242 @@
+// npm run check:parity first verifies the source fingerprints and operation tests.
+// Never infer a manual comparison from an event binding or an operation name.
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { strict as assert } from 'node:assert'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
+import { describe, digest, inspectArchive } from './harness-package.mjs'
+
+const root = fileURLToPath(new URL('../',import.meta.url))
+const result = name => resolve(root,'output/acceptance',name)
+const read = path => JSON.parse(readFileSync(result(path),'utf8'))
+const proof=read('package-proof.json')
+assert.ok(proof.file,'Incomplete package run')
+const archive=inspectArchive(resolve(root, proof.file))
+assert.equal(proof.hash,archive.hash)
+assert.equal(proof.tree,archive.tree)
+assert.equal(proof.tree,describe(resolve(root,'dist')).tree,'Package is stale')
+assert.equal(proof.client,digest(readFileSync(resolve(root,'dist/client.js'))))
+const {summary,entries} = read('operations/evidence.json')
+assert.equal(summary.ok,true)
+const rows = new Map(entries.map(entry => [entry.name, { ...entry, direct:[], checked:[] }]))
+assert.equal(rows.size,entries.length)
+function include(keys,evidence,direct=true) {
+  for(const key of keys.split(' ')){
+    const item = rows.get(key)
+    assert.ok(item, 'Unregistered operation '+key)
+    item[direct?'direct':'checked'].push(evidence)
+  }
+}
+for(const entry of entries){
+  assert.equal(entry.result,'passed',entry.name)
+  if(entry.comparison==='direct'){
+    const method=entry.ui.every(test=>test.test.includes('[handler]'))?'编辑器处理函数':'React 控件或键盘'
+    include(entry.name,method)
+  }
+}
+// Do not combine partial reruns of different package versions.
+const inspector = read('final/inspector/results.json')
+assert.deepEqual(inspector.failures,[])
+const cases = new Map(inspector.reports.map(item=>[item.name,item]))
+assert.ok(cases.size>=38,'Incomplete inspector tests')
+assert.equal(cases.size,inspector.passed)
+const pixels=[]
+// The acceptance fixture fixes the Chrome viewport at 1500 x 900. Keep
+// selection handles in this crop. They can differ even when the MP4 matches.
+const crop={left:537,top:126,width:574,height:323}
+function preview(path) {
+  const data=execFileSync('ffmpeg',['-v','error','-i',result(path),'-vf',
+    'format=rgb24,crop=574:323:537:126','-f','rawvideo','-pix_fmt','rgb24','-'])
+  assert.equal(data.length,crop.width*crop.height*3)
+  return data
+}
+for(const item of cases.values()){
+  assert.deepEqual(item.ui,item.agent,item.name)
+  assert.notDeepEqual(item.ui,item.before,item.name)
+  assert.deepEqual(item.uiUndo,item.before,item.name)
+  assert.deepEqual(item.uiUndo,item.agentUndo,item.name)
+  assert.deepEqual(item.revisions,[0,1,2,3,4].map(i=>item.revisions[0]+i))
+  for(const source of ['ui','agent'])assert.ok(existsSync(result('final/inspector/'+item.name+'-'+source+'.png')),item.name)
+  const prefix='final/inspector/'+item.name+'-'
+  const ui=preview(prefix+'ui.png'),agent=preview(prefix+'agent.png')
+  let differences=0,left=Infinity,top=Infinity,right=-1,bottom=-1
+  for(let i=0;i<ui.length;i+=3){
+    if(ui[i]===agent[i]&&ui[i+1]===agent[i+1]&&ui[i+2]===agent[i+2])continue
+    differences++
+    const x=crop.left+(i/3)%crop.width,y=crop.top+Math.floor(i/3/crop.width)
+    left=Math.min(left,x);right=Math.max(right,x)
+    top=Math.min(top,y);bottom=Math.max(bottom,y)
+  }
+  pixels.push({name:item.name,operation:item.operation,differences,...(differences&&{left,top,right,bottom})})
+  include(item.operation,'Chrome '+item.name)
+}
+const comparison={crop,cases:pixels.length,exact:pixels.filter(p=>!p.differences).length,items:pixels}
+writeFileSync(result('final/inspector/comparison.json'),JSON.stringify(comparison,null,2)+'\n')
+console.log('Preview pixel matches',comparison.exact,'/',comparison.cases)
+assert.equal(comparison.exact,comparison.cases,'A manual and Agent preview differ')
+const scenarios=read('final/timeline/timeline.json')
+assert.ok(scenarios.length>=12)
+for(const row of scenarios)assert.equal(row.status,'passed',row.name)
+const evidence = {
+  'timeline-views':'timeline.maximize timeline.zoom timeline.snap timeline.trackHeight timeline.scroll',
+  'preview-controls':'preview.grid preview.margins preview.snap preview.mute preview.quality preview.zoom',
+  'preview-transport':'preview.play preview.pause preview.seek',
+  'context-duplicate-selection':'clip.duplicate selection.set',
+  'context-split-history':'split undo redo',
+  'drag-trim-gap':'move clip.closeGap trim',
+  'media-drop':'insert',
+  'reviewed-removal':'delete ripple_delete',
+  'track-lock':'track.lock track.hide track.rename',
+  'canvas-handles':'clip.transform',
+  'audio-waveform':'audio.separate track.mute track.solo'
+}
+for(const [test,names] of Object.entries(evidence)){
+  assert.ok(scenarios.find(item=>item.name===test&&Object.keys(item.evidence).length),test)
+  include(names,'Chrome '+test)
+}
+const loop=scenarios.find(item=>item.name==='timeline-loop')?.evidence
+assert.ok(loop.samples.length>1 && loop.manualSamples.length>1)
+for(const key of ['timeline.loop','timeline.thumbnails','timeline.autoScroll','timeline.waveforms']){
+  const pair=scenarios.find(item=>item.evidence[key])?.evidence[key]
+  assert.ok(pair?.manual && pair.agent,key)
+  assert.deepEqual(pair.manual,pair.agent,key)
+  include(key,'Chrome 时间线设置')
+}
+include('preview.rate preview.stop','Chrome timeline',false)
+const render=read('final/render/results.json')
+assert.ok(render.added>=160&&render.longest>=70&&render.meanChannelDifference<0.5)
+// Compare complete decoded streams. Encoders may write different metadata
+// into otherwise identical movies.
+function movie(path,seconds){
+  const info=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries',
+    'stream=codec_type,nb_frames,duration:format=duration','-of','json',result(path)]))
+  assert.equal(info.streams.length,2)
+  assert.equal(Number(info.format.duration),seconds,path)
+  for(const stream of info.streams)assert.equal(Number(stream.duration),seconds,path)
+  assert.equal(Number(info.streams.find(s=>s.codec_type==='video').nb_frames),seconds*30,path)
+  const hashes=execFileSync('ffmpeg',['-v','error','-i',result(path),'-map','0:v:0','-map','0:a:0',
+    '-c:v','rawvideo','-c:a','pcm_s24le','-f','streamhash','-'],{encoding:'utf8'}).trim().split('\n')
+  assert.equal(hashes.length,2)
+  return {frames:seconds*30,seconds,hashes}
+}
+const decoded={}
+for (const [manual,agent,seconds] of [['export/export.mp4','export/agent-mp4.mp4',7],
+  ['final/render/manual.mp4','final/render/agent.mp4',3]]){
+  decoded[manual]=movie(manual,seconds)
+  decoded[agent]=movie(agent,seconds)
+  assert.deepEqual(decoded[manual],decoded[agent],agent)
+}
+writeFileSync(result('decoded-streams.json'),JSON.stringify(decoded,null,2)+'\n')
+console.log('Decoded video and PCM matched for 210 and 90 frames')
+include('text.style export','Chrome + FFmpeg')
+const extra=read('final/extra/results.json')
+assert.ok(extra.mediaRename)
+assert.equal(extra.crossSessionUndo,true)
+assert.ok(extra.background.top[1]>235&&extra.background.center[1]<20)
+assert.ok(extra.audio.changed&&extra.audio.identical&&extra.audio.cancel&&extra.audio.undo)
+include('media.rename','素材名称、片段引用、重开后撤销及重做',false)
+include('draft.background','重开后 MP4 背景和前景像素',false)
+include('audio.remove','取消、删除前后 WAV 对比及撤销',false)
+const dialogs=read('manual-'+proof.hash+'/results.json')
+assert.equal(dialogs.archive,proof.hash)
+assert.equal(dialogs.tree,proof.tree)
+assert.equal(dialogs.client,proof.client)
+assert.equal(dialogs.status,'passed')
+for(const name of ['media.rename','draft.background','audio.remove']){
+  for(const [locale,width] of [['zh-CN',390],['en',1500]]){
+    const item=dialogs.checks.find(c=>c.operation===name && c.locale===locale && c.viewport.width===width)
+    assert.ok(item?.cancel && item.manualUndo && item.reload && item.agentUndo,name)
+    assert.deepEqual(item.manual,item.agent,name)
+    assert.notDeepEqual(item.manual,item.initial,name)
+    assert.ok(Object.values(item.controls).length>0 && Object.values(item.controls).every(r=>r.inside),name)
+  }
+  include(name,'Chrome 390px 中文及 1500px 英文')
+}
+const browserLog = path => readFileSync(result(path),'utf8')
+assert.match(browserLog('ore-runtime.log'),/pass 1/)
+assert.match(browserLog('ore-desktop.log'),/Desktop CLI passed/)
+assert.match(browserLog('ore-webgl.log'),/Chrome shader tests passed/)
+const upgrade = browserLog('upgrade.log')
+assert.match(upgrade,/sections: 35, tabs: 8/)
+assert.match(upgrade,/Old editor reopened the explicit compatibility save/)
+include('workspace.section','Chrome 35 sections')
+include('workspace.panel workspace.tab','Chrome layout',false)
+const harness=browserLog('harness.log')
+assert.match(harness,/Chat skill, Web drop, desktop @path/)
+assert.match(harness,/Batch chat drop: 2 files, 1 caption job, 0 confirmations, 4 saved cues, 1 undo and 1 redo passed/)
+assert.match(harness,/MP4, custom video and WAV downloads verified/)
+include('inputs import_media insert caption_start job inspect operate control.click move trim undo','DSH chat + scripted model',false)
+include('auto_caption','DSH caption recovery',false)
+// Keep offline checks independent of personal services. The explicit live
+// mode verifies already recorded results and does not send any requests.
+if(process.argv.includes('--live')){
+  const live=read('final/live/results.json')
+  assert.ok(live.passed && live.credentialTimestampUnchanged)
+  assert.equal(live.events.find(r=>r.name==='quality')?.edits,0)
+  for(const name of ['real-auto-save','reopened','restored'])assert.ok(live.events.some(r=>r.name===name),name)
+  const single=live.events.find(r=>r.name==='real-auto-save')
+  assert.deepEqual([single.cues,single.confirmations],[3,0])
+  for(const [path,count] of [['live-batch',2],['live-three',3]]){
+    const multi=read('final/'+path+'/results.json')
+    assert.ok(multi.passed && multi.credentialTimestampUnchanged)
+    assert.equal(multi.events.find(r=>r.name==='empty-chat-drop').files,count)
+    for(const name of ['reopened','restored'])assert.ok(multi.events.some(r=>r.name===name),name)
+    const saved=multi.events.find(r=>r.name==='real-auto-batch')
+    assert.deepEqual([saved.revision,saved.media,saved.clips,saved.cues,saved.counts,saved.edits,saved.confirmations],
+      [2*count+1,count,count,3*count,Array(count).fill(3),Array(count).fill(0),0])
+    const undone=multi.events.find(r=>r.name==='batch-undo')
+    assert.deepEqual([undone.revision,undone.media,undone.clips,undone.cues],[2*count+2,count,count,0])
+  }
+  for(const [revision,media,clips,cues] of [[1,1,0,0],[2,1,1,0],[3,1,1,3],[4,1,1,3],[5,1,1,3]]){
+    assert.ok(live.events.some(r=>r.revision===revision && r.media===media && r.clips===clips && r.cues===cues),revision+'')
+  }
+  include('inputs import_media insert caption_start trim undo','DSH Web 真实模型及内网字幕',false)
+  const desktop=read('final/desktop-live/results.json')
+  assert.equal(desktop.tree,proof.tree)
+  assert.ok(desktop.passed && desktop.credentialTimestampUnchanged && desktop.review === false && desktop.confirmations === 0 && desktop.upload)
+  assert.ok(desktop.drop && desktop.plugin && desktop.linked && desktop.libraryThumbnail)
+  assert.deepEqual([desktop.beforeSave.revision,desktop.beforeSave.media,desktop.beforeSave.clips,
+    desktop.beforeSave.captions.length,desktop.savedRevision,desktop.cues,desktop.score.edits],[2,1,1,0,3,3,0])
+  include('inputs import_media insert caption_start job','DSH 桌面拖放、脚本模型及内网字幕',false)
+  const speech=read('speech/results.json')
+  assert.deepEqual(speech.map(row=>row.lang+'/'+row.hint).sort(),['en/auto','en/en','zh/auto','zh/zh'])
+  for(const row of speech){
+    assert.ok(row.ordered && row.score.matchedScript && !row.failure)
+    assert.equal(row.cues,row.spans.length)
+    assert.ok(row.intervals.every(([start,end])=>start>=0 && start<end && end<=row.duration))
+  }
+  for(const [name,count] of [['long-varied',32],['long',96]]){
+    const batch=read('final/'+name+'/results.json')
+    assert.ok(batch.verified && batch.undo && batch.reopenedRedo && batch.status==='completed',name)
+    assert.equal(batch.uploads.length,2)
+    assert.deepEqual([batch.expected,batch.midpoints,batch.saved,batch.preview],[count,count,count,count])
+  }
+  console.log('Live Web, Desktop and 320-second caption checks passed')
+}
+const kinds = ['operation','action']
+const report={archive:proof.hash}
+const table=[['kind','name','mode','execution','independent_UI_comparison','other_browser_checks','test_file','verified']]
+for(const kind of kinds){
+  const items=[...rows.values()].filter(r=>r.kind===kind)
+  const missing=items.filter(r=>!r.direct.length).map(r=>r.name)
+  report[kind]={executed:items.length,compared:items.length-missing.length,missing}
+  if(kind==='operation'){
+    report[kind].handlerOnly=items.filter(item=>item.direct.length===1&&item.direct[0]==='编辑器处理函数').map(item=>item.name)
+    report[kind].controls=report[kind].compared-report[kind].handlerOnly.length
+  }
+  for(const entry of items) table.push([kind,entry.name,entry.mode,entry.result,
+    entry.direct.join(' | ')||'无独立手动对照',entry.checked.join(' | '),
+    [...new Set([entry.owner,...entry.ui.map(item=>item.file.split('/').pop())])].join(' | '),entry.verified])
+}
+const serialized=table.map(row=>row.map(cell=>cell.replace(/[\r\n\t]/g,' ')).join('\t')).join('\n')+'\n'
+writeFileSync(result('parity.tsv'),serialized)
+writeFileSync(result('parity.json'),JSON.stringify(report,null,2)+'\n')
+for(const kind of kinds){
+  const {executed,compared,missing}=report[kind]
+  console.log(kind, {executed,compared,missing:missing.length})
+  if (missing.length)console.log('No independent comparison recorded for '+missing.join(', '))
+}
+// Only the protocol's four read/dispatch primitives have no direct UI.
+assert.deepEqual(report.operation.missing,[],'Missing independent comparisons')
+assert.deepEqual(report.action.missing.filter(name=>!['inputs','read','inspect','operate'].includes(name)),[])

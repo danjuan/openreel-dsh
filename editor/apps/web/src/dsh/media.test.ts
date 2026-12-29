@@ -228,3 +228,27 @@ it("does not publish pending imports to a disposed session or schedule the remai
   expect(getMediaBridge().importFile).toHaveBeenCalledTimes(3);
   expect(useProjectStore.getState().project.mediaLibrary.items).toHaveLength(0);
 });
+
+it("undoes one import batch atomically only when every source is unused", async () => {
+  const { createTrack, createClip } = await import("@openreel/core");
+  const store = useProjectStore.getState;
+  store().loadProject(createEmptyProject("Imported"));
+  vi.spyOn(getMediaBridge(), "generateThumbnailsForMedia").mockResolvedValue([{ timestamp: 0, dataUrl: "preview" }]);
+  const files = ["one", "two"].map(name => new File([name], name + ".mp4", { type: "video/mp4" }));
+  const items = await importFiles(files, () => true);
+  const track = createTrack("video");
+  track.clips.push(createClip(items[0].id, track.id, 0, 1));
+  // A reference from another editor was added outside this history.
+  store().project.timeline.tracks.push(track);
+  const imported = store().actionHistory.peekUndo();
+  expect((await store().undo()).success).toBe(false);
+  expect(store().actionHistory.peekUndo()).toBe(imported);
+  expect(store().canRedo()).toBe(false);
+  expect(store().project.mediaLibrary.items).toEqual(items);
+  track.clips.length = 0;
+  expect((await store().undo()).success).toBe(true);
+  expect(store().project.mediaLibrary.items).toHaveLength(0);
+  expect((await store().redo()).success).toBe(true);
+  expect(store().project.mediaLibrary.items).toEqual(items);
+  expect(store().getMediaItem(items[0].id)?.blob).toBe(files[0]);
+});

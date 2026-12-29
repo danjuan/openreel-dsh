@@ -48,10 +48,11 @@ async function deliver(exchange, editor, call, lifetime) {
   try {
     validateRequest(command)
     if (!await isActive()) return
-    if (['delete', 'ripple_delete', 'auto_caption'].includes(command.action)) {
+    if (['delete', 'ripple_delete', 'auto_caption', 'import_media', 'operate'].includes(command.action)) {
       timer = setTimeout(monitor, 1500)
     }
-    const result = await editor.execute(command, { deadline, isActive, signal })
+    const result = await editor.execute(command, { deadline, isActive, signal,
+      ...(call.captionIntent && { captionIntent: call.captionIntent }) })
     outcome = { result }
   } catch (error) {
     outcome = { error: String(error?.message || 'OpenReel edit failed').slice(0, 1024) }

@@ -1,15 +1,22 @@
 import { calculateProjectDuration } from "../../editor/packages/core/src/timeline/project-duration.ts";
 import { getTimelineItems, getTrackItems, hasAudioLink, trackEditRestriction, validSourceRange } from "../../editor/packages/core/src/timeline/timeline-items.ts";
 import { fail, MAX_RESULT_BYTES, validateRequest } from "./request.js";
+import { applyLinkedCaptions, captionLinks } from "./linked-captions.js";
 
 const EPSILON = 1e-6;
 const ordered = (a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id);
 const newId = () => crypto.randomUUID();
 
+function restriction(track, sources) {
+  const reason = trackEditRestriction(track);
+  return reason === "grouped" && sources.has(track.id) ? undefined : reason;
+}
+
 // Only return editorial data. In particular, never let blobs, handles, local
 // paths, project metadata or a full serialized project reach the model.
 function describe(project, revision) {
   if (!project) return { revision, name: null, duration: 0, media: [], tracks: [] };
+  const { counts, sources } = captionLinks(project);
   const ends = new Map();
   for (const item of getTimelineItems(project)) {
     ends.set(item.trackId, Math.max(ends.get(item.trackId) ?? 0, item.startTime + item.duration));
@@ -25,20 +32,22 @@ function describe(project, revision) {
       id: track.id, name: track.name, type: track.type, locked: track.locked,
       ...(track.role && { role: track.role }),
       ...(track.groupId && { groupId: track.groupId }),
-      ...(trackEditRestriction(track) && {
-        editable: false, reason: trackEditRestriction(track), occupiedUntil: ends.get(track.id) ?? 0,
+      ...(restriction(track, sources) && {
+        editable: false, reason: restriction(track, sources), occupiedUntil: ends.get(track.id) ?? 0,
       }),
       clips: track.clips.map(({ id, mediaId, startTime, duration, inPoint, outPoint, metadata }) => ({
         id, mediaId, startTime, duration, inPoint, outPoint,
+        ...(counts.has(id) && { captionCount: counts.get(id) }),
         ...(hasAudioLink({ metadata }) && { linkedAudio: true }),
       })).sort(ordered),
     })),
   };
 }
 
-function resultFor(project, revision, action) {
+function resultFor(project, revision, action, details) {
   const result = describe(project, revision);
   if (action !== "read") result.action = action;
+  if (details) Object.assign(result, details);
   // Preflight the exact response before exposing an edit candidate. A commit
   // must never be reported as a failure just because its summary is too large.
   if (new TextEncoder().encode(JSON.stringify(result)).byteLength > MAX_RESULT_BYTES) {
@@ -47,10 +56,10 @@ function resultFor(project, revision, action) {
   return result;
 }
 
-function editableTrack(track) {
+function editableTrack(track, sources) {
   if (!track) fail("TRACK_NOT_FOUND", "Read the draft and choose a current track.");
   if (track.locked) fail("TRACK_LOCKED", "Choose an unlocked track.");
-  if (trackEditRestriction(track)) {
+  if (restriction(track, sources)) {
     fail("UNSUPPORTED", "Use the editor for grouped or caption tracks.");
   }
   return track;
@@ -71,7 +80,6 @@ function checkLinks(project, clip) {
   const metadata = clip.metadata;
   if (linked || hasAudioLink(clip) ||
       metadata?.templateManaged || metadata?.templateSource || metadata?.appliedTemplates?.length ||
-      project.textClips?.some(text => text.metadata?.captionSourceClipId === clip.id) ||
       project.masks?.some(mask => mask.clipId === clip.id) ||
       project.timeline.beatAnalysis?.sourceClipId === clip.id) {
     fail("UNSUPPORTED", "Use the editor for clips with dependent transitions or linked items.");
@@ -108,20 +116,20 @@ function sourceRange(media, request, clip) {
   const inPoint = request.inPoint ?? clip?.inPoint ?? 0;
   const end = request.duration === undefined
     ? request.outPoint ?? clip?.outPoint ?? (still ? 5 : maximum)
-    : inPoint + request.duration;
+    : inPoint + request.duration * (clip?.speed ?? 1);
   const outPoint = Math.min(end, maximum);
   if (!validSourceRange(inPoint, end, maximum) || outPoint - inPoint <= EPSILON) {
     fail("INVALID_EDIT", "Choose a non-empty source range within the media duration.");
   }
-  return { inPoint, outPoint, duration: outPoint - inPoint };
+  return { inPoint, outPoint, duration: (outPoint - inPoint) / (clip?.speed ?? 1) };
 }
 
-function insert(project, request, id) {
+function insert(project, request, id, sources, placementId) {
   const media = mediaFor(project, request.mediaId);
   const { tracks } = project.timeline;
   let track;
   if (request.trackId !== undefined) {
-    track = editableTrack(tracks.find(t => t.id === request.trackId));
+    track = editableTrack(tracks.find(t => t.id === request.trackId), sources);
   } else {
     track = tracks.find(t => t.type === media.type && !t.hidden && !trackEditRestriction(t));
     if (!track) {
@@ -150,6 +158,7 @@ function insert(project, request, id) {
   }
   const clip = {
     id: id(), mediaId: media.id, trackId: track.id, startTime,
+    ...(placementId && { metadata: { chatPlacementId: placementId } }),
     ...sourceRange(media, request),
     effects: [], audioEffects: [], keyframes: [], volume: 1,
     transform: {
@@ -159,6 +168,7 @@ function insert(project, request, id) {
   };
   checkPlacement(project, clip);
   track.clips.push(clip);
+  return { inserted: clip.id };
 }
 
 function remove(project, track, clip, action) {
@@ -195,12 +205,13 @@ function remove(project, track, clip, action) {
   };
 }
 
-function edit(project, request, id, splitRetimed) {
-  if (request.action === "insert") return insert(project, request, id);
+function edit(project, request, id, splitRetimed, placementId) {
+  const { sources } = captionLinks(project);
+  if (request.action === "insert") return insert(project, request, id, sources, placementId);
   const { tracks } = project.timeline;
   const track = tracks.find(t => t.clips.some(c => c.id === request.clipId));
   if (!track) fail("CLIP_NOT_FOUND", "Read the draft and choose a current clip.");
-  editableTrack(track);
+  editableTrack(track, sources);
   const clip = track.clips.find(c => c.id === request.clipId);
   const media = mediaFor(project, clip.mediaId);
   checkLinks(project, clip);
@@ -208,20 +219,23 @@ function edit(project, request, id, splitRetimed) {
   switch (request.action) {
     case "delete":
     case "ripple_delete":
-      return remove(project, track, clip, request.action);
+      return { source: clip, review: remove(project, track, clip, request.action) };
     case "move": {
-      const target = editableTrack(tracks.find(t => t.id === (request.trackId ?? track.id)));
+      const target = editableTrack(tracks.find(t => t.id === (request.trackId ?? track.id)), sources);
       const moved = { ...clip, trackId: target.id, startTime: request.startTime };
       checkPlacement(project, moved);
       target.clips.push(moved);
-      break;
+      return { source: clip, moved };
     }
     case "trim": {
-      checkTiming(clip);
+      const constantSpeed = Number.isFinite(clip.speed) && clip.speed > 0 && !clip.reversed &&
+        !clip.speedKeyframes?.length && !clip.freezeFrames?.length &&
+        Math.abs(clip.duration * clip.speed - (clip.outPoint - clip.inPoint)) <= EPSILON;
+      checkTiming(clip, constantSpeed);
       const trimmed = { ...clip, ...sourceRange(media, request, clip) };
       checkPlacement(project, trimmed);
       track.clips.push(trimmed);
-      break;
+      return { source: clip, trimmed };
     }
     case "split": {
       const mapped = !!splitRetimed && !!hasTimeMap(clip);
@@ -235,15 +249,13 @@ function edit(project, request, id, splitRetimed) {
         const parts = splitRetimed(clip, request.time, id());
         if (!parts) fail("UNSUPPORTED", "Check the clip timing in the editor before splitting.");
         track.clips.push(...parts);
-        break;
+        return { source: clip, right: parts[1] };
       }
       const boundary = clip.inPoint + offset;
-      track.clips.push(
-        { ...clip, duration: offset, outPoint: boundary },
-        { ...structuredClone(clip), id: id(), startTime: request.time,
-          duration: clip.duration - offset, inPoint: boundary },
-      );
-      break;
+      const right = { ...structuredClone(clip), id: id(), startTime: request.time,
+        duration: clip.duration - offset, inPoint: boundary };
+      track.clips.push({ ...clip, duration: offset, outPoint: boundary }, right);
+      return { source: clip, right };
     }
     default:
       fail("INVALID_ARGUMENT", "Unsupported OpenReel action.");
@@ -255,13 +267,26 @@ function edit(project, request, id, splitRetimed) {
  * the caller must confirm this exact plan in the active editor and recheck
  * revision and cancellation before committing the candidate project.
  */
-export function planEdit(project, revision, request, { id = newId, now = Date.now, splitRetimed } = {}) {
+export function planEdit(project, revision, request, { id = newId, now = Date.now, splitRetimed, placementId } = {}) {
   validateRequest(request);
   if (request.action === "read") return { result: resultFor(project, revision, request.action) };
   if (request.expectedRevision !== revision) {
     fail("REVISION_CONFLICT", "The draft changed. Read the latest revision before editing.");
   }
   if (!project) fail("NO_PROJECT", "Create a project and import local media first.");
+  if (request.action === "import_media") {
+    // Only the connected editor can resolve an input token to local bytes.
+    return { inputId: request.inputId, result: { revision: revision + 1, action: request.action } };
+  }
+  let placement;
+  if (request.action === "insert" && request.inputId !== undefined) {
+    placement = placementId?.(request.inputId, mediaFor(project, request.mediaId));
+    if (!placement) fail("INVALID_ARGUMENT", "Import the current attachment before placing it.");
+    for (const row of project.timeline.tracks) {
+      const match = row.clips.find(c => c.mediaId === request.mediaId && c.metadata?.chatPlacementId === placement);
+      if (match) return { result: resultFor(project, revision, request.action, { clipId: match.id, reused: true }) };
+    }
+  }
   // Only the editor can generate and approve subtitles. The model receives
   // a count after commit, never audio, service settings or the transcript.
   if (request.action === "auto_caption") {
@@ -275,7 +300,8 @@ export function planEdit(project, revision, request, { id = newId, now = Date.no
   // preserving every untouched clip. The original stays valid until commit.
   const tracks = project.timeline.tracks.map(track => ({ ...track, clips: [...track.clips] }));
   const next = { ...project, timeline: { ...project.timeline, tracks } };
-  const review = edit(next, request, id, splitRetimed);
+  const change = edit(next, request, id, splitRetimed, placement);
+  const captionEdit = change.source && applyLinkedCaptions(next, change, id);
   for (const [index, track] of tracks.entries()) {
     const original = project.timeline.tracks.find(row => row.id === track.id);
     if (original && original.clips.length === track.clips.length &&
@@ -285,6 +311,6 @@ export function planEdit(project, revision, request, { id = newId, now = Date.no
   }
   next.timeline.duration = calculateProjectDuration(next);
   next.modifiedAt = now();
-  const result = resultFor(next, revision + 1, request.action);
-  return review ? { project: next, result, review } : { project: next, result };
+  const result = resultFor(next, revision + 1, request.action, change.inserted && { clipId: change.inserted });
+  return { project: next, result, ...(change?.review && { review: change.review }), ...(captionEdit && { captionEdit }) };
 }

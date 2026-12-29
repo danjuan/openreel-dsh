@@ -18,6 +18,12 @@ export function picker(mode: "import" | MediaItem["type"], receive: (files: File
   input.click();
 }
 
+export function releasePreparedMedia(item: MediaItem) {
+  for (const { url } of item.filmstripThumbnails ?? []) {
+    if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+  }
+}
+
 export async function importFiles(files: readonly File[], current: () => boolean) {
   const { getState, setState } = useProjectStore;
   const { project, actionExecutor } = getState();
@@ -26,10 +32,7 @@ export async function importFiles(files: readonly File[], current: () => boolean
   const result: MediaItem[] = [];
   if (!active()) {
     for (const entry of ready) {
-      if (!entry.success) continue;
-      for (const { url } of entry.item.filmstripThumbnails ?? []) {
-        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
-      }
+      if (entry.success) releasePreparedMedia(entry.item);
     }
     return result;
   }

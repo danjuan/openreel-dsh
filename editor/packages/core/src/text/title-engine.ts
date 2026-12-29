@@ -13,6 +13,23 @@ import { textAnimationEngine } from "./text-animation";
 import { MotionShaderRenderer } from "../motion/motion-shader-renderer";
 import { getMotionShaderDef } from "../motion/shaders";
 
+// Canvas fillText ignores CSS text decoration. Draw in the same local space so
+// rotation, scaling, character motion and per-line alignment stay in sync.
+export function fillTitleText(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  text: string, x: number, y: number, style: TextStyle,
+): void {
+  ctx.fillText(text, x, y);
+  const decoration = style.textDecoration;
+  if (!decoration || decoration === "none" || !text) return;
+  const width = ctx.measureText(text).width;
+  const left = ctx.textAlign === "center" ? x - width / 2 :
+    ctx.textAlign === "right" || ctx.textAlign === "end" ? x - width : x;
+  const thickness = Math.max(1, style.fontSize / 16);
+  const offset = decoration === "underline" ? 0.48 : decoration === "overline" ? -0.5 : 0;
+  ctx.fillRect(left, y + style.fontSize * offset - thickness / 2, width, thickness);
+}
+
 export interface CreateTextClipOptions {
   id?: string;
   trackId: string;
@@ -336,7 +353,7 @@ export class TitleEngine {
               ctx.strokeText(char, 0, 0);
             }
             ctx.fillStyle = style.color;
-            ctx.fillText(char, 0, 0);
+            fillTitleText(ctx, char, 0, 0, style);
             ctx.restore();
 
             xOffset += charWidth;
@@ -365,7 +382,7 @@ export class TitleEngine {
         }
 
         ctx.fillStyle = style.color;
-        ctx.fillText(line, 0, y);
+        fillTitleText(ctx, line, 0, y, style);
       }
     }
 

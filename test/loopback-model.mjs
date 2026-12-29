@@ -3,6 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
+import { createChatScenario } from "./chat-workflow.mjs";
 
 function answer(response, block) {
   const stop = block.type === "tool_use" ? "tool_use" : "end_turn";
@@ -22,13 +24,16 @@ function blocks(content) {
   return typeof content === "string" ? [text(content)] : Array.isArray(content) ? content : [];
 }
 
-function reply(request, calls, fail) {
+function reply(request, calls, fail, scenario) {
   const turns = (request.messages ?? []).filter(message => message.role === "user")
     .flatMap(message => blocks(message.content));
   const tagged = turns.some(block => block.type === "text" && block.text.includes("OpenReel E2E"));
-  if (!tagged || turns.some(block => block.type === "text" && block.text.startsWith("Generate the session title"))) {
+  if (turns.some(block => block.type === "text" && block.text.startsWith("Generate the session title"))) {
     return text("Test session");
   }
+  const workflow = scenario(request, turns, fail);
+  if (workflow) return workflow;
+  if (!tagged) return text("Test session");
   if (!request.tools?.some(tool => tool.name === "openreel")) {
     return fail("No openreel tool in the tagged request. Check the active preset and plugin.");
   }
@@ -61,9 +66,10 @@ function reply(request, calls, fail) {
   return text("OpenReel OK");
 }
 
-export async function startModel() {
+export async function startModel(desktopFile) {
   const apiKey = "sk-" + randomUUID().replaceAll("-", "");
   const calls = [];
+  const scenario = createChatScenario(desktopFile);
   let error;
   function fail(message) {
     error ??= message;
@@ -80,7 +86,10 @@ export async function startModel() {
         if (bytes > 8 * 1024 * 1024) return res.writeHead(413).end();
         chunks.push(chunk);
       }
-      answer(res, reply(JSON.parse(Buffer.concat(chunks).toString()), calls, fail));
+      const block = reply(JSON.parse(Buffer.concat(chunks).toString()), calls, fail, scenario);
+      // Poll at human-scale intervals while the detached job is transcribing.
+      if (block.input?.action === "job" && block.input.operation === "status") await delay(desktopFile ? 1500 : 250);
+      answer(res, block);
     } catch {
       if (!res.destroyed && !res.headersSent) answer(res, fail("Unexpected Messages payload."));
     }

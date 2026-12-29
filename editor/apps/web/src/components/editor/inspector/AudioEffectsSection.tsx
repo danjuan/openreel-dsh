@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ToolcraftCard as Card } from "@openreel/ui";
 import { ToolcraftIconButton as IconButton } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
-import { ChevronDown, Volume2 } from "@/icons/lucide-compat";
+import { ChevronDown, Trash2, Volume2 } from "@/icons/lucide-compat";
 import { PropertySlider } from "./shell/PropertySlider";
 import { MockSlider, MockToggle } from "./shell/InspectorControls";
 import {
@@ -15,6 +15,9 @@ import {
   DEFAULT_EQ_BANDS,
 } from "../../../bridges/audio-bridge-effects";
 import { useProjectStore } from "../../../stores/project-store";
+import { useUIStore } from "../../../stores/ui-store";
+import { toast } from "../../../stores/notification-store";
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 
 const SubSection: React.FC<{
   title: string;
@@ -116,6 +119,17 @@ interface AudioEffectsSectionProps {
   clipId: string;
 }
 
+function effectName(type: string) {
+  switch (type) {
+    case "eq": return zh() ? "均衡器" : "Equalizer";
+    case "compressor": return zh() ? "压缩器" : "Compressor";
+    case "reverb": return zh() ? "混响" : "Reverb";
+    case "delay": return zh() ? "延迟" : "Delay";
+    case "noiseReduction": return zh() ? "降噪" : "Noise reduction";
+    default: return type;
+  }
+}
+
 /**
  * AudioEffectsSection Component
  *
@@ -130,7 +144,10 @@ export const AudioEffectsSection: React.FC<AudioEffectsSectionProps> = ({
 }) => {
   // Get store methods
   const toggleAudioEffect = useProjectStore((state) => state.toggleAudioEffect);
-  const getAudioEffects = useProjectStore((state) => state.getAudioEffects);
+  const clip = useProjectStore(state => state.getClip(clipId));
+  const effects = clip?.audioEffects;
+  const locked = useProjectStore(state => !clip || !!state.getTrack(clip.trackId)?.locked);
+  const exporting = useUIStore(state => state.exportState.isExporting);
 
   // Local state for audio effects
   const [eqEnabled, setEqEnabled] = useState(false);
@@ -182,10 +199,19 @@ export const AudioEffectsSection: React.FC<AudioEffectsSectionProps> = ({
       }
     };
     initBridge();
+  }, []);
 
-    // Load existing effects from clip
-    const effects = getAudioEffects(clipId);
-    for (const effect of effects) {
+  // Deletion, history and Agent changes can all happen while this panel stays open.
+  useEffect(() => {
+    setEqEnabled(false);
+    setEqEffectId(null);
+    setCompressorEnabled(false);
+    setCompressorEffectId(null);
+    setReverbEnabled(false);
+    setReverbEffectId(null);
+    setDelayEnabled(false);
+    setDelayEffectId(null);
+    for (const effect of effects ?? []) {
       if (effect.type === "eq") {
         setEqEnabled(effect.enabled);
         setEqEffectId(effect.id);
@@ -215,7 +241,22 @@ export const AudioEffectsSection: React.FC<AudioEffectsSectionProps> = ({
         setDelay((prev) => ({ ...prev, ...params }));
       }
     }
-  }, [clipId, getAudioEffects]);
+  }, [effects]);
+
+  async function removeEffect(index: number, label: string) {
+    const effect = effects?.[index];
+    if (locked || exporting || !effect || !window.confirm(zh() ? `移除音频效果「${label}」？` : `Remove audio effect “${label}”?`)) return;
+    const store = useProjectStore.getState();
+    const current = store.getClip(clipId);
+    if (!current || current.audioEffects[index] !== effect || store.getTrack(current.trackId)?.locked ||
+        useUIStore.getState().exportState.isExporting) {
+      toast.error(zh() ? "片段已更改或锁定，请重新检查。" : "Clip changed or locked. Review it again.");
+      return;
+    }
+    if (!await store.removeAudioEffect(clipId, effect.id)) {
+      toast.error(zh() ? "无法移除音频效果。" : "Could not remove the audio effect.");
+    }
+  }
 
   // Format frequency for display
   const formatFrequency = (freq: number): string => {
@@ -404,13 +445,35 @@ export const AudioEffectsSection: React.FC<AudioEffectsSectionProps> = ({
   );
 
   return (
-    <div className="space-y-3">
+    <fieldset className="min-w-0 space-y-3" disabled={locked || exporting}>
       <Card variant="muted" padding={2} className="flex items-center gap-2">
         <Volume2 size={14} className="text-fg-2" />
         <Text type="supporting" color="secondary" className="text-[10px]">
           Audio clip: {clipId.substring(0, 8)}...
         </Text>
       </Card>
+
+      {!!effects?.length && (
+        <ol aria-label={zh() ? "已添加的音频效果" : "Applied audio effects"} className="space-y-1">
+          {effects.map((effect, index) => {
+            const label = `${index + 1}. ${effectName(effect.type)}`;
+            return (
+              <li key={effect.id} className="flex min-w-0 items-center gap-1 text-xs">
+                <span className="min-w-0 flex-1 break-words">
+                  {label}{!effect.enabled && (zh() ? "（已停用）" : " (off)")}
+                </span>
+                <IconButton
+                  label={zh() ? `移除音频效果 ${label}` : `Remove audio effect ${label}`}
+                  icon={<Trash2 size={14} aria-hidden />} size="sm" variant="ghost"
+                  isDisabled={locked || exporting} className="shrink-0"
+                  onClick={() => void removeEffect(index, label)}
+                />
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {locked && <p className="text-xs text-fg-2">{zh() ? "请先解锁轨道。" : "Unlock this track to edit effects."}</p>}
 
       <SubSection
         title="Equalizer"
@@ -538,6 +601,6 @@ export const AudioEffectsSection: React.FC<AudioEffectsSectionProps> = ({
           />
         </div>
       </SubSection>
-    </div>
+    </fieldset>
   );
 };

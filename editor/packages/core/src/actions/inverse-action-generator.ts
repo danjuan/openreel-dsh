@@ -399,6 +399,19 @@ export class InverseActionGenerator {
     const timeline = projectBefore.timeline;
 
     switch (action.type) {
+      case "clip/slip":
+      case "clip/slide":
+      case "clip/roll": {
+        // A slide can trim both neighbours, and a slip can hit a source
+        // boundary. Negating the delta cannot reliably reconstruct the row.
+        const id = action.type === "clip/roll" ? action.params.leftClipId : action.params.clipId;
+        const index = timeline.tracks.findIndex(row => row.clips.some(clip => clip.id === id));
+        if (index === -1) return null;
+        const track = timeline.tracks[index];
+        return this.createInverseAction(action, "timeline/restoreTracks", {
+          ids: [track.id], rows: [{ index, track }],
+        });
+      }
       case "clip/add":
         return this.createInverseAction(action, "clip/remove", {
           clipId: "__LAST_ADDED__",
@@ -571,6 +584,7 @@ export class InverseActionGenerator {
           clipId: action.params.clipId,
           effectId: action.params.effectId,
           params: { ...effect.params },
+          replaceParams: true,
         });
       }
 
@@ -611,9 +625,13 @@ export class InverseActionGenerator {
     const clip = this.findClip(projectBefore.timeline, action.params.clipId);
     if (!clip) return null;
 
+    // Updates merge into the current transform. An omitted key would leave
+    // the first edit of an optional field (crop, radius, motion path) intact.
+    const missing = Object.keys(action.params.transform)
+      .filter(key => !Object.hasOwn(clip.transform, key));
     return this.createInverseAction(action, "transform/update", {
       clipId: action.params.clipId,
-      transform: { ...clip.transform, motionPath: clip.transform.motionPath },
+      transform: { ...clip.transform, ...Object.fromEntries(missing.map(key => [key, undefined])) },
     });
   }
 
@@ -784,6 +802,7 @@ export class InverseActionGenerator {
           clipId: action.params.clipId,
           effectId: action.params.effectId,
           params: { ...effect.params },
+          replaceParams: true,
         });
       }
 

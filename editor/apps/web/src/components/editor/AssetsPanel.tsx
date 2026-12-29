@@ -2,7 +2,7 @@ import React, { useCallback, useState } from "react";
 import {
   Image as ImageIcon, Film, Music, Plus, Upload, Trash2,
   Square, Circle, Triangle, Star, ArrowRight, Hexagon, FileCode, AlertTriangle,
-  RefreshCw, Palette,
+  RefreshCw, Palette, Pencil,
 } from "@/icons/lucide-compat";
 import {
   BACKGROUND_PRESETS,
@@ -16,6 +16,8 @@ import { useTimelineStore } from "../../stores/timeline-store";
 import { mediaReferences, type MediaItem, type MediaReference, type Project } from "@openreel/core";
 import { usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
 import { AspectRatioMatchDialog } from "./dialogs/AspectRatioMatchDialog";
+import { DraftPropertyDialog } from "./dialogs/DraftPropertyDialog";
+import { validMediaLabel } from "../../services/draft-fields";
 import { ProjectCaptionControls } from "./ProjectCaptionControls";
 import { RecipesTab } from "./panels/RecipesTab";
 import {
@@ -177,6 +179,8 @@ const MediaThumbnail: React.FC<{
   isSelected: boolean;
   onSelect: () => void;
   onDelete: () => void;
+  onRename: () => void;
+  renameDisabled: boolean;
   onReplace?: () => void;
   onDragStart: (e: React.DragEvent) => void;
   onAddToTimeline: () => void;
@@ -185,6 +189,8 @@ const MediaThumbnail: React.FC<{
   isSelected,
   onSelect,
   onDelete,
+  onRename,
+  renameDisabled,
   onReplace,
   onDragStart,
   onAddToTimeline,
@@ -257,7 +263,7 @@ const MediaThumbnail: React.FC<{
   );
 
   return (
-    <div className="flex flex-col" data-pi-media-id={item.id}>
+    <div className="flex min-w-0 flex-col" data-pi-media-id={item.id}>
       {/* Thumbnail container */}
       <div
         draggable={!item.isPlaceholder}
@@ -335,6 +341,13 @@ const MediaThumbnail: React.FC<{
         title={item.name}
       >
         <span className="min-w-0 flex-1 truncate">{item.name}</span>
+        <IconButton
+          label={zh() ? `重命名素材 ${item.name}` : `Rename media ${item.name}`}
+          icon={<Pencil size={12} aria-hidden />}
+          size="sm" variant="ghost" className="shrink-0"
+          isDisabled={renameDisabled}
+          onClick={onRename}
+        />
         {!item.isPlaceholder && onReplace && (
           <PanelIconButton
             label="Replace asset"
@@ -348,6 +361,29 @@ const MediaThumbnail: React.FC<{
 };
 
 type MediaRemoval = { item: MediaItem; refs: MediaReference[]; project: Project };
+
+function MediaNameDialog({ item, close }: { item: MediaItem; close: () => void }) {
+  const { project, renameMedia } = useProjectStore();
+  const [initial] = useState({ id: project.id, label: item.name });
+  const [name, setName] = useState(initial.label);
+  const valid = validMediaLabel(name);
+  return (
+    <DraftPropertyDialog title={zh() ? "重命名素材" : "Rename media"}
+      confirm={zh() ? "保存名称" : "Save name"} close={close}
+      stale={initial.id !== project.id || !project.mediaLibrary.items.some(current =>
+        current.id === item.id && current.name === initial.label && current.blob === item.blob)}
+      disabled={!valid || name.trim() === initial.label}
+      submit={() => renameMedia(item.id, name.trim())}>
+      <p>{zh() ? "仅修改草稿中的显示名称，原文件名保持不变。" : "Only the draft label changes. The original file keeps its name."}</p>
+      <label className="block">{zh() ? "素材名称" : "Media name"}
+        <input className="w-full min-w-0 rounded-md border border-border bg-bg px-2 py-1.5 text-fg"
+          value={name} onFocus={event => event.target.select()} aria-invalid={!valid}
+          onChange={event => setName(event.target.value)} />
+      </label>
+      {!valid && <p role="alert">{zh() ? "请输入有效的素材名称。" : "Enter a valid media name."}</p>}
+    </DraftPropertyDialog>
+  );
+}
 
 function MediaRemovalDialog({ review, close, remove }: {
   review: MediaRemoval; close: () => void; remove: () => void;
@@ -421,6 +457,8 @@ export const AssetsPanel: React.FC = () => {
   const [importProgress, setImportProgress] = useState("");
   const [showOnlyMissing, setShowOnlyMissing] = useState(false);
   const [removal, setRemoval] = useState<MediaRemoval | null>(null);
+  const [renaming, setRenaming] = useState<MediaItem | null>(null);
+  const exporting = useUIStore(s => s.exportState.isExporting);
   const [showAspectRatioDialog, setShowAspectRatioDialog] = useState(false);
   const [aspectRatioDialogData, setAspectRatioDialogData] = useState<{
     videoWidth: number;
@@ -750,6 +788,8 @@ export const AssetsPanel: React.FC = () => {
                         isSelected={isSelected(item.id)}
                         onSelect={() => handleSelectItem(item.id)}
                         onDelete={() => handleDeleteItem(item)}
+                        onRename={() => setRenaming(item)}
+                        renameDisabled={exporting || isImporting}
                         onReplace={() => void replacePiDraftMedia(item.id)}
                         onDragStart={(e) => handleItemDragStart(e, item)}
                         onAddToTimeline={() => handleAddToTimeline(item)}
@@ -1092,6 +1132,7 @@ export const AssetsPanel: React.FC = () => {
         </div>
       </div>
 
+      {renaming && <MediaNameDialog item={renaming} close={() => setRenaming(null)} />}
       {removal && (
         <MediaRemovalDialog
           review={removal}

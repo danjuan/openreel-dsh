@@ -12,6 +12,17 @@ export interface LinkedCaptionEditStore {
 
 const EPSILON = 0.001;
 
+// Pure timing operations also used to stage reviewed edits before committing.
+export function shiftedCaptionStart(caption: Pick<TextClip, "startTime">, delta: number): number {
+  return Math.max(0, caption.startTime + delta);
+}
+
+export function croppedCaption(caption: TextClip, start: number, end: number) {
+  const startTime = Math.max(caption.startTime, start);
+  const clippedEnd = Math.min(caption.startTime + caption.duration, end);
+  return { startTime, duration: clippedEnd - startTime };
+}
+
 export function getLinkedCaptions(
   store: Pick<LinkedCaptionEditStore, "project" | "getAllTextClips">,
   sourceClip: Clip,
@@ -44,7 +55,7 @@ export function moveLinkedCaptions(
   const captions = getLinkedCaptions(store, sourceClip);
   for (const caption of captions) {
     store.updateOverlayClipTiming(caption.id, {
-      startTime: Math.max(0, caption.startTime + delta),
+      startTime: shiftedCaptionStart(caption, delta),
     });
   }
   return captions.length;
@@ -59,21 +70,16 @@ export function trimLinkedCaptions(
   let updated = 0;
   let removed = 0;
   for (const caption of getLinkedCaptions(store, sourceClip)) {
-    const captionEnd = caption.startTime + caption.duration;
-    const clippedStart = Math.max(caption.startTime, newStartTime);
-    const clippedEnd = Math.min(captionEnd, newEndTime);
-    if (clippedEnd - clippedStart < 0.1) {
+    const timing = croppedCaption(caption, newStartTime, newEndTime);
+    if (timing.duration < 0.1) {
       if (store.deleteTextClip(caption.id)) removed += 1;
       continue;
     }
     if (
-      Math.abs(clippedStart - caption.startTime) >= EPSILON ||
-      Math.abs(clippedEnd - captionEnd) >= EPSILON
+      Math.abs(timing.startTime - caption.startTime) >= EPSILON ||
+      Math.abs(timing.startTime + timing.duration - (caption.startTime + caption.duration)) >= EPSILON
     ) {
-      store.updateOverlayClipTiming(caption.id, {
-        startTime: clippedStart,
-        duration: clippedEnd - clippedStart,
-      });
+      store.updateOverlayClipTiming(caption.id, timing);
       updated += 1;
     }
   }

@@ -414,8 +414,7 @@ export const KeyframesSection: React.FC<KeyframesSectionProps> = ({
   clipId,
 }) => {
   const store = useProjectStore();
-  const { updateClipKeyframes } = store;
-  const playheadPosition = useTimelineStore((state) => state.playheadPosition);
+  const cursor = useTimelineStore((state) => state.playheadPosition);
   const [selectedProperty, setSelectedProperty] = useState<string | null>(null);
 
   const clip = useMemo(() =>
@@ -424,6 +423,15 @@ export const KeyframesSection: React.FC<KeyframesSectionProps> = ({
     [store, clipId],
   );
   const keyframes = clip?.keyframes ?? EMPTY_KEYFRAMES;
+  // All renderers evaluate keys in clip time. Graphics are stored outside
+  // the media tracks and need the same history path as their other edits.
+  const playheadPosition = cursor - (clip?.startTime ?? 0);
+  const inRange = playheadPosition >= 0 && playheadPosition <= (clip?.duration ?? 0);
+  const updateClipKeyframes = useCallback((id: string, frames: Keyframe[]) => {
+    const current = useProjectStore.getState();
+    if (current.getClip(id)) current.updateClipKeyframes(id, frames);
+    else current.updateOverlayClipTiming(id, { keyframes: frames });
+  }, []);
 
   const propertiesWithKeyframes = useMemo(() => {
     return [...new Set(keyframes.map((kf) => kf.property))];
@@ -457,7 +465,7 @@ export const KeyframesSection: React.FC<KeyframesSectionProps> = ({
   }, [selectedProperty, propertyKeyframes, playheadPosition]);
 
   const handleAddKeyframe = useCallback(() => {
-    if (!selectedProperty || !clip) return;
+    if (!selectedProperty || !clip || !inRange) return;
 
     const newKeyframe = keyframeEngine.addKeyframe(
       clipId,
@@ -474,6 +482,7 @@ export const KeyframesSection: React.FC<KeyframesSectionProps> = ({
   }, [
     clipId,
     clip,
+    inRange,
     selectedProperty,
     playheadPosition,
     currentValue,
@@ -570,7 +579,7 @@ export const KeyframesSection: React.FC<KeyframesSectionProps> = ({
           }
           variant={hasKeyframeAtPlayhead ? "secondary" : "primary"}
           size="sm"
-          isDisabled={hasKeyframeAtPlayhead}
+          isDisabled={hasKeyframeAtPlayhead || !inRange}
           onClick={handleAddKeyframe}
           className="w-full"
         />

@@ -186,7 +186,7 @@ export const SVGSection: React.FC<SVGSectionProps> = ({ clipId }) => {
             />
             <PropertySlider
               label="Opacity"
-              value={colorStyle.tintOpacity || 1}
+              value={colorStyle.tintOpacity ?? 1}
               onChange={handleTintOpacityChange}
               min={0}
               max={1}

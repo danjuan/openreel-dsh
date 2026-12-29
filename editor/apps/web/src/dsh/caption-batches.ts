@@ -2,10 +2,13 @@ import { v4 as uuid } from "uuid";
 import { captionSourceDuration, extractCaptionAudio, extractCaptionBatch, planCaptionBatches, type CaptionBatch } from "./caption-audio";
 import { captionBatchCount, captionBatchLimit, captionOverlap } from "./caption-limits";
 import { mergeCaptionBatches } from "./caption-merge";
+import { captionText } from "./caption-script";
 import type { Clip, MediaItem } from "@openreel/core";
 
 // Checkpoint times use the trimmed source, never the clip position or speed.
 export interface CaptionTask {
+  automatic?: boolean;
+  jobId?: string;
   token: string;
   updatedAt: number;
   clipId: string;
@@ -20,28 +23,62 @@ export type Language = "auto" | "zh" | "en";
 export type Settings = { endpoint: string | null; version: string; suggestedEndpoint?: string | null };
 export type Cue = { text: string; startTime: number; endTime: number };
 export type Preview = { cues: Cue[]; srt: string; version: string };
+export interface SavedCaption {
+  jobId: string;
+  clipId: string;
+  language: Language;
+  totalBatches: number;
+  captionCount: number;
+  savedRevision: number;
+}
 export interface CaptionBridge {
   signal: AbortSignal;
+  readInput?(inputId: string, offset: number, signal: AbortSignal): Promise<{
+    name: string; type: string; size?: number; base64: string; done: boolean;
+  }>;
   settings(signal: AbortSignal): Promise<Settings>;
   configure(version: string, endpoint: string | null, signal: AbortSignal): Promise<Settings>;
-  transcribe(version: string, audio: Uint8Array, language: Language, signal: AbortSignal): Promise<Omit<Preview, "version">>;
+  transcribe(version: string, audio: Uint8Array, language: Language, signal: AbortSignal, intranetOnly?: boolean): Promise<Omit<Preview, "version">>;
 }
-export interface CaptionReview {
+export interface CaptionRun {
+  intranetOnly?: boolean;
+  jobId?: string;
   bridge: CaptionBridge;
   clip: Clip;
   media: MediaItem;
   language: Language;
   task?: CaptionTask;
   prepareDraft: () => Promise<void>;
-  persist: (task?: CaptionTask) => Promise<void>;
-  replaceCount: number;
-  keptCount: number;
+  persist: (task?: CaptionTask, current?: () => boolean) => Promise<void>;
   signal: AbortSignal;
   isCurrent: () => Promise<boolean>;
+}
+
+export interface CaptionReview extends CaptionRun {
+  replaceCount: number;
+  keptCount: number;
   finish: (preview?: Preview) => void;
 }
 
-function sourceKey(clip: Clip, media: MediaItem) {
+// Register only controls the owner has already made available. In particular
+// neither approval (send audio / save titles) is reachable via this interface.
+export interface CaptionControls {
+  settings(): void;
+  language: Language;
+  configured: boolean;
+  status: "loading" | "settings_required" | "awaiting_upload" | "running" | "review" | "retry" | "preview_ready";
+  completedBatches: number;
+  totalBatches: number;
+  captionCount?: number;
+  failure?: string;
+  listen(index: number): void;
+  download(): void;
+  resume(): void;
+  clear(stillActive: () => Promise<boolean>, current: () => boolean): Promise<boolean>;
+}
+export const captionControls = new WeakMap<CaptionReview, CaptionControls>();
+
+export function sourceKey(clip: Clip, media: MediaItem) {
   return JSON.stringify([1, media.id, media.sourceRevision, media.blob?.size, clip.inPoint, clip.outPoint,
     clip.audioTrackIndex ?? 0]);
 }
@@ -56,6 +93,7 @@ export function matchesTask(task: CaptionTask, clip: Clip, media: MediaItem, lan
 // Never use invalid saved boundaries to choose which audio to send.
 export function validTask(task: CaptionTask) {
   if (!task?.token || !task.clipId || !task.endpoint || !["auto", "zh", "en"].includes(task.language) ||
+      (task.jobId !== undefined && (typeof task.jobId !== "string" || !/^[\da-f-]{36}$/i.test(task.jobId))) ||
       !Array.isArray(task.batches) || task.batches.length < 2 || !Array.isArray(task.completed) ||
       task.completed.length > task.batches.length) return false;
   return task.batches.every((batch, i) => {
@@ -73,8 +111,9 @@ export function validTask(task: CaptionTask) {
 export const captionFailure = (code: string) => Object.assign(new Error(code), { code });
 
 export async function generateCaptions(
-  review: CaptionReview, settings: Settings, language: Language, saved: CaptionTask | undefined,
+  review: CaptionRun, settings: Settings, language: Language, saved: CaptionTask | undefined,
   progress: (task?: CaptionTask) => void,
+  previewOnly = false,
 ): Promise<Preview> {
   const { clip, media, signal, bridge } = review;
   const { endpoint, version } = settings;
@@ -86,7 +125,9 @@ export async function generateCaptions(
   }
   async function upload(audio: Uint8Array) {
     await check();
-    const response = await bridge.transcribe(version, audio, language, signal);
+    const response = review.intranetOnly
+      ? await bridge.transcribe(version, audio, language, signal, true)
+      : await bridge.transcribe(version, audio, language, signal);
     await check();
     return response;
   }
@@ -97,6 +138,10 @@ export async function generateCaptions(
   }
 
   const duration = captionSourceDuration(clip, media);
+  if (previewOnly && (duration <= captionBatchLimit || !saved || !validTask(saved) ||
+      !matchesTask(saved, clip, media, language, endpoint) || saved.completed.length !== saved.batches.length)) {
+    throw captionFailure("caption-progress");
+  }
   let result: Omit<Preview, "version">;
   if (duration <= captionBatchLimit) {
     // Preserve the original service SRT, including its BOM and line endings.
@@ -108,6 +153,7 @@ export async function generateCaptions(
     if (!task || !matchesTask(task, clip, media, language, endpoint)) {
       const batches = await planCaptionBatches(clip, media, signal);
       task = { token: uuid(), updatedAt: Date.now(), clipId: clip.id, source: sourceKey(clip, media),
+        ...(review.jobId && { jobId: review.jobId }),
         language, endpoint, batches, completed: [] };
       await record(task);
     }
@@ -128,7 +174,8 @@ export async function generateCaptions(
         if ((error as { code?: string })?.code !== "openreel/caption-empty") throw error;
         cues = [];
       }
-      task = { ...task, token: uuid(), updatedAt: Date.now(), completed: [...task.completed, cues] };
+      task = { ...task, token: uuid(), ...(review.jobId && { jobId: review.jobId }),
+        updatedAt: Date.now(), completed: [...task.completed, cues] };
       await record(task);
     }
     await check();
@@ -141,7 +188,8 @@ export async function generateCaptions(
   }
 
   const speed = clip.speed ?? 1;
-  return { version, srt: result.srt, cues: result.cues.map(cue => ({
-    text: cue.text, startTime: cue.startTime / speed, endTime: Math.min(clip.duration, cue.endTime / speed),
+  const convert = captionText(language, result.srt);
+  return { version, srt: convert(result.srt), cues: result.cues.map(cue => ({
+    text: convert(cue.text), startTime: cue.startTime / speed, endTime: Math.min(clip.duration, cue.endTime / speed),
   })) };
 }

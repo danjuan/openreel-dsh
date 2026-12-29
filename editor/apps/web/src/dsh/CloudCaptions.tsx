@@ -1,47 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usesChinesePiEditorCopy as zh } from "../pi/editor-copy-runtime";
 import { useTimelineStore } from "../stores/timeline-store";
-import { generateCaptions, matchesTask, type CaptionReview, type Language, type Settings, type Cue,
+import { captionControls, generateCaptions, matchesTask, type CaptionReview, type Language, type Settings, type Cue,
   type Preview } from "./caption-batches";
 import { captionBatchCount } from "./caption-limits";
 
+import { captionError } from "./caption-error";
+
 const label = (chinese: string, english: string) => zh() ? chinese : english;
-
-const errors: Record<string, [string, string]> = {
-  "caption-endpoint": ["请输入有效的局域网或 HTTPS 服务地址，仅支持根地址或 /transcribe。", "Use a LAN or HTTPS address with no path or /transcribe."],
-  "caption-connection": ["无法连接字幕服务，请检查地址、局域网或 VPN。", "Check the service address, local network or VPN."],
-  "caption-timeout": ["字幕服务超时，请稍后重试。", "Caption generation timed out."],
-  "caption-busy": ["已有字幕任务正在运行，请稍后重试。", "Another caption request is in progress."],
-  "caption-settings": ["无法保存字幕服务设置。", "Could not save caption settings."],
-  "caption-backup": ["无法创建草稿恢复副本，请检查本机存储并保存草稿后重试。", "Could not back up this draft. Check local storage and save the draft first."],
-  "caption-storage": ["无法保存识别进度。请检查本机空间或重新载入草稿。", "Could not save progress. Check local storage or reload the draft."],
-  "caption-progress": ["识别进度无效，请清除进度后重新生成。", "Invalid progress. Clear it and generate again."],
-  "caption-stale": ["草稿已变更，请重新打开云端自动字幕。", "Draft changed. Reopen cloud captions."],
-  "caption-changed": ["字幕服务设置已变更，请重新打开云端自动字幕。", "Settings changed. Reopen cloud captions."],
-  "caption-cancelled": ["已停止请求，请重新打开云端自动字幕。", "Request stopped. Reopen cloud captions."],
-  "caption-redirect": ["服务返回了重定向，请填写直连地址。", "Enter the direct service address without redirects."],
-  "caption-http-400": ["服务拒绝了上传格式，请检查接口。", "The service rejected the upload format."],
-  "caption-http-422": ["服务无法识别此音频或语种。", "The service rejected the audio or language."],
-  "caption-http-500": ["字幕服务处理失败，请稍后重试。", "The service could not process this audio."],
-  "caption-empty": ["未识别到对白，原字幕已保留。", "No speech detected. Existing captions were kept."],
-  "caption-srt": ["服务返回的字幕格式、大小或时间码无效。", "Invalid subtitle format, size or timing."],
-  "caption-audio": ["请检查片段是否有可解码的音频。", "Check that this clip has readable audio."],
-};
-
-const audioErrors: Record<string, string> = {
-  "Choose the separated audio clip for automatic captions.": "请选中分离出的音频片段生成字幕。",
-  "Automatic captions need forward clips with a constant speed and primary audio.": "请使用正向恒速片段的主音轨，暂不支持倒放、曲线变速和定格。",
-  "Could not read audio from this clip.": "无法读取片段音频，请检查音轨和素材文件。",
-};
-
-function errorMessage(error: unknown) {
-  if (error instanceof Error && Object.hasOwn(audioErrors, error.message)) {
-    return label(audioErrors[error.message], error.message);
-  }
-  const code = String((error as { code?: string })?.code).replace(/^openreel\//, "");
-  if (Object.hasOwn(errors, code)) return label(...errors[code]);
-  return label("云端字幕请求失败，请检查服务和编辑器连接。", "Caption request failed. Check the service and editor connection.");
-}
 
 function downloadSrt(source: string, srt: string) {
   const anchor = document.createElement("a");
@@ -59,11 +25,13 @@ export function CloudCaptions({ review, dirty }: { review: CaptionReview; dirty:
   const [settings, setSettings] = useState<Settings>();
   const [editing, setEditing] = useState(false);
   const [address, setAddress] = useState("");
-  const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState<ReturnType<typeof captionError>>();
   const [phase, setPhase] = useState("");
   const [preview, setPreview] = useState<Preview>();
   const [task, setTask] = useState(review.task);
   const [failed, setFailed] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const compact = !!review.jobId && transcribing;
   const total = captionBatchCount(clip.outPoint - clip.inPoint);
   const resumable = task && settings && matchesTask(task, clip, media, language, settings.endpoint);
   const done = resumable ? task.completed.length : 0;
@@ -73,55 +41,67 @@ export function CloudCaptions({ review, dirty }: { review: CaptionReview; dirty:
     : failed ? label("重试第 " + (done + 1) + " 批", "Retry batch " + (done + 1))
     : label("继续识别", "Resume transcription");
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const modal = dialog.current!;
-    modal.showModal();
+    if (compact) modal.show();
+    else modal.showModal();
+    return () => modal.close();
+  }, [compact]);
+
+  useEffect(() => {
+    let mounted = true;
     bridge.settings(signal).then(value => {
+      if (!mounted || signal.aborted) return;
       setSettings(value);
       setAddress(value.endpoint ?? value.suggestedEndpoint ?? "");
-    }).catch(error => setMessage(errorMessage(error)));
+    }).catch(error => { if (mounted && !signal.aborted) setFailure(captionError(error)); });
     return () => {
+      mounted = false;
       stop.current?.();
-      modal.close();
     };
   }, [bridge, signal]);
 
   async function configure(endpoint: string | null) {
     if (!settings || phase) return;
     setPhase(label("正在保存设置…", "Saving settings…"));
-    setMessage("");
+    setFailure(undefined);
     try {
       const value = await bridge.configure(settings.version, endpoint, signal);
       setSettings(value);
       setAddress(value.endpoint ?? "");
       setEditing(false);
     } catch (error) {
-      setMessage(errorMessage(error));
+      setFailure(captionError(error));
     } finally {
       setPhase("");
     }
   }
 
-  async function clearProgress() {
+  async function clearProgress(stillActive?: () => Promise<boolean>, current?: () => boolean) {
     if (phase || !task || !window.confirm(label("清除这个片段的识别进度？已保存的字幕会保留。",
-      "Clear progress for this clip? Previously saved captions will be kept."))) return;
+      "Clear progress for this clip? Previously saved captions will be kept."))) return false;
+    if (stillActive && !await stillActive()) throw new Error("The clear request has expired.");
+    signal.throwIfAborted();
     setPhase(label("正在清除进度…", "Clearing progress…"));
     try {
-      await review.persist();
+      await review.persist(undefined, current);
       setTask(undefined);
       setFailed(false);
-      setMessage("");
+      setFailure(undefined);
+      return true;
     } catch (error) {
-      setMessage(errorMessage(error));
+      setFailure(captionError(error));
+      return false;
     } finally {
       setPhase("");
     }
   }
 
-  async function generate() {
+  async function generate(previewOnly = false) {
     if (!settings?.endpoint || phase) return;
-    setMessage("");
+    setFailure(undefined);
     setFailed(false);
+    setTranscribing(true);
     setPhase(total === 1 ? label("正在提取音频并识别…", "Extracting and transcribing audio…")
       : label("正在准备分批识别…", "Preparing batches…"));
     try {
@@ -131,14 +111,15 @@ export function CloudCaptions({ review, dirty }: { review: CaptionReview; dirty:
           const index = value.completed.length + 1;
           setPhase(label("正在识别第 " + index + " 批…", "Transcribing batch " + index + "…"));
         }
-      });
+      }, previewOnly);
       if (!signal.aborted) setPreview(result);
     } catch (error) {
       if (!signal.aborted) {
         setFailed(true);
-        setMessage(errorMessage(error));
+        setFailure(captionError(error));
       }
     } finally {
+      setTranscribing(false);
       setPhase("");
     }
   }
@@ -156,10 +137,49 @@ export function CloudCaptions({ review, dirty }: { review: CaptionReview; dirty:
     if (useTimelineStore.getState().playbackState !== "playing") stop.current?.();
   }
 
+  useLayoutEffect(() => {
+    const requirePreview = () => {
+      signal.throwIfAborted();
+      if (!preview) throw new Error("Wait for the caption preview before listening or downloading.");
+      return preview;
+    };
+    captionControls.set(review, {
+      language, configured:!!settings?.endpoint,
+      settings() {
+        if (!settings || phase || preview) throw new Error("Open settings before starting transcription.");
+        setEditing(true);
+      },
+      status: preview ? "review" : transcribing ? "running" : failure ? "retry" : !settings || phase ? "loading"
+        : !settings.endpoint || editing ? "settings_required" : resumable && done === total ? "preview_ready" : "awaiting_upload",
+      completedBatches: preview ? total : done, totalBatches: total,
+      ...(failure && { failure: failure.code }),
+      ...(preview && { captionCount: preview.cues.length }),
+      listen(index) {
+        const cue = requirePreview().cues[index - 1];
+        if (!cue) throw new Error("Choose a caption number from 1 through captionCount.");
+        listen(cue);
+      },
+      download() { downloadSrt(media.name, requirePreview().srt); },
+      resume() {
+        // A saved preview needs no new audio. In all other cases the owner
+        // must click the visible Generate/Resume button themselves.
+        if (resumable && done === total && !preview && !phase) void generate(true);
+        else dialog.current?.querySelector<HTMLElement>(".dsh-save")?.focus();
+      },
+      async clear(stillActive, current) {
+        if (!task || phase || preview) throw new Error("Clear a paused checkpoint before previewing it.");
+        return clearProgress(stillActive, current);
+      },
+    });
+    return () => { captionControls.delete(review); };
+  });
+
   const time = (seconds: number) => (clip.startTime + seconds).toFixed(3);
   return <dialog className="dsh-review dsh-captions" ref={dialog} aria-labelledby="caption-title"
+    style={compact ? { position: "fixed", inset: "auto 12px 12px auto", zIndex: 50, width: "min(320px, 90vw)", padding: 12 } : undefined}
     onCancel={event => { event.preventDefault(); finish(); }} onKeyDown={event => event.stopPropagation()}>
     <h2 id="caption-title">{label("云端自动字幕", "Cloud auto-captions")}</h2>
+    <div hidden={compact}>
     <strong>{media.name}</strong>
     <small>{time(0)} – {time(clip.duration)} s</small>
     {settings && (!settings.endpoint || editing) && <>
@@ -174,7 +194,7 @@ export function CloudCaptions({ review, dirty }: { review: CaptionReview; dirty:
         <button className="dsh-save" disabled={!address.trim() || !!phase} onClick={event => {
           if (event.isTrusted) void configure(address.trim());
         }}>{label("保存并启用字幕服务", "Save and enable caption service")}</button>
-        {settings.endpoint && <button disabled={!!phase} onClick={() => void configure(null)}>
+        {settings.endpoint && <button disabled={!!phase} onClick={event => { if (event.isTrusted) void configure(null); }}>
           {label("停用字幕服务", "Disable service")}</button>}
       </div>
     </>}
@@ -204,8 +224,9 @@ export function CloudCaptions({ review, dirty }: { review: CaptionReview; dirty:
         : total > 1 && <p>{label("将分为 " + total + " 批，每批最多 5 分钟。识别进度会保存在本机。",
           "The clip will be sent in " + total + " batches of up to five minutes. Progress is saved locally.")}</p>}
     </>}
+    </div>
     {phase && <p role="status">{phase}</p>}
-    {message && <p role="alert">{message}</p>}
+    {failure && <p role="alert">{failure.message}</p>}
     {preview && <>
       <p>{zh() ? "共 " + preview.cues.length + " 条字幕，按时间线显示" : preview.cues.length + " captions in timeline time"}</p>
       <ol aria-label={label("字幕预览", "Caption preview")}>

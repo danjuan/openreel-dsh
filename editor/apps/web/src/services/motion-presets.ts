@@ -1,3 +1,6 @@
+import type { EasingType, Keyframe, Transform } from "@openreel/core";
+import { v4 as uuid } from "uuid";
+
 export type PresetCategory = "entrance" | "exit" | "emphasis" | "transition";
 
 export type AnimatableProperty =
@@ -759,4 +762,129 @@ export function getPresetLibrary(): {
     emphasis: allPresets.filter((p) => p.category === "emphasis"),
     transition: allPresets.filter((p) => p.category === "transition"),
   };
+}
+
+function easingToType(easing: string): EasingType {
+  const mappings: Record<string, EasingType> = {
+    linear: "linear",
+    ease: "ease-in-out",
+    "ease-in": "ease-in",
+    "ease-out": "ease-out",
+    "ease-in-out": "ease-in-out",
+    "ease-in-cubic": "ease-in",
+    "ease-out-cubic": "ease-out",
+    "ease-in-out-cubic": "ease-in-out",
+    "ease-out-back": "ease-out",
+    "ease-in-back": "ease-in",
+  };
+  return mappings[easing] || "ease-in-out";
+}
+
+interface CanvasDimensions {
+  width: number;
+  height: number;
+}
+
+function generateKeyframesFromPreset(
+  preset: MotionPreset,
+  clipDuration: number,
+  baseTransform: Transform,
+  category: PresetCategory,
+  customDuration?: number,
+  canvas?: CanvasDimensions,
+): Keyframe[] {
+  const keyframes: Keyframe[] = [];
+  const presetDuration = customDuration || preset.duration;
+  const prefix =
+    category === "entrance"
+      ? "motion-in"
+      : category === "exit"
+        ? "motion-out"
+        : "motion-emphasis";
+
+  let timeOffset = 0;
+  if (category === "exit") {
+    timeOffset = clipDuration - presetDuration;
+  } else if (category === "emphasis") {
+    timeOffset = (clipDuration - presetDuration) / 2;
+  }
+
+  const timeScale = customDuration ? customDuration / preset.duration : 1;
+  const canvasWidth = canvas?.width || 1920;
+  const canvasHeight = canvas?.height || 1080;
+
+  for (const track of preset.tracks) {
+    for (let i = 0; i < track.keyframes.length; i++) {
+      const kf = track.keyframes[i];
+      const time = Math.min(clipDuration, timeOffset + kf.time * timeScale);
+      const easing = easingToType(kf.easing || "ease-out");
+      let value = kf.value;
+
+      if (track.relative) {
+        switch (track.property) {
+          case "position.x": {
+            if (kf.value !== 0) {
+              const direction = kf.value > 0 ? 1 : -1;
+              const minOffset = canvasWidth + 100;
+              value = baseTransform.position.x + direction * minOffset;
+            } else {
+              value = baseTransform.position.x;
+            }
+            break;
+          }
+          case "position.y": {
+            if (kf.value !== 0) {
+              const direction = kf.value > 0 ? 1 : -1;
+              const minOffset = canvasHeight + 100;
+              value = baseTransform.position.y + direction * minOffset;
+            } else {
+              value = baseTransform.position.y;
+            }
+            break;
+          }
+          case "rotation":
+            value = baseTransform.rotation + kf.value;
+            break;
+        }
+      } else if (track.property === "opacity" && kf.value === 1) {
+        value = baseTransform.opacity;
+      } else if (
+        (track.property === "scale.x" || track.property === "scale") &&
+        kf.value === 1
+      ) {
+        value = baseTransform.scale.x;
+      } else if (track.property === "scale.y" && kf.value === 1) {
+        value = baseTransform.scale.y;
+      }
+
+      keyframes.push({
+        id: `${prefix}-${track.property}-${i}-${uuid().slice(0, 4)}`,
+        time,
+        property: track.property as Keyframe["property"],
+        value,
+        easing,
+      });
+    }
+  }
+
+  return keyframes;
+}
+
+// The inspector and Agent replace just the selected animation category and
+// leave hand-authored keys and other categories untouched.
+export function motionPresetKeyframes(
+  clip: { duration: number; transform: Transform; keyframes?: Keyframe[] },
+  category: PresetCategory,
+  preset?: MotionPreset,
+  duration?: number,
+  canvas?: CanvasDimensions,
+): Keyframe[] {
+  const prefix = category === "entrance" ? "motion-in-" : category === "exit" ? "motion-out-" : "motion-emphasis-";
+  const retained = (clip.keyframes ?? []).filter(k => !k.id.startsWith(prefix));
+  if (!preset) return retained;
+  const time = Math.min(clip.duration, Math.max(0.05, duration ?? preset.duration));
+  const transform = clip.transform ?? {
+    position: { x: 0, y: 0 }, scale: { x: 1, y: 1 }, rotation: 0, opacity: 1, anchor: { x: 0.5, y: 0.5 },
+  };
+  return retained.concat(generateKeyframesFromPreset(preset, clip.duration, transform, category, time, canvas));
 }

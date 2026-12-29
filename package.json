@@ -6,7 +6,11 @@
     "build": "node scripts/build.mjs",
     "update:harness": "node scripts/update-harness.mjs",
     "typecheck": "npm --prefix editor/packages/core run typecheck && npm --prefix editor/packages/ui run typecheck && npm --prefix editor/apps/web run typecheck",
-    "check": "npm test && npm --prefix editor/packages/core run test:run && npm --prefix editor/apps/web run test:run && npm run typecheck && npm --prefix editor/apps/web run lint",
+    "check:agent": "node scripts/agent-coverage.mjs",
+    "accept:operations": "node scripts/accept-operations.mjs",
+    "accept:package": "node scripts/accept-package.mjs",
+    "check:parity": "node scripts/accept-operations.mjs --verify && node scripts/accept-parity.mjs",
+    "check": "npm run check:agent && npm test && npm --prefix editor/packages/core run test:run && VITE_OPENREEL_VERIFY_OPERATIONS=1 npm --prefix editor/apps/web run test:run && npm run typecheck && npm --prefix editor/apps/web run lint",
     "test": "node --test test/*.test.mjs"
   },
   "engines": {"node": ">=22.18"}

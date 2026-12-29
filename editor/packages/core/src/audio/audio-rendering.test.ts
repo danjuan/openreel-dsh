@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip, MediaItem, Project, Track } from "../types";
-import type { MasterTimelineClock } from "../playback/master-timeline-clock";
+import { MasterTimelineClock } from "../playback/master-timeline-clock";
 import { SourceAudioCache } from "./source-audio-cache";
 import { copyPcmWindow, mappedSourceRange, remapClipAudio, remapSamples } from "./clip-audio-time";
 import { splitClipAt } from "../video/speed-engine";
@@ -47,8 +47,10 @@ function project(tracks: Track[], contents?: Blob): Project {
 
 type Start = { time: number; offset: number; duration: number; rate: number; data: string };
 const starts: Start[] = [];
+const ramps = vi.fn();
+const stopSource = vi.fn();
 const param = () => ({
-  value: 0, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {},
+  value: 0, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime: ramps,
 });
 const node = () => ({ connect() {}, disconnect() {} });
 class Context {
@@ -59,6 +61,7 @@ class Context {
   createBufferSource() {
     return {
       ...node(), buffer: null as { data: string } | null, playbackRate: param(),
+      stop: stopSource,
       start(time: number, offset: number, duration: number) {
         starts.push({ time, offset, duration, rate: this.playbackRate.value, data: this.buffer!.data });
       },
@@ -72,6 +75,8 @@ class Context {
 
 beforeEach(() => {
   starts.length = 0;
+  ramps.mockClear();
+  stopSource.mockClear();
   vi.stubGlobal("AudioContext", Context);
   vi.stubGlobal("OfflineAudioContext", Context);
 });
@@ -127,7 +132,7 @@ it.each([[7, 3, 2, 8], [12, 0, 6, 4]])(
   (currentTime, delay, offset, duration) => {
     const context = new Context();
     const graph = new RealtimeAudioGraph({
-      currentTime, getAudioContext: () => context,
+      currentTime, rate: 1, getAudioContext: () => context,
     } as unknown as MasterTimelineClock);
     graph.scheduleClip({
       clipId: "clip", trackId: "track", speed: 2, startTime: 10, endTime: 14, mediaOffset: 2,
@@ -139,6 +144,65 @@ it.each([[7, 3, 2, 8], [12, 0, 6, 4]])(
     expect(Math.max(starts[0].time, context.currentTime)).toBe(context.currentTime + delay);
   },
 );
+
+describe("realtime preview rate", () => {
+  function preview() {
+    vi.stubGlobal("window", { setInterval: vi.fn(() => 1), clearInterval: vi.fn() });
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const context = new Context();
+    const clock = new MasterTimelineClock({ audioContext: context as unknown as AudioContext });
+    clock.setDuration(60);
+    clock.seek(10);
+    const graph = new RealtimeAudioGraph(clock);
+    const clip = {
+      clipId: "clip", trackId: "track", speed: 1.5, startTime: 10, endTime: 14, mediaOffset: 2,
+      audioBuffer: { duration: 30, data: "A" } as unknown as AudioBuffer,
+      volume: 1, volumeAutomation: [{ time: 2, value: 0.75 }], pan: 0, effects: [],
+      fadeIn: 1, fadeOut: 1,
+    };
+    return { context, clock, graph, clip };
+  }
+
+  it("changes clock and active sources together without compounding intrinsic clip speed", async () => {
+    const { context, clock, graph, clip } = preview();
+    graph.setPreviewRate(2);
+    await clock.play();
+    graph.startScheduler(() => [clip]);
+    expect(starts).toEqual([{ time: 5, offset: 2, duration: 6, rate: 3, data: "A" }]);
+    expect(ramps).toHaveBeenCalledWith(1, 5.5);
+    expect(ramps).toHaveBeenCalledWith(0.75, 6);
+    expect(ramps).toHaveBeenCalledWith(0, 7);
+    context.currentTime += 0.25;
+    expect(clock.currentTime).toBe(10.5);
+    graph.setPreviewRate(0.5);
+    graph.setPreviewRate(0.5);
+    expect(stopSource).toHaveBeenCalledTimes(1);
+    expect(clock.currentTime).toBe(10.5);
+    expect(starts).toHaveLength(2);
+    expect(starts[1]).toEqual({ time: 5.25, offset: 2.75, duration: 5.25, rate: 0.75, data: "A" });
+    expect(ramps).toHaveBeenCalledWith(1, 6.25);
+    expect(ramps).toHaveBeenCalledWith(0.75, 8.25);
+    expect(ramps).toHaveBeenCalledWith(0, 12.25);
+    expect(clip.volumeAutomation[0].time).toBe(2);
+    context.currentTime += 0.5;
+    expect(clock.currentTime).toBe(10.75);
+    graph.stopScheduler();
+    clock.pause();
+    graph.setPreviewRate(1);
+    expect(starts).toHaveLength(2);
+  });
+
+  it("schedules pre-rendered audio in wall time without scaling its source range", async () => {
+    const { clock, graph, clip } = preview();
+    graph.setPreviewRate(4);
+    await clock.play();
+    graph.startScheduler(() => [{ ...clip, speed: 1, startTime: 10.5 }]);
+    expect(starts).toEqual([{ time: 5.125, offset: 2, duration: 3.5, rate: 4, data: "A" }]);
+    graph.stopScheduler();
+    clock.pause();
+  });
+});
 
 it("isolates in-flight decodes by Blob and stream, and clears negative entries", async () => {
   const cache = new SourceAudioCache();

@@ -1,0 +1,153 @@
+operation	mode	parameters
+audio.add	edit	{"clipId":"string","type":"eq|compressor|reverb|delay|noiseReduction","settings":"object"}
+audio.clearDucking	edit	{"clipId":"string"}
+audio.duck	edit	{"clipId":"string","sourceTrackId":"string","preset":"subtle|moderate|aggressive|podcast?","threshold":"number -50 -10?","reduction":"number 0 1?","attack":"number 0.01 0.5?","release":"number 0.1 1?","holdTime":"number 0 0.5?"}
+audio.fade	edit	{"clipId":"string","fadeIn":"number 0 86400?","fadeOut":"number 0 86400?"}
+audio.preview	view	{"clipId":"string","mode":"original|cleaned","effectId":"string?"}
+audio.remove	review	{"clipId":"string","effectId":"string"}
+audio.separate	edit	{"clipId":"string"}
+audio.toggle	edit	{"clipId":"string","effectId":"string","enabled":"boolean"}
+audio.unlink	edit	{"clipId":"string"}
+audio.update	edit	{"clipId":"string","effectId":"string","settings":"object"}
+audio.volume	edit	{"clipId":"string","volume":"number 0 4"}
+captions.import	edit	{"text":"string","clipId":"string?","timeBase":"clip|timeline?","maxWordsPerLine":"integer 2 11?"}
+captions.importFile	edit	{"inputId":"string","clipId":"string?","maxWordsPerLine":"integer 2 11?","timeBase":"clip|timeline?"}
+captions.style	edit	{"preset":"string"}
+clip.blend	edit	{"clipId":"string","mode":"normal|multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion"}
+clip.blendOpacity	edit	{"clipId":"string","percent":"number 0 100"}
+clip.closeGap	edit	{"clipId":"string"}
+clip.duplicate	edit	{"clipId":"string"}
+clip.emphasis	edit	{"clipId":"string","type":"none|pulse|heartbeat|flash|glow|breathe|shake|bounce|float|vibrate|wave|spin|swing|wobble|tilt|tada|jello|rubber-band|flicker|zoom-pulse|focus-zoom|ken-burns|pan-left|pan-right|pan-up|pan-down","speed":"number 0.1 3?","intensity":"number 0.1 2?","loop":"boolean?","startTime":"number 0 86400?","animationDuration":"number 0.001 86400?","focusX":"number 0 1?","focusY":"number 0 1?","zoomScale":"number 1.1 3?","holdDuration":"number 0 1?"}
+clip.keyframes	edit	{"clipId":"string","keyframes":"array"}
+clip.opacity	edit	{"clipId":"string","opacity":"number 0 1"}
+clip.pitch	edit	{"clipId":"string","pitchCorrection":"boolean"}
+clip.reverse	edit	{"clipId":"string","reversed":"boolean"}
+clip.roll	edit	{"clipId":"string","rightClipId":"string","delta":"number -86400 86400"}
+clip.slide	edit	{"clipId":"string","delta":"number -86400 86400"}
+clip.slip	edit	{"clipId":"string","delta":"number -86400 86400"}
+clip.speed	edit	{"clipId":"string","speed":"number 0.1 20"}
+clip.transform	edit	{"clipId":"string","settings":"object"}
+clipboard.copy	view	{"ids":"ids"}
+clipboard.paste	edit	{"trackId":"string","time":"number 0 86400?"}
+color.balance	edit	{"clipId":"string","temperature":"number -100 100?","tint":"number -100 100?"}
+color.copy	review	{"clipId":"string","ids":"ids"}
+color.curve	edit	{"clipId":"string","channel":"rgb|red|green|blue","points":"array"}
+color.hsl	edit	{"clipId":"string","band":"integer 0 7","hue":"number -180 180","saturation":"number -100 100","luminance":"number -100 100"}
+color.liftGammaGain	edit	{"clipId":"string","shadowsLift":"number -1 1","midtonesGamma":"number 0.1 4","highlightsGain":"number 0 4"}
+color.loadLUT	edit	{"inputId":"string","clipId":"string","intensity":"number 0 1?"}
+color.lutIntensity	edit	{"clipId":"string","intensity":"number 0 1"}
+color.removeLUT	review	{"clipId":"string"}
+color.reset	edit	{"clipId":"string"}
+color.wheel	edit	{"clipId":"string","range":"shadows|midtones|highlights","r":"number -1 1","g":"number -1 1","b":"number -1 1"}
+control.change	control	{"ref":"string","value":"value"}
+control.click	control	{"ref":"string","x":"number 0 1?","y":"number 0 1?","shift":"boolean?","alt":"boolean?","meta":"boolean?"}
+control.context	control	{"ref":"string","x":"number 0 1?","y":"number 0 1?"}
+control.doubleClick	control	{"ref":"string","x":"number 0 1?","y":"number 0 1?"}
+control.drag	control	{"ref":"string","x":"number 0 1?","y":"number 0 1?","shift":"boolean?","alt":"boolean?","meta":"boolean?","targetRef":"string?","toX":"number 0 1","toY":"number 0 1"}
+control.hover	control	{"ref":"string","x":"number 0 1?","y":"number 0 1?"}
+control.key	control	{"ref":"string","key":"Enter|Escape|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|Tab"}
+control.scroll	control	{"ref":"string","delta":"number -10000 10000","shift":"boolean?","alt":"boolean?","meta":"boolean?"}
+draft.background	edit	{"mode":"blur|color|none","color":"string?"}
+draft.legacy	review	{}
+draft.recovery	view	{}
+draft.reload	review	{}
+draft.rename	edit	{"name":"string"}
+draft.save	review	{}
+draft.settings	edit	{"width":"integer 1 16384","height":"integer 1 16384","frameRate":"number 1 240?"}
+effect.add	edit	{"clipId":"string","type":"brightness|contrast|saturation|grayscale|sepia|invert|hue|blur|sharpen|vignette|grain|temperature|tint|tonal|chromaKey|shadow|glow|motion-blur|radial-blur|chromatic-aberration","settings":"object?"}
+effect.batch	review	{"clipId":"string","ids":"ids","mode":"append|replace|clear"}
+effect.copy	view	{"clipId":"string"}
+effect.duplicate	edit	{"clipId":"string","effectId":"string"}
+effect.paste	edit	{"clipId":"string"}
+effect.remove	review	{"clipId":"string","effectId":"string"}
+effect.reorder	edit	{"clipId":"string","ids":"ids"}
+effect.toggle	edit	{"clipId":"string","effectId":"string","enabled":"boolean"}
+effect.update	edit	{"clipId":"string","effectId":"string","settings":"object"}
+marker.add	edit	{"time":"number 0 86400","label":"string?","color":"string?"}
+marker.remove	review	{"markerId":"string"}
+marker.update	edit	{"markerId":"string","time":"number 0 86400?","label":"string?","color":"string?"}
+media.remove	review	{"mediaId":"string"}
+media.rename	edit	{"mediaId":"string","name":"string"}
+media.replace	review	{"mediaId":"string","inputId":"string","additional":"array?"}
+motion.clearPath	review	{"clipId":"string"}
+motion.path	edit	{"clipId":"string","enabled":"boolean","pathType":"linear|bezier|catmull-rom?","points":"array?","showPath":"boolean?","autoOrient":"boolean?"}
+motion.preset	edit	{"clipId":"string","preset":"fade-in|slide-in-left|slide-in-right|slide-in-top|slide-in-bottom|scale-in|pop|bounce-in|flip-in|blur-in|fade-out|slide-out-left|slide-out-right|scale-out|shrink|blur-out|pulse|shake|bounce|wiggle|rubber-band|glow-pulse|cross-dissolve|wipe-left|zoom-transition","duration":"number 0.05 86400?"}
+motion.removePreset	review	{"clipId":"string","category":"entrance|exit|emphasis"}
+overlay.keyframe	edit	{"clipId":"string","property":"position.x|position.y|scale.x|scale.y|rotation|opacity","time":"number 0 86400","value":"number -10000 10000","easing":"linear|ease|ease-in|ease-out|ease-in-out|hold|bezier|smoothstep|smootherstep|snappy|smooth|easeInQuad|easeOutQuad|easeInOutQuad|easeInCubic|easeOutCubic|easeInOutCubic|easeInQuart|easeOutQuart|easeInOutQuart|easeInQuint|easeOutQuint|easeInOutQuint|easeInSine|easeOutSine|easeInOutSine|easeInExpo|easeOutExpo|easeInOutExpo|easeInCirc|easeOutCirc|easeInOutCirc|easeInBack|easeOutBack|easeInOutBack|easeInBackStrong|easeOutBackStrong|easeInOutBackStrong|easeInElastic|easeOutElastic|easeInOutElastic|easeInElasticSoft|easeOutElasticSoft|easeInOutElasticSoft|easeInBounce|easeOutBounce|easeInOutBounce|easeInBounceSmall|easeOutBounceSmall|easeInOutBounceSmall"}
+overlay.remove	review	{"clipId":"string"}
+overlay.removeKeyframe	review	{"clipId":"string","property":"position.x|position.y|scale.x|scale.y|rotation|opacity","time":"number 0 86400"}
+overlay.split	edit	{"clipId":"string","time":"number 0 86400"}
+overlay.timing	edit	{"clipId":"string","startTime":"number 0 86400","duration":"number 0.001 86400"}
+overlay.trim	edit	{"clipId":"string","edge":"in|out","time":"number 0 86400"}
+preview.grid	view	{"enabled":"boolean"}
+preview.margins	view	{"enabled":"boolean"}
+preview.mute	view	{"enabled":"boolean"}
+preview.pause	view	{}
+preview.play	view	{}
+preview.quality	view	{"quality":"auto|full|half|quarter"}
+preview.rate	view	{"rate":"number 0.1 4"}
+preview.seek	view	{"time":"number 0 86400"}
+preview.snap	view	{"enabled":"boolean"}
+preview.stop	view	{}
+preview.zoom	view	{"zoom":"number 0.5 2"}
+recipe.apply	edit	{"clipId":"string","templateId":"string","overrides":"object?"}
+recipe.remove	review	{"clipId":"string","applicationId":"string"}
+recipe.update	edit	{"clipId":"string","applicationId":"string","overrides":"object"}
+redo	edit	{}
+selection.clear	view	{}
+selection.set	view	{"ids":"ids"}
+shape.add	edit	{"trackId":"string","startTime":"number 0 86400","duration":"number 0.001 86400","type":"rectangle|circle|ellipse|triangle|arrow|line|polygon|path|star"}
+shape.shader	edit	{"clipId":"string","shaderId":"liquid-metal|watercolor|gradient-noise|paper-mesh-gradient|paper-static-mesh-gradient|paper-static-radial-gradient|paper-smoke-ring|paper-neuro-noise|paper-metaballs|paper-god-rays|paper-spiral|paper-swirl|paper-warp|paper-voronoi|paper-simplex-noise|paper-perlin-noise|paper-grain-gradient|paper-pulsing-border|paper-dot-orbit|paper-dot-grid|paper-waves|paper-color-panels|paper-dithering","settings":"object?"}
+shape.style	edit	{"clipId":"string","fillColor":"string?","fillOpacity":"number 0 1?","strokeColor":"string?","strokeWidth":"number 0 50?","strokeStyle":"solid|dashed|dotted?","strokeOpacity":"number 0 1?","cornerRadius":"number 0 100?","shadowColor":"string?","shadowX":"number -50 50?","shadowY":"number -50 50?","shadowBlur":"number 0 50?"}
+shortcut	control	{"action":"string"}
+speed.freeze	edit	{"clipId":"string","timelineTime":"number 0 86400?","duration":"number 0.001 86400?"}
+speed.keyframeAdd	edit	{"clipId":"string","sourceTime":"number 0 86400","speed":"number 0.1 20","easing":"linear|ease|ease-in|ease-out|ease-in-out|hold|bezier|smoothstep|smootherstep|snappy|smooth|easeInQuad|easeOutQuad|easeInOutQuad|easeInCubic|easeOutCubic|easeInOutCubic|easeInQuart|easeOutQuart|easeInOutQuart|easeInQuint|easeOutQuint|easeInOutQuint|easeInSine|easeOutSine|easeInOutSine|easeInExpo|easeOutExpo|easeInOutExpo|easeInCirc|easeOutCirc|easeInOutCirc|easeInBack|easeOutBack|easeInOutBack|easeInBackStrong|easeOutBackStrong|easeInOutBackStrong|easeInElastic|easeOutElastic|easeInOutElastic|easeInElasticSoft|easeOutElasticSoft|easeInOutElasticSoft|easeInBounce|easeOutBounce|easeInOutBounce|easeInBounceSmall|easeOutBounceSmall|easeInOutBounceSmall?"}
+speed.keyframeRemove	review	{"clipId":"string","keyframeId":"string"}
+speed.keyframeUpdate	edit	{"clipId":"string","keyframeId":"string","sourceTime":"number 0 86400?","speed":"number 0.1 20?","easing":"linear|ease|ease-in|ease-out|ease-in-out|hold|bezier|smoothstep|smootherstep|snappy|smooth|easeInQuad|easeOutQuad|easeInOutQuad|easeInCubic|easeOutCubic|easeInOutCubic|easeInQuart|easeOutQuart|easeInOutQuart|easeInQuint|easeOutQuint|easeInOutQuint|easeInSine|easeOutSine|easeInOutSine|easeInExpo|easeOutExpo|easeInOutExpo|easeInCirc|easeOutCirc|easeInOutCirc|easeInBack|easeOutBack|easeInOutBack|easeInBackStrong|easeOutBackStrong|easeInOutBackStrong|easeInElastic|easeOutElastic|easeInOutElastic|easeInElasticSoft|easeOutElasticSoft|easeInOutElasticSoft|easeInBounce|easeOutBounce|easeInOutBounce|easeInBounceSmall|easeOutBounceSmall|easeInOutBounceSmall?"}
+speed.preset	edit	{"clipId":"string","preset":"flash|smooth-slow-mo|jump-cut|montage|hero-moment|bullet-time"}
+speed.reset	edit	{"clipId":"string"}
+speed.smoothSlowMo	edit	{"clipId":"string","enabled":"boolean","quality":"low|medium|high?"}
+speed.unfreeze	review	{"clipId":"string","freezeId":"string"}
+sticker.add	edit	{"trackId":"string","startTime":"number 0 86400","duration":"number 0.001 86400","stickerId":"grinning|joy|heart_eyes|thinking|sunglasses|wink|thumbsup|clap|fire|heart|star|sparkles|wave|ok_hand|point_up|point_right|raised_hands|pray|muscle|v|camera|video_camera|microphone|headphones|movie_camera|clapper|trophy|medal|bell|megaphone|check|x|question|exclamation|100|arrow_right|arrow_left|arrow_up|arrow_down|new|free|sun|moon|cloud|rainbow|snowflake|lightning|flower|tree"}
+svg.add	edit	{"trackId":"string","startTime":"number 0 86400","duration":"number 0.001 86400","icon":"arrow|check|play|heart|speech"}
+svg.animate	edit	{"clipId":"string","edge":"in|out","type":"none|fade|slide-left|slide-right|slide-up|slide-down|scale|rotate|bounce|pop|draw|wipe-left|wipe-right|wipe-up|wipe-down|reveal-center|reveal-edges|elastic|flip-horizontal|flip-vertical","duration":"number 0.1 3"}
+svg.color	edit	{"clipId":"string","colorMode":"none|tint|replace","tintColor":"string?","tintOpacity":"number 0 1?"}
+text.add	edit	{"trackId":"string","startTime":"number 0 86400","duration":"number 0.001 86400","text":"string","style":"object?"}
+text.animate	edit	{"clipId":"string","preset":"string","inDuration":"number 0 86400?","outDuration":"number 0 86400?"}
+text.behind	edit	{"clipId":"string"}
+text.content	edit	{"clipId":"string","text":"string"}
+text.motion	edit	{"clipId":"string","preset":"none|typewriter|fade|slide-left|slide-right|slide-up|slide-down|scale|blur|bounce|rotate|wave|shake|pop|glitch|split|flip|word-by-word|rainbow|rise|drop|elastic|swing|zoom-blur|cascade","inDuration":"number 0 5?","outDuration":"number 0 5?","easing":"linear|ease|ease-in|ease-out|ease-in-out|hold|bezier|smoothstep|smootherstep|snappy|smooth|easeInQuad|easeOutQuad|easeInOutQuad|easeInCubic|easeOutCubic|easeInOutCubic|easeInQuart|easeOutQuart|easeInOutQuart|easeInQuint|easeOutQuint|easeInOutQuint|easeInSine|easeOutSine|easeInOutSine|easeInExpo|easeOutExpo|easeInOutExpo|easeInCirc|easeOutCirc|easeInOutCirc|easeInBack|easeOutBack|easeInOutBack|easeInBackStrong|easeOutBackStrong|easeInOutBackStrong|easeInElastic|easeOutElastic|easeInOutElastic|easeInElasticSoft|easeOutElasticSoft|easeInOutElasticSoft|easeInBounce|easeOutBounce|easeInOutBounce|easeInBounceSmall|easeOutBounceSmall|easeInOutBounceSmall?","fadeStart":"number 0 1?","fadeEnd":"number 0 1?","slideDistance":"number 0.05 500?","scaleFrom":"number 0 2?","scaleTo":"number 0 2?","blurAmount":"number 0 100?","bounceHeight":"number 0.01 0.5?","bounceCount":"integer 1 10?","rotateAngle":"number -720 720?","waveAmplitude":"number 0.005 0.1?","waveFrequency":"number 0.5 5?","shakeIntensity":"number 0.001 0.05?","shakeSpeed":"number 5 50?","popOvershoot":"number 1 2?","glitchIntensity":"number 0.005 0.1?","glitchSpeed":"number 1 30?","splitDirection":"horizontal|vertical?","flipAxis":"x|y?","rainbowSpeed":"number 0.1 10?","wordDelay":"number 0.01 5?"}
+text.shader	edit	{"clipId":"string","shaderId":"none|dither|gradient-map|pixelate|halftone|vhs|posterize|duotone|prism|fisheye|wave-warp|scanlines|edge-glow|liquid-metal|watercolor|gradient-noise|glyph-dissolve|glyph-glow-wave|chromatic-cascade|scanline-materialize|paper-mesh-gradient|paper-static-mesh-gradient|paper-static-radial-gradient|paper-smoke-ring|paper-neuro-noise|paper-metaballs|paper-god-rays|paper-spiral|paper-swirl|paper-warp|paper-voronoi|paper-simplex-noise|paper-perlin-noise|paper-grain-gradient|paper-pulsing-border|paper-dot-orbit|paper-dot-grid|paper-waves|paper-color-panels|paper-dithering|paper-water|paper-paper-texture|paper-fluted-glass|paper-image-dithering|paper-halftone-dots|paper-halftone-cmyk|paper-heatmap|paper-liquid-metal|paper-gem-smoke","progress":"number 0 1?","settings":"object?"}
+text.style	edit	{"clipId":"string","style":"object"}
+timeline.autoScroll	view	{"enabled":"boolean"}
+timeline.fit	view	{}
+timeline.loop	view	{"enabled":"boolean","start":"number 0 86400","end":"number 0 86400"}
+timeline.maximize	view	{"enabled":"boolean"}
+timeline.scroll	view	{"x":"number 0 100000000","y":"number 0 100000000"}
+timeline.snap	view	{"enabled":"boolean"}
+timeline.thumbnails	view	{"enabled":"boolean"}
+timeline.trackHeight	view	{"trackId":"string","height":"integer 40 200"}
+timeline.waveforms	view	{"enabled":"boolean"}
+timeline.zoom	view	{"pixelsPerSecond":"number 10 500"}
+track.add	edit	{"type":"video|audio|image|text|graphics","position":"integer 0 5000?","name":"string?"}
+track.consolidate	edit	{"trackId":"string"}
+track.duplicate	edit	{"trackId":"string"}
+track.group	edit	{"trackId":"string","partnerTrackId":"string?"}
+track.hide	edit	{"trackId":"string","enabled":"boolean"}
+track.lock	edit	{"trackId":"string","enabled":"boolean"}
+track.mute	edit	{"trackId":"string","enabled":"boolean"}
+track.remove	review	{"trackId":"string"}
+track.rename	edit	{"trackId":"string","name":"string"}
+track.reorder	edit	{"trackId":"string","position":"integer 0 5000"}
+track.solo	edit	{"trackId":"string","enabled":"boolean"}
+transition.add	edit	{"clipId":"string","rightClipId":"string?","edge":"in|out?","type":"crossfade|dipToBlack|dipToWhite|wipe|slide|zoom|push|circleReveal|blur|whipPan|radialWipe|pixelate|glitch|blinds|diamondReveal|spin|flip|splitReveal|flash|filmBurn|mosaic|ripple|pageTurn|colorSplit","duration":"number 0.001 86400","settings":"object?"}
+transition.remove	review	{"transitionId":"string"}
+transition.update	edit	{"transitionId":"string","duration":"number 0.001 86400","type":"crossfade|dipToBlack|dipToWhite|wipe|slide|zoom|push|circleReveal|blur|whipPan|radialWipe|pixelate|glitch|blinds|diamondReveal|spin|flip|splitReveal|flash|filmBurn|mosaic|ripple|pageTurn|colorSplit"}
+undo	edit	{}
+workspace.close	view	{}
+workspace.history	view	{}
+workspace.keyframes	view	{"enabled":"boolean"}
+workspace.panel	view	{"panel":"mediaLibrary|inspector|effects|colorGrading|subtitles","enabled":"boolean"}
+workspace.section	view	{"id":"string","enabled":"boolean"}
+workspace.tab	view	{"tab":"transform|color|effects|audio|speed|animate|captions|style"}
+workspace.theme	view	{"mode":"light|dark|auto"}

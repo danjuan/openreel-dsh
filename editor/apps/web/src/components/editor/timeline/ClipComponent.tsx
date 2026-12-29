@@ -62,6 +62,8 @@ export const ClipComponent = React.memo(function ClipComponent({
 }: ClipComponentProps) {
   const { getMediaItem } = useProjectStore();
   const snapSettings = useUIStore(state => state.snapSettings);
+  const showWaveforms = useUIStore(state => state.showWaveforms);
+  const showThumbnails = useUIStore(state => state.showThumbnails);
   const effectApplicationClipId = useUIStore(
     (state) => state.effectApplicationClipId,
   );
@@ -90,6 +92,7 @@ export const ClipComponent = React.memo(function ClipComponent({
   const [dragYOffset, setDragYOffset] = useState(0);
   const [isInvalidDrop, setIsInvalidDrop] = useState(false);
   const [isTrimming, setIsTrimming] = useState(false);
+  const [trimPreview, setTrimPreview] = useState<{ startTime: number; duration: number } | null>(null);
   const [trimEdge, setTrimEdge] = useState<"left" | "right" | null>(null);
   // Snapshot of every additional selected clip at drag start. Multi-clip
   // drag applies the same time delta to each entry so they stay locked
@@ -133,8 +136,8 @@ export const ClipComponent = React.memo(function ClipComponent({
     "effect" | "transition-left" | "transition-right" | null
   >(null);
 
-  const left = clip.startTime * pixelsPerSecond;
-  const width = clip.duration * pixelsPerSecond;
+  const left = (trimPreview ?? clip).startTime * pixelsPerSecond;
+  const width = (trimPreview ?? clip).duration * pixelsPerSecond;
 
   const clipMediaType = clip.metadata?.audioOnly || clip.metadata?.separatedFromClipId
     ? "audio" : mediaItem?.type ?? track.type;
@@ -638,31 +641,25 @@ export const ClipComponent = React.memo(function ClipComponent({
   useEffect(() => {
     if (!isTrimming || !trimEdge || !onTrimClip) return;
 
+    // Preview the edge locally. A pointer can cross the same cue repeatedly
+    // while dragging; only the final range should crop captions or enter history.
+    const { startTime, duration, mouseX } = trimStartRef.current;
+    const end = startTime + duration;
+    let time: number | undefined;
     const handleMouseMove = (e: MouseEvent) => {
-      const deltaX = e.clientX - trimStartRef.current.mouseX;
-      const deltaTime = deltaX / pixelsPerSecond;
-
+      const delta = (e.clientX - mouseX) / pixelsPerSecond;
       if (trimEdge === "left") {
-        const newStartTime = Math.max(
-          0,
-          trimStartRef.current.startTime + deltaTime,
-        );
-        const maxStartTime =
-          trimStartRef.current.startTime + trimStartRef.current.duration - 0.1;
-        const clampedStartTime = Math.min(newStartTime, maxStartTime);
-        onTrimClip(clip.id, "left", clampedStartTime);
+        time = Math.max(0, Math.min(end - 0.1, startTime + delta));
+        setTrimPreview({ startTime: time, duration: end - time });
       } else {
-        const newEndTime =
-          trimStartRef.current.startTime +
-          trimStartRef.current.duration +
-          deltaTime;
-        const minEndTime = trimStartRef.current.startTime + 0.1;
-        const clampedEndTime = Math.max(newEndTime, minEndTime);
-        onTrimClip(clip.id, "right", clampedEndTime);
+        time = Math.max(startTime + 0.1, end + delta);
+        setTrimPreview({ startTime, duration: time - startTime });
       }
     };
 
     const handleMouseUp = () => {
+      if (time !== undefined) onTrimClip(clip.id, trimEdge, time);
+      setTrimPreview(null);
       setIsTrimming(false);
       setTrimEdge(null);
       document.body.style.cursor = "";
@@ -672,6 +669,7 @@ export const ClipComponent = React.memo(function ClipComponent({
     window.addEventListener("mouseup", handleMouseUp);
 
     return () => {
+      document.body.style.cursor = "";
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
     };
@@ -733,6 +731,7 @@ export const ClipComponent = React.memo(function ClipComponent({
           ref={clipRef}
           role="button"
           tabIndex={track.locked ? -1 : 0}
+          data-or-clip-id={clip.id}
           aria-label={`Select clip ${clipName}`}
           aria-pressed={isSelected}
           onClick={handleClick}
@@ -794,7 +793,7 @@ export const ClipComponent = React.memo(function ClipComponent({
         </div>
       )}
 
-      {isVideo &&
+      {isVideo && showThumbnails &&
         (mediaItem?.filmstripThumbnails?.length || mediaItem?.thumbnailUrl) && (
           <div className="absolute inset-0 flex pointer-events-none">
             {mediaItem?.filmstripThumbnails &&
@@ -838,13 +837,13 @@ export const ClipComponent = React.memo(function ClipComponent({
           </div>
         )}
 
-      {isVideo && !mediaItem?.thumbnailUrl && (
+      {isVideo && (!showThumbnails || !mediaItem?.thumbnailUrl) && (
         <div className="absolute inset-0 bg-gradient-to-r from-primary/20 to-primary/10 pointer-events-none" />
       )}
 
       {isImage && (
         <div className="absolute inset-0 bg-gradient-to-r from-primary/20 to-primary/10 flex items-center justify-center pointer-events-none">
-          {mediaItem?.thumbnailUrl ? (
+          {showThumbnails && mediaItem?.thumbnailUrl ? (
             <img
               src={mediaItem.thumbnailUrl}
               alt={clipName}
@@ -888,7 +887,7 @@ export const ClipComponent = React.memo(function ClipComponent({
         {clipName}
       </span>
 
-      {isAudio &&
+      {isAudio && showWaveforms &&
         (() => {
           const barCount = Math.max(8, Math.floor(width / 6));
           const amplitudes = getClipWaveformBarAmplitudes(

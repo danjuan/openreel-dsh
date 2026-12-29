@@ -186,19 +186,37 @@ function retryVideoThumbnails(set: Set, get: Get, items: MediaItem[], current = 
   }, 100);
 }
 
-export function appendMedia(set: Set, get: Get, items: MediaItem[], current?: () => boolean) {
+export function recordMediaImport(actionHistory: ProjectState["actionHistory"], items: MediaItem[], start: number, modifiedAt: number) {
+  // Replay the decoded library items with stable ids. Subsequent placement
+  // history refers to these exact ids, and undo may remove only unused media.
+  if (items.length > 1) actionHistory.beginGroup("Import media");
+  try {
+    items.forEach((mediaItem, offset) => {
+      actionHistory.push(
+        { type: "media/restore", id: uuidv4(), timestamp: modifiedAt,
+          params: { mediaItem, index: start + offset } },
+        { type: "media/delete", id: uuidv4(), timestamp: modifiedAt, params: { mediaId: mediaItem.id } },
+      );
+    });
+  } finally {
+    if (items.length > 1) actionHistory.endGroup();
+  }
+}
+
+export function appendMedia(set: Set, get: Get, items: MediaItem[], current?: () => boolean, modifiedAt = Date.now()) {
   if (!items.length) return;
-  const { project } = get();
+  const { project, actionHistory } = get();
+  recordMediaImport(actionHistory, items, project.mediaLibrary.items.length, modifiedAt);
   set({ project: {
     ...project,
     mediaLibrary: { ...project.mediaLibrary, items: [...project.mediaLibrary.items, ...items] },
-    modifiedAt: Date.now(),
-  } });
+    modifiedAt,
+  }, clipRedoStack: [], templateRedoStack: [], redoJournal: [] });
   retryVideoThumbnails(set, get, items, current);
 }
 
 export function createMediaSlice(set: Set, get: Get): MediaSlice {
-  async function loadMedia(file: File, mediaId?: string, sourceFolder?: string): Promise<ActionResult> {
+  async function loadMedia(file: File, mediaId?: string, sourceFolder?: string, currentDraft?: () => boolean): Promise<ActionResult> {
     const { project: initial, actionExecutor } = get();
     const original = mediaId === undefined ? undefined : get().getMediaItem(mediaId);
     if (mediaId !== undefined && !original) {
@@ -214,7 +232,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
       // A thumbnail update also replaces the project object. Merge with the latest
       // state, but never complete an old import after switching or reloading a draft.
       const { project, actionExecutor: currentExecutor } = get();
-      if (project.id !== initial.id || currentExecutor !== actionExecutor) {
+      if (project.id !== initial.id || currentExecutor !== actionExecutor || (currentDraft && !currentDraft())) {
         throw new Error("Project changed during import. Try again.");
       }
       if (original) {
@@ -262,7 +280,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
 
   return {
     importMedia: file => loadMedia(file),
-    replaceMediaAsset: (id, file, folder) => loadMedia(file, id, folder),
+    replaceMediaAsset: (id, file, folder, current) => loadMedia(file, id, folder, current),
 
     deleteMedia: async (mediaId: string, confirmedClipIds?: readonly string[]) => {
       const { project, actionExecutor } = get();

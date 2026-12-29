@@ -49,15 +49,18 @@ export function normalizeEndpoint(value) {
   return url.origin;
 }
 
-async function destination(host, secure, signal) {
-  if (isIP(host)) return host; // Literal was checked by normalizeEndpoint.
+async function destination(host, allowPublic, signal) {
+  if (isIP(host)) {
+    if (!permitted(host, allowPublic)) throw invalidEndpoint();
+    return host;
+  }
   const pending = Promise.withResolvers();
   const stop = () => pending.reject(signal.reason);
   signal.addEventListener("abort", stop, { once: true });
   try {
     lookup(host, { all: true, order: "ipv4first" }).then(pending.resolve, pending.reject);
     const addresses = await pending.promise;
-    if (!addresses.length || !addresses.every(({ address }) => permitted(address, secure))) throw invalidEndpoint();
+    if (!addresses.length || !addresses.every(({ address }) => permitted(address, allowPublic))) throw invalidEndpoint();
     return addresses[0].address;
   } finally {
     signal.removeEventListener("abort", stop);
@@ -126,7 +129,7 @@ async function readResponse(response) {
   return Buffer.concat(chunks, length);
 }
 
-export async function transcribe(endpoint, audio, language, callerSignal) {
+export async function transcribe(endpoint, audio, language, callerSignal, intranetOnly = false) {
   const url = new URL(normalizeEndpoint(endpoint));
   const host = hostname(url);
   const secure = url.protocol === "https:";
@@ -136,7 +139,8 @@ export async function transcribe(endpoint, audio, language, callerSignal) {
   let response;
   try {
     signal.throwIfAborted();
-    const address = await destination(host, secure, signal);
+    // Even HTTPS must resolve exclusively to LAN addresses for automatic jobs.
+    const address = await destination(host, secure && !intranetOnly, signal);
     signal.throwIfAborted();
     const boundary = "openreel-" + randomBytes(18).toString("hex");
     const lang = language === "auto" ? "" :

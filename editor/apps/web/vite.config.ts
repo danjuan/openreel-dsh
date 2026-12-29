@@ -4,6 +4,7 @@ import path from "path";
 import { writeFileSync } from "node:fs";
 import { pruneFontsPlugin } from "./vite-plugins/prune-fonts";
 import { piEditorCopyPlugin } from "./vite-plugins/pi-editor-copy";
+import { agentControlsPlugin } from "./vite-plugins/agent-controls.mjs";
 import { assertShortDramaBundle } from "../../../assert-short-drama-bundle.mjs";
 
 function piPluginHtml() {
@@ -36,7 +37,7 @@ function piPluginBundleGuard() {
 export default defineConfig({
   base: "./",
   plugins: [
-    piPluginBundleGuard(), piEditorCopyPlugin(true), react(),
+    piPluginBundleGuard(), agentControlsPlugin(), piEditorCopyPlugin(true), react(),
     pruneFontsPlugin(true), piPluginHtml(),
   ],
   assetsInclude: ["**/*.wasm"],

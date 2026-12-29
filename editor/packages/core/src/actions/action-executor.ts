@@ -179,6 +179,9 @@ export class ActionExecutor {
     if (action.type === "clip/split") {
       action = { ...action, params: { ...action.params, rightClipId: crypto.randomUUID() } };
     }
+    if (action.type === "marker/add") {
+      action = { ...action, params: { ...action.params, markerId: `marker-${crypto.randomUUID()}` } };
+    }
     // Media inverses copy their affected entries and retain immutable Blob
     // references. Serializing them through JSON would turn the file into {}.
     const projectSnapshot = action.type.startsWith("media/") ? project : JSON.parse(JSON.stringify(project));
@@ -229,6 +232,14 @@ export class ActionExecutor {
     return results;
   }
 
+  // A reference added after an import or deletion can veto a replay. Keep
+  // the whole group atomic without duplicating underlying media blobs.
+  private replayTarget(project: Project, actions: Action[]): Project {
+    if (actions.length < 2 || !actions.some(action => action.type === "media/delete")) return project;
+    return { ...structuredClone({ ...project, mediaLibrary: undefined }),
+      mediaLibrary: { ...project.mediaLibrary, items: [...project.mediaLibrary.items] } };
+  }
+
   async undo(project: Project): Promise<ActionResult> {
     if (!this.history.canUndo()) {
       return {
@@ -252,12 +263,15 @@ export class ActionExecutor {
     }
 
     try {
+      const target = this.replayTarget(project, inverseActions);
       for (const inverseAction of inverseActions) {
         const resolvedAction = this.resolveSpecialMarkers(inverseAction);
-        await this.applyAction(resolvedAction as TimelineAction, project);
+        await this.applyAction(resolvedAction as TimelineAction, target);
       }
+      if (target !== project) Object.assign(project, target);
       return { success: true, actionId: inverseActions[0].id };
     } catch (error) {
+      if (inverseActions.some(action => action.type === "media/delete")) this.history.redoGroup();
       return {
         success: false,
         error: {
@@ -291,13 +305,7 @@ export class ActionExecutor {
     }
 
     try {
-      // A confirmed deletion can be refused if its references have changed.
-      // Stage grouped edits so a rejected delete cannot leave half a group applied.
-      const target = actions.length > 1 && actions.some(action => action.type === "media/delete")
-        ? { ...structuredClone({ ...project, mediaLibrary: undefined }), mediaLibrary: {
-            ...project.mediaLibrary, items: [...project.mediaLibrary.items],
-          } }
-        : project;
+      const target = this.replayTarget(project, actions);
       for (const action of actions) {
         await this.applyAction(action as TimelineAction, target);
       }
@@ -781,6 +789,61 @@ export class ActionExecutor {
         );
         break;
       }
+
+      case "track/consolidate": {
+        // Walk the track left-to-right and shift each clip backward so
+        // there is no empty space between consecutive clips. Already
+        // packed tracks are left alone.
+        const params = action.params as { trackId: string };
+        timeline.tracks = timeline.tracks.map((t: MutableTrack) => {
+          if (t.id !== params.trackId) return t;
+          const sorted = [...t.clips].sort(
+            (a, b) => a.startTime - b.startTime,
+          );
+          let cursor = 0;
+          const newPositions = new Map<string, number>();
+          for (const c of sorted) {
+            const newStart = Math.max(0, cursor);
+            newPositions.set(c.id, newStart);
+            cursor = newStart + c.duration;
+          }
+          return {
+            ...t,
+            clips: t.clips.map((c: MutableClip) => {
+              const ns = newPositions.get(c.id);
+              return ns !== undefined && ns !== c.startTime
+                ? { ...c, startTime: ns }
+                : c;
+            }),
+          };
+        });
+        break;
+      }
+
+      case "track/restorePositions": {
+        // Inverse of track/consolidate — restore the captured per-clip
+        // start times.
+        const params = action.params as {
+          trackId: string;
+          positions: Array<{ clipId: string; startTime: number }>;
+        };
+        const lookup = new Map(
+          params.positions.map((p) => [p.clipId, p.startTime] as const),
+        );
+        timeline.tracks = timeline.tracks.map((t: MutableTrack) => {
+          if (t.id !== params.trackId) return t;
+          return {
+            ...t,
+            clips: t.clips.map((c: MutableClip) => {
+              const ns = lookup.get(c.id);
+              return ns !== undefined && ns !== c.startTime
+                ? { ...c, startTime: ns }
+                : c;
+            }),
+          };
+        });
+        break;
+      }
     }
   }
 
@@ -793,12 +856,13 @@ export class ActionExecutor {
     switch (action.type) {
       case "marker/add": {
         const params = action.params as {
+          markerId: string;
           time: number;
           label: string;
           color: string;
         };
         const newMarker: Marker = {
-          id: `marker-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+          id: params.markerId,
           time: params.time,
           label: params.label,
           color: params.color,
@@ -1143,87 +1207,46 @@ export class ActionExecutor {
         break;
       }
 
-      case "clip/slip": {
-        const params = action.params as {
-          clipId: string;
-          delta: number;
-        };
-        const clip = this.findClip(timeline, params.clipId);
-        if (clip) {
-          const newInPoint = Math.max(0, clip.inPoint + params.delta);
-          const newOutPoint = newInPoint + clip.duration;
-          timeline.tracks = timeline.tracks.map((track: MutableTrack) => ({
-            ...track,
-            clips: track.clips.map((c: MutableClip) =>
-              c.id === params.clipId
-                ? { ...c, inPoint: newInPoint, outPoint: newOutPoint }
-                : c,
-            ),
-          }));
-        }
-        break;
-      }
-
-      case "clip/slide": {
-        const params = action.params as {
-          clipId: string;
-          delta: number;
-          prevClipId?: string;
-          nextClipId?: string;
-        };
-        timeline.tracks = timeline.tracks.map((track: MutableTrack) => ({
-          ...track,
-          clips: track.clips.map((c: MutableClip) => {
-            if (c.id === params.clipId) {
-              return {
-                ...c,
-                startTime: Math.max(0, c.startTime + params.delta),
-              };
-            }
-            if (c.id === params.prevClipId && params.delta > 0) {
-              return { ...c, duration: c.duration + params.delta };
-            }
-            if (c.id === params.nextClipId && params.delta < 0) {
-              return {
-                ...c,
-                startTime: c.startTime + params.delta,
-                inPoint: c.inPoint - params.delta,
-                duration: c.duration - params.delta,
-              };
-            }
-            return c;
-          }),
-        }));
-        break;
-      }
-
+      case "clip/slip":
+      case "clip/slide":
       case "clip/roll": {
-        const params = action.params as {
-          leftClipId: string;
-          rightClipId: string;
-          delta: number;
+        const { clipId, leftClipId, rightClipId, prevClipId, nextClipId, delta } = action.params as {
+          clipId?: string; leftClipId?: string; rightClipId?: string;
+          prevClipId?: string; nextClipId?: string; delta: number;
         };
-        timeline.tracks = timeline.tracks.map((track: MutableTrack) => ({
-          ...track,
-          clips: track.clips.map((c: MutableClip) => {
-            if (c.id === params.leftClipId) {
-              return {
-                ...c,
-                duration: c.duration + params.delta,
-                outPoint: c.outPoint + params.delta,
-              };
-            }
-            if (c.id === params.rightClipId) {
-              return {
-                ...c,
-                startTime: c.startTime + params.delta,
-                inPoint: c.inPoint + params.delta,
-                duration: c.duration - params.delta,
-              };
-            }
-            return c;
-          }),
-        }));
+        const row = timeline.tracks.find(t => t.clips.some(c => c.id === (clipId ?? leftClipId)));
+        if (!row || row.locked || !Number.isFinite(delta)) throw new Error("Choose an unlocked clip and a finite delta.");
+        const adjacent = [leftClipId, rightClipId, prevClipId, nextClipId].filter(Boolean);
+        if (adjacent.some(id => !row.clips.some(c => c.id === id))) throw new Error("Choose clips on the same track.");
+        if (action.type === "clip/roll") {
+          const ordered = [...row.clips].sort((a, b) => a.startTime - b.startTime);
+          const left = ordered.findIndex(c => c.id === leftClipId);
+          if (!rightClipId || ordered[left + 1]?.id !== rightClipId) throw new Error("Choose adjacent clips in timeline order.");
+        }
+        const next = row.clips.map(c => {
+          const speed = c.speed ?? 1;
+          if (c.id === clipId && action.type === "clip/slip") {
+            const shift = Math.max(-c.inPoint, delta);
+            return { ...c, inPoint: c.inPoint + shift, outPoint: c.outPoint + shift };
+          }
+          if (c.id === clipId) return { ...c, startTime: c.startTime + delta };
+          if (c.id === prevClipId || c.id === leftClipId) {
+            return { ...c, duration: c.duration + delta, outPoint: c.outPoint + delta * speed };
+          }
+          if (c.id === nextClipId || c.id === rightClipId) {
+            return { ...c, startTime: c.startTime + delta, duration: c.duration - delta, inPoint: c.inPoint + delta * speed };
+          }
+          return c;
+        });
+        next.forEach((c, i) => {
+          if (c === row.clips[i]) return;
+          const media = project.mediaLibrary.items.find(item => item.id === c.mediaId);
+          if (c.startTime < 0 || c.duration <= 0 || c.inPoint < 0 || c.outPoint <= c.inPoint ||
+              (media && media.type !== "image" && c.outPoint > media.metadata.duration + 1e-6)) {
+            throw new Error("The edit exceeds the timeline or source range.");
+          }
+        });
+        timeline.tracks = timeline.tracks.map(track => track === row ? { ...row, clips: next } : track);
         break;
       }
 
@@ -1299,60 +1322,6 @@ export class ActionExecutor {
         break;
       }
 
-      case "track/consolidate": {
-        // Walk the track left-to-right and shift each clip backward so
-        // there is no empty space between consecutive clips. Already
-        // packed tracks are left alone.
-        const params = action.params as { trackId: string };
-        timeline.tracks = timeline.tracks.map((t: MutableTrack) => {
-          if (t.id !== params.trackId) return t;
-          const sorted = [...t.clips].sort(
-            (a, b) => a.startTime - b.startTime,
-          );
-          let cursor = 0;
-          const newPositions = new Map<string, number>();
-          for (const c of sorted) {
-            const newStart = Math.max(0, cursor);
-            newPositions.set(c.id, newStart);
-            cursor = newStart + c.duration;
-          }
-          return {
-            ...t,
-            clips: t.clips.map((c: MutableClip) => {
-              const ns = newPositions.get(c.id);
-              return ns !== undefined && ns !== c.startTime
-                ? { ...c, startTime: ns }
-                : c;
-            }),
-          };
-        });
-        break;
-      }
-
-      case "track/restorePositions": {
-        // Inverse of track/consolidate — restore the captured per-clip
-        // start times.
-        const params = action.params as {
-          trackId: string;
-          positions: Array<{ clipId: string; startTime: number }>;
-        };
-        const lookup = new Map(
-          params.positions.map((p) => [p.clipId, p.startTime] as const),
-        );
-        timeline.tracks = timeline.tracks.map((t: MutableTrack) => {
-          if (t.id !== params.trackId) return t;
-          return {
-            ...t,
-            clips: t.clips.map((c: MutableClip) => {
-              const ns = lookup.get(c.id);
-              return ns !== undefined && ns !== c.startTime
-                ? { ...c, startTime: ns }
-                : c;
-            }),
-          };
-        });
-        break;
-      }
     }
 
     // A compound instance has a normal timeline clip as its editable shell.
@@ -1471,6 +1440,7 @@ export class ActionExecutor {
           clipId: string;
           effectId: string;
           params: Record<string, unknown>;
+          replaceParams?: boolean;
         };
         timeline.tracks = timeline.tracks.map((track: MutableTrack) => ({
           ...track,
@@ -1480,7 +1450,7 @@ export class ActionExecutor {
                   ...clip,
                   effects: clip.effects.map((e: Effect) =>
                     e.id === params.effectId
-                      ? { ...e, params: { ...e.params, ...params.params } }
+                      ? { ...e, params: params.replaceParams ? { ...params.params } : { ...e.params, ...params.params } }
                       : e,
                   ),
                 }
@@ -1926,6 +1896,7 @@ export class ActionExecutor {
           clipId: string;
           effectId: string;
           params: Record<string, unknown>;
+          replaceParams?: boolean;
         };
         timeline.tracks = timeline.tracks.map((track: MutableTrack) => ({
           ...track,
@@ -1935,7 +1906,7 @@ export class ActionExecutor {
                   ...clip,
                   audioEffects: (clip.audioEffects ?? []).map((e: Effect) =>
                     e.id === params.effectId
-                      ? { ...e, params: { ...e.params, ...params.params } }
+                      ? { ...e, params: params.replaceParams ? { ...params.params } : { ...e.params, ...params.params } }
                       : e,
                   ),
                 }

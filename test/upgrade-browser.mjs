@@ -6,12 +6,13 @@ import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { withBundle as useBundle, importSample as loadSample } from './accept-fixture.mjs'
+import { verifyEmptyImport } from './empty-import-browser.mjs'
+import { checkAacTiming } from './export-browser.mjs'
 
 if (process.argv.length !== 4) throw new Error('Usage: node test/upgrade-browser.mjs <old_dist> <new_dist>')
-const { chromium } = createRequire(import.meta.url)('playwright')
 const [oldBundle, newBundle] = await Promise.all(process.argv.slice(2).map(async path => {
   const dir = resolve(path)
   const { name, version } = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
@@ -20,6 +21,7 @@ const [oldBundle, newBundle] = await Promise.all(process.argv.slice(2).map(async
 }))
 const scope = { workspaceId: 'test-workspace', sessionId: 'test-session', locale: 'zh-CN' }
 const templateScope = { ...scope, sessionId: 'legacy-template' }
+const nativeScope = { ...scope, sessionId: 'native-format' }
 const home = await mkdtemp(join(tmpdir(), 'openreel-upgrade-'))
 const sample = join(home, 'purple.mp4')
 const server = createServer((_request, response) => {
@@ -27,110 +29,11 @@ const server = createServer((_request, response) => {
   response.end('<!doctype html><body style="margin:0"><main></main></body>')
 })
 
-// Capture the actual document passed to the sidebar iframe. Only the outer
-// slot and React hooks are stubs. The editor runs its own packaged React.
-function captureEditor() {
-  window.__ModuleLoader__ = {
-    load({ id, factory }) {
-      if (id !== 'dsh-plugin-openreel') throw new Error('Unexpected plugin')
-      const React = {
-        createElement(type, props) {
-          if (typeof type === 'function') return type(props)
-          if (type === 'iframe') window.editorHTML = props.srcDoc
-        },
-        useSyncExternalStore: (_, get) => get(),
-        useRef: current => ({ current }),
-        useReducer: (_, initial) => [initial],
-        useState: initial => [initial],
-        useLayoutEffect() {},
-      }
-      const plugin = factory(name => {
-        if (name !== 'react') throw new Error('Unexpected client dependency ' + name)
-        return React
-      })
-      plugin.apply({
-        effect: setup => setup(),
-        locale: { register() {}, bind: () => key => key },
-        sidebarRightTabs: { register() {} },
-        inputTriggers: { registerSource() {} },
-        get: () => ({ state: { getSnapshot: () => 'connected' } }),
-        slots: {
-          inject: (_, register) => register(),
-          register: (_, Tab) => Tab({
-            sessionId: 'test-session', t: key => key,
-            useTabInfo: () => ({ tab: { id: 'test', visible: true, signal: new AbortController().signal } }),
-          }),
-        },
-      })
-    },
-  }
-}
+const withBundle = (bundle,run) => useBundle(bundle, run, { server,home,scope })
+const importSample = (page,workbench) => loadSample(page,workbench,sample)
 
-async function withBundle(bundle, run) {
-  const origin = 'http://127.0.0.1:' + server.address().port
-  const browser = await chromium.launchPersistentContext(join(home, 'chrome'), {
-    channel: 'chrome', headless: true, acceptDownloads: true, locale: 'zh-CN',
-    viewport: { width: 1500, height: 900 }, serviceWorkers: 'block',
-  })
-  try {
-    await browser.route('**/*', route => {
-      const url = new URL(route.request().url())
-      if (url.protocol === 'blob:' || url.protocol === 'data:') return route.continue()
-      if (url.origin !== origin) return route.abort()
-      if (url.pathname === '/client.js') return route.fulfill({ path: bundle.client, contentType: 'text/javascript' })
-      return url.pathname === '/' ? route.continue() : route.fulfill({ status: 404 })
-    })
-    const page = browser.pages()[0]
-    const errors = []
-    page.setDefaultTimeout(20000)
-    page.on('pageerror', error => errors.push(error.message.slice(0, 160)))
-    await page.goto(origin)
-    await page.evaluate(captureEditor)
-    await page.addScriptTag({ url: '/client.js' })
-    async function open(binding = scope) {
-      await page.evaluate(async binding => {
-        if (!window.editorHTML) throw new Error('The package did not supply an editor document')
-        document.querySelector('iframe')?.contentWindow.openReelDsh.dispose()
-        const frame = document.createElement('iframe')
-        frame.style.cssText = 'display:block;border:0;width:100vw;height:100vh'
-        frame.srcdoc = window.editorHTML
-        const loaded = new Promise(resolve => { frame.onload = resolve })
-        document.querySelector('main').replaceChildren(frame)
-        await loaded
-        await frame.contentWindow.openReelDsh.init(binding)
-      }, binding)
-      const frame = page.locator('iframe')
-      const editor = frame.contentFrame()
-      const tools = editor.locator('.dsh-tools')
-      await tools.waitFor()
-      const execute = command => frame.evaluate((iframe, command) => iframe.contentWindow.openReelDsh.execute(
-        command, { deadline: Date.now() + 30000, signal: new AbortController().signal, isActive: async () => true },
-      ), command)
-      return { frame, editor, tools, execute, read: () => execute({ action: 'read' }) }
-    }
-    const result = await run(page, open)
-    assert.deepEqual(errors, [])
-    return result
-  } finally {
-    await browser.close()
-  }
-}
-
-async function importSample(page, { editor, tools }) {
-  const [chooser] = await Promise.all([
-    page.waitForEvent('filechooser'), tools.getByRole('button', { name: '导入素材' }).click(),
-  ])
-  await chooser.setFiles(sample)
-  await tools.getByText('未保存').waitFor()
-  const media = editor.locator('[data-pi-panel-toggle="media"]')
-  if (await media.count()) await media.click()
-  await editor.getByRole('img', { name: 'purple.mp4' }).dblclick()
-  await editor.getByRole('button', { name: '匹配视频', exact: true }).click()
-  await editor.getByTestId('timeline-tracks-scroll').getByText('purple.mp4').first().waitFor()
-}
-
-async function saveOriginal(page, open) {
-  const workbench = await open()
+async function saveOriginal(page, open, binding = scope) {
+  const workbench = await open(binding)
   const { editor, tools, read, execute } = workbench
   if ((await readFile(oldBundle.client, 'utf8')).includes('openreel-onboarding-complete')) {
     await editor.getByRole('button', { name: '跳过引导' }).first().click()
@@ -145,6 +48,21 @@ async function saveOriginal(page, open) {
   const saved = await read()
   assert.equal(saved.duration, 2)
   assert.equal(saved.revision, draft.revision + 1)
+  // Recent previous versions already default to v2. Preserve a regular
+  // save in nativeScope, and deliberately make the separate v1 fixture
+  // required by the aborted-migration and exact write-count assertions.
+  if (binding === scope && await tools.locator('.dsh-draft-name').count()) {
+    await tools.locator('.dsh-draft-name').click()
+    const legacy = editor.getByText('保存为旧版草稿格式', { exact: true })
+    if (await legacy.count()) {
+      page.once('dialog', dialog => dialog.accept())
+      await legacy.click()
+      await editor.getByText('已保存为旧版草稿格式', { exact: true }).first().waitFor()
+      const compatible = await read()
+      assert.deepEqual(compatible, { ...saved, revision: saved.revision + 1 })
+      return compatible
+    }
+  }
   return saved
 }
 
@@ -316,6 +234,7 @@ async function verifyUpgrade(page, open, saved) {
   ])
   const movie = join(home, 'recovered.mp4')
   await download.saveAs(movie)
+  checkAacTiming(movie, 1, 440)
   const { streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', movie]))
   const video = streams.find(s => s.codec_name === 'h264')
   assert.equal(Number(video?.duration), 1)
@@ -492,17 +411,24 @@ try {
     '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', sample])
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const { saved, template } = await withBundle(oldBundle, async (page, open) => {
+  const { saved, native, template } = await withBundle(oldBundle, async (page, open) => {
     const saved = await saveOriginal(page, open)
+    const native = await saveOriginal(page, open, nativeScope)
     const template = (await readFile(oldBundle.client, 'utf8')).includes('builtin-youtube-intro')
       ? await saveTemplateDraft(page, open) : null
-    return { saved, template }
+    return { saved, native, template }
   })
   // No original file is available when the new editor opens. It must use
   // the actual saved media, independent of the old file chooser and path.
   await rm(sample)
   console.log('Saved the original media and timeline with OpenReel ' + oldBundle.version)
   await withBundle(newBundle, async (page, open) => {
+    await verifyEmptyImport(open, home, probeWrites, page)
+    checkAacTiming(join(process.env.OPENREEL_TEST_ARTIFACTS || 'output/playwright', 'agent-portrait.mp4'), 1, 880)
+    const original = await open(nativeScope)
+    assert.deepEqual(await original.read(), native)
+    await original.editor.getByTestId('timeline-tracks-scroll').getByText('purple.mp4').first().waitFor()
+    console.log('Restored an ordinary save from the previous package with its original source.')
     await verifyUpgrade(page, open, saved)
     if (template) await verifyTemplateDraft(page, open, template)
   })

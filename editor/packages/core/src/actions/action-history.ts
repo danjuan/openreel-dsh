@@ -65,6 +65,7 @@ const ACTION_DESCRIPTIONS: Record<
   "project/registerGeneratedShader": () => "Add generated shader",
   "project/removeGeneratedShader": () => "Remove generated shader",
   "media/import": () => "Import media",
+  "media/restore": () => "Import media",
   "media/delete": () => "Delete media",
   "clip/closeGapBefore": () => "Close gap",
   "track/consolidate": () => "Remove gaps",
@@ -185,6 +186,7 @@ export class ActionHistory {
     if (
       !groupId &&
       lastEntry &&
+      (!lastEntry.groupId || lastEntry.groupId.startsWith("auto-")) &&
       timeSinceLastAction < this.autoGroupWindow &&
       lastEntry.action.type === action.type &&
       shouldGroupEdits(lastEntry.action, action)
@@ -229,7 +231,7 @@ export class ActionHistory {
       this.groupDepth += 1;
       return this.currentGroupId;
     }
-    this.currentGroupId = `group-${Date.now()}`;
+    this.currentGroupId = `group-${crypto.randomUUID()}`;
     this.groupDepth = 1;
     return this.currentGroupId;
   }
@@ -374,6 +376,32 @@ export class ActionHistory {
 
   getRedoEntries(): HistoryEntry[] {
     return [...this.redoStack];
+  }
+
+  /** Reopen a committed draft without regrouping edits across the session boundary. */
+  restoreEntries(undo: HistoryEntry[], redo: HistoryEntry[]): void {
+    this.undoStack = [...undo];
+    this.redoStack = [...redo];
+    this.snapshots = [];
+    this.lastActionTime = 0;
+    this.currentGroupId = null;
+    this.groupDepth = 0;
+    this.notify();
+  }
+
+  /** Restore both sides of the cursor when a staged edit cannot be saved. */
+  captureRollback(): () => void {
+    const undo = [...this.undoStack];
+    const redo = [...this.redoStack];
+    const snapshots = [...this.snapshots];
+    const lastActionTime = this.lastActionTime;
+    return () => {
+      this.undoStack = undo;
+      this.redoStack = redo;
+      this.snapshots = snapshots;
+      this.lastActionTime = lastActionTime;
+      this.notify();
+    };
   }
 
   clear(): void {

@@ -65,6 +65,7 @@ export function createCaptions(scope, home = homedir(), dir = process.env.DSH_HO
       return settings;
     }
     if (op !== "transcribe" || !settings.endpoint || typeof data.audio !== "string" ||
+        (data.intranetOnly !== undefined && typeof data.intranetOnly !== "boolean") ||
         data.audio.length > 4 * Math.ceil(16 * 1024 * 1024 / 3)) {
       throw failure("invalid", "Invalid caption request.");
     }
@@ -73,7 +74,7 @@ export function createCaptions(scope, home = homedir(), dir = process.env.DSH_HO
     job = { sessionId, abort };
     try {
       const result = await transcribe(settings.endpoint, Buffer.from(data.audio, "base64"),
-        data.language, AbortSignal.any([signal, abort.signal]));
+        data.language, AbortSignal.any([signal, abort.signal]), data.intranetOnly);
       check();
       abort.signal.throwIfAborted();
       return result;

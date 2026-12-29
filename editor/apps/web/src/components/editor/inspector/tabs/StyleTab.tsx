@@ -28,7 +28,7 @@ export const StyleTab: React.FC<StyleTabProps> = ({
         </InspectorSection>
       )}
       {showSVGSection && (
-        <InspectorSection title="SVG Properties">
+        <InspectorSection title="SVG Properties" sectionId="svg-properties">
           <SVGSection clipId={clipId} />
         </InspectorSection>
       )}

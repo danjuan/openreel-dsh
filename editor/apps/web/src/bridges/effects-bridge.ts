@@ -735,13 +735,14 @@ export class EffectsBridge {
    * @param lutData - LUT data
    * @returns Application result
    */
-  applyLUT(clipId: string, lutData: LUTData): EffectResult {
+  applyLUT(clipId: string, lutData: LUTData | undefined): EffectResult {
     if (!this.initialized) {
       return { success: false, error: "EffectsBridge not initialized" };
     }
 
     const colorGrading = this.clipColorGrading.get(clipId) || {};
-    colorGrading.lut = lutData;
+    if (lutData) colorGrading.lut = lutData;
+    else delete colorGrading.lut;
     this.clipColorGrading.set(clipId, colorGrading);
 
     return { success: true };

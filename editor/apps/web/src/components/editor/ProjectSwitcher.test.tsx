@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testin
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import { registerPiDraftActions } from "../../pi/environment";
+import { piEditorLocale, setPiEditorLocale } from "../../pi/editor-copy-runtime";
 import { createEmptyProject } from "../../stores/project/project-helpers";
 import { useProjectStore } from "../../stores/project-store";
 import { AssetsPanel } from "./AssetsPanel";
@@ -10,6 +11,7 @@ import { DraftMenu } from "./ProjectSwitcher";
 import { Toolbar } from "./Toolbar";
 
 describe("draft toolbar", () => {
+  const initialLocale = piEditorLocale();
   const draft = {
     busy: false,
     dirty: true,
@@ -22,6 +24,7 @@ describe("draft toolbar", () => {
   let unregister: () => void;
 
   beforeEach(() => {
+    setPiEditorLocale("en");
     vi.clearAllMocks();
     unregister = registerPiDraftActions({
       save: draft.save,
@@ -34,6 +37,7 @@ describe("draft toolbar", () => {
   });
 
   afterEach(() => {
+    setPiEditorLocale(initialLocale);
     cleanup();
     unregister();
   });
@@ -67,10 +71,12 @@ describe("draft toolbar", () => {
     }
   });
 
-  it("offers only rename and reload under the draft name", async () => {
+  it("offers rename, canvas background and reload under the draft name", async () => {
     render(<DraftMenu disabled={false} reload={draft.reload} />);
     fireEvent.keyDown(screen.getByRole("button", { name: "Test project" }), { key: "Enter" });
-    expect(await screen.findAllByRole("menuitem")).toHaveLength(2);
+    expect(await screen.findAllByRole("menuitem")).toHaveLength(3);
+    expect(screen.getByRole("menuitem", { name: "Rename project" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Canvas background" })).toBeVisible();
     fireEvent.click(screen.getByRole("menuitem", { name: "Reload saved draft" }));
     expect(draft.reload).toHaveBeenCalledOnce();
   });

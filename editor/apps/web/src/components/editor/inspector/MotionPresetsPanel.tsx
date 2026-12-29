@@ -20,26 +20,19 @@ import {
 } from "@/icons/lucide-compat";
 import { useProjectStore } from "../../../stores/project-store";
 import { useUIStore } from "../../../stores/ui-store";
-import { useEngineStore } from "../../../stores/engine-store";
 import { toast } from "../../../stores/notification-store";
 import { usePiEditorCopy, type PiEditorTranslator } from "../../../pi/editor-copy";
 import {
   getPresetLibrary,
+  motionPresetKeyframes,
   isBuiltInMotionPreset,
   type MotionPreset,
   type PresetCategory,
 } from "../../../services/motion-presets";
 import type {
   Keyframe,
-  EasingType,
   Transform,
-  GraphicClip,
 } from "@openreel/core";
-import { v4 as uuid } from "uuid";
-
-type MutableGraphicClip = {
-  -readonly [K in keyof GraphicClip]: GraphicClip[K];
-};
 
 const CATEGORY_CONFIG: {
   id: PresetCategory;
@@ -59,112 +52,6 @@ function motionPresetName(preset: MotionPreset, translate: PiEditorTranslator): 
     return entrance === "Pop In" ? preset.name : entrance;
   }
   return translate(preset.name);
-}
-
-function easingToType(easing: string): EasingType {
-  const mappings: Record<string, EasingType> = {
-    linear: "linear",
-    ease: "ease-in-out",
-    "ease-in": "ease-in",
-    "ease-out": "ease-out",
-    "ease-in-out": "ease-in-out",
-    "ease-in-cubic": "ease-in",
-    "ease-out-cubic": "ease-out",
-    "ease-in-out-cubic": "ease-in-out",
-    "ease-out-back": "ease-out",
-    "ease-in-back": "ease-in",
-  };
-  return mappings[easing] || "ease-in-out";
-}
-
-interface CanvasDimensions {
-  width: number;
-  height: number;
-}
-
-function generateKeyframesFromPreset(
-  preset: MotionPreset,
-  clipDuration: number,
-  baseTransform: Transform,
-  category: PresetCategory,
-  customDuration?: number,
-  canvas?: CanvasDimensions,
-): Keyframe[] {
-  const keyframes: Keyframe[] = [];
-  const presetDuration = customDuration || preset.duration;
-  const prefix =
-    category === "entrance"
-      ? "motion-in"
-      : category === "exit"
-        ? "motion-out"
-        : "motion-emphasis";
-
-  let timeOffset = 0;
-  if (category === "exit") {
-    timeOffset = clipDuration - presetDuration;
-  } else if (category === "emphasis") {
-    timeOffset = (clipDuration - presetDuration) / 2;
-  }
-
-  const timeScale = customDuration ? customDuration / preset.duration : 1;
-  const canvasWidth = canvas?.width || 1920;
-  const canvasHeight = canvas?.height || 1080;
-
-  for (const track of preset.tracks) {
-    for (let i = 0; i < track.keyframes.length; i++) {
-      const kf = track.keyframes[i];
-      const time = Math.min(clipDuration, timeOffset + kf.time * timeScale);
-      const easing = easingToType(kf.easing || "ease-out");
-      let value = kf.value;
-
-      if (track.relative) {
-        switch (track.property) {
-          case "position.x": {
-            if (kf.value !== 0) {
-              const direction = kf.value > 0 ? 1 : -1;
-              const minOffset = canvasWidth + 100;
-              value = baseTransform.position.x + direction * minOffset;
-            } else {
-              value = baseTransform.position.x;
-            }
-            break;
-          }
-          case "position.y": {
-            if (kf.value !== 0) {
-              const direction = kf.value > 0 ? 1 : -1;
-              const minOffset = canvasHeight + 100;
-              value = baseTransform.position.y + direction * minOffset;
-            } else {
-              value = baseTransform.position.y;
-            }
-            break;
-          }
-          case "rotation":
-            value = baseTransform.rotation + kf.value;
-            break;
-        }
-      } else if (track.property === "opacity" && kf.value === 1) {
-        value = baseTransform.opacity;
-      } else if (
-        (track.property === "scale.x" || track.property === "scale") &&
-        kf.value === 1
-      ) {
-        value = baseTransform.scale.x;
-      } else if (track.property === "scale.y" && kf.value === 1) {
-        value = baseTransform.scale.y;
-      }
-
-      keyframes.push({
-        id: `${prefix}-${track.property}-${i}-${uuid().slice(0, 4)}`,
-        time,
-        property: track.property as Keyframe["property"],
-        value,
-        easing,
-      });
-    }
-  }
-
-  return keyframes;
 }
 
 function buildPreviewCSSKeyframes(preset: MotionPreset): globalThis.Keyframe[] {
@@ -344,7 +231,7 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
   const getShapeClip = useProjectStore((state) => state.getShapeClip);
   const getSVGClip = useProjectStore((state) => state.getSVGClip);
   const getStickerClip = useProjectStore((state) => state.getStickerClip);
-  const getGraphicsEngine = useEngineStore((state) => state.getGraphicsEngine);
+  const updateOverlayClipTiming = useProjectStore((state) => state.updateOverlayClipTiming);
 
   const [selectedCategory, setSelectedCategory] =
     useState<PresetCategory>("entrance");
@@ -440,75 +327,16 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
     (preset: MotionPreset, durationOverride?: number) => {
       if (!clip || !targetClipId) return;
 
-      const prefix =
-        preset.category === "entrance"
-          ? "motion-in-"
-          : preset.category === "exit"
-            ? "motion-out-"
-            : "motion-emphasis-";
-
-      const existingKeyframes = (clip.data.keyframes || []).filter(
-        (kf) => !kf.id.startsWith(prefix),
-      );
-
-      const baseTransform = clip.data.transform || {
-        position: { x: 0, y: 0 },
-        scale: { x: 1, y: 1 },
-        rotation: 0,
-        opacity: 1,
-        anchor: { x: 0.5, y: 0.5 },
-      };
-
-      const customDuration = Math.min(
-        clip.data.duration,
-        Math.max(
-          0.05,
-          durationOverride ??
-            customDurations[preset.category] ??
-            preset.duration,
-        ),
-      );
-      const canvas = {
-        width: project.settings.width,
-        height: project.settings.height,
-      };
-      const newKeyframes = generateKeyframesFromPreset(
-        preset,
-        clip.data.duration,
-        baseTransform,
+      const keyframes = motionPresetKeyframes(
+        clip.data,
         preset.category,
-        customDuration,
-        canvas,
+        preset,
+        durationOverride ?? customDurations[preset.category],
+        project.settings,
       );
-
-      const allKeyframes = [...existingKeyframes, ...newKeyframes];
-
-      if (clip.type === "text") {
-        updateTextClipKeyframes(targetClipId, allKeyframes);
-      } else if (
-        clip.type === "shape" ||
-        clip.type === "svg" ||
-        clip.type === "sticker"
-      ) {
-        const graphicsEngine = getGraphicsEngine();
-        if (graphicsEngine) {
-          const graphicsClip =
-            clip.type === "shape"
-              ? graphicsEngine.getShapeClip(targetClipId)
-              : clip.type === "svg"
-                ? graphicsEngine.getSVGClip(targetClipId)
-                : graphicsEngine.getStickerClip(targetClipId);
-
-          if (graphicsClip) {
-            (graphicsClip as MutableGraphicClip).keyframes = allKeyframes;
-            useProjectStore.setState((state) => ({
-              project: { ...state.project, modifiedAt: Date.now() },
-            }));
-          }
-        }
-      } else {
-        updateClipKeyframes(targetClipId, allKeyframes);
-      }
+      if (clip.type === "regular") updateClipKeyframes(targetClipId, keyframes);
+      else if (clip.type === "text") updateTextClipKeyframes(targetClipId, keyframes);
+      else updateOverlayClipTiming(targetClipId, { keyframes });
 
       toast.success(t("Motion Preset Applied"), t("{#0} added to clip").replace("{#0}", () => motionPresetName(preset, t)));
     },
@@ -518,7 +346,7 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
       customDurations,
       updateClipKeyframes,
       updateTextClipKeyframes,
-      getGraphicsEngine,
+      updateOverlayClipTiming,
       project.settings,
       t,
     ],
@@ -570,43 +398,10 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
           : current,
       );
 
-      const prefix =
-        category === "entrance"
-          ? "motion-in-"
-          : category === "exit"
-            ? "motion-out-"
-            : "motion-emphasis-";
-
-      const filteredKeyframes = (clip.data.keyframes || []).filter(
-        (kf) => !kf.id.startsWith(prefix),
-      );
-
-      if (clip.type === "text") {
-        updateTextClipKeyframes(targetClipId, filteredKeyframes);
-      } else if (
-        clip.type === "shape" ||
-        clip.type === "svg" ||
-        clip.type === "sticker"
-      ) {
-        const graphicsEngine = getGraphicsEngine();
-        if (graphicsEngine) {
-          const graphicsClip =
-            clip.type === "shape"
-              ? graphicsEngine.getShapeClip(targetClipId)
-              : clip.type === "svg"
-                ? graphicsEngine.getSVGClip(targetClipId)
-                : graphicsEngine.getStickerClip(targetClipId);
-
-          if (graphicsClip) {
-            (graphicsClip as MutableGraphicClip).keyframes = filteredKeyframes;
-            useProjectStore.setState((state) => ({
-              project: { ...state.project, modifiedAt: Date.now() },
-            }));
-          }
-        }
-      } else {
-        updateClipKeyframes(targetClipId, filteredKeyframes);
-      }
+      const keyframes = motionPresetKeyframes(clip.data, category);
+      if (clip.type === "regular") updateClipKeyframes(targetClipId, keyframes);
+      else if (clip.type === "text") updateTextClipKeyframes(targetClipId, keyframes);
+      else updateOverlayClipTiming(targetClipId, { keyframes });
 
       toast.info("Preset Removed");
     },
@@ -615,7 +410,7 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
       targetClipId,
       updateClipKeyframes,
       updateTextClipKeyframes,
-      getGraphicsEngine,
+      updateOverlayClipTiming,
       presetLibrary,
     ],
   );

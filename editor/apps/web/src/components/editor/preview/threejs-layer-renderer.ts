@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fillTitleText } from "@openreel/core";
 import type {
   TextClip,
   Transform,
@@ -131,7 +132,7 @@ export class ThreeJSLayerRenderer {
       if (style.strokeColor && style.strokeWidth) {
         ctx.strokeText(line, _canvasWidth / 2, y);
       }
-      ctx.fillText(line, _canvasWidth / 2, y);
+      fillTitleText(ctx, line, _canvasWidth / 2, y, style);
     });
 
     const texture = new THREE.CanvasTexture(textCanvas);

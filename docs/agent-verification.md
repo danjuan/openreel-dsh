@@ -1,0 +1,125 @@
+# OpenReel 在 DeepSeek Harness 中的 Agent 验收
+
+**在 Harness 直接要求加字幕时，单视频、双视频、三视频实测均无发送或保存弹窗。多段字幕一次写入，重开后可一次撤销。** 152 个具名操作均有执行记录和独立手动对照。 其中 143 项对照真实 React 控件、键盘或 Chrome 操作，9 项对照编辑器已有的处理函数。15 个顶层动作均实际执行。验收仅使用合成素材与隔离草稿。
+
+[逐项矩阵](agent-acceptance.tsv) · [源码入口](agent-coverage.tsv) · [参数清单](agent-operations.tsv) · [严格检查](../output/acceptance/parity.json) · [含真实服务的核验日志](../output/acceptance/parity.log) · [本地验收包](../output/agent-build/dsh-plugin-openreel-0.1.4-505e7bfc43d833c8.tgz)
+
+## 用户路径实测
+
+使用已配置的内网字幕服务。自动模式只发送目标片段的原始音频，拒绝公网地址。未配置时任务会报告需要设置。用户手动打开面板或要求先预览时，仍可以试听、下载 SRT 和确认保存。插件从当前主会话用户消息判断是否直接要求加字幕，工具参数不能授予自动发送权限。未识别的表述可能回到手动审核。
+
+### macOS 桌面版
+
+在单独的 Harness 桌面实例里，自动化向实际聊天框发送系统文件拖放事件，选择 **@剪辑专家** 后发送加字幕指令。文件名为 `桌面 拖放.mp4`，使用合成普通话和纯色画面。桌面测试由回环脚本模型按工具实际返回的 ID 逐步调用，语音识别使用已配置的内网服务。没有直接向编辑器注入素材或字幕。
+
+- 草稿 v2 有 1 项素材和 1 个片段，字幕为 0。重复插入同一附件未生成副本。持续监测编辑器 DOM，发送和保存期间出现的字幕弹窗均为 0。
+- 自动保存后，在本地数据库里查到 v3 有 3 条绑定原片段的可编辑字幕。简体文本的 27 个字与固定参考一致。窄屏将素材库收在「素材」按钮内。展开后实际找到 1 张同名视频缩略图，核对其素材 ID 与时间线片段的引用一致。
+- 这是在实际桌面应用内执行的自动化拖放。未模拟 Finder 的物理鼠标操作。桌面脚本模型和 Web 真实模型两条链路分别验证。
+
+[拖放](../output/acceptance/final/desktop-live/desktop.png) · [已上轨](../output/acceptance/final/desktop-live/desktop-inserted.png) · [素材库](../output/acceptance/final/desktop-live/desktop-library.png) · [保存后的时间线](../output/acceptance/final/desktop-live/desktop-saved.png) · [桌面记录](../output/acceptance/final/desktop-live/results.json)
+
+### Harness Web 主会话
+
+在隔离浏览器中使用桌面配置选中的真实模型和原有内网服务。依靠插件内置的 `openreel-editing` Skill 和原生 `openreel` 工具完成，无需额外 MCP 或本地识别模型。把合成视频拖入聊天，选中 **@剪辑专家**，发送“给这个视频加字幕”。
+
+| 版本 | 根据实际草稿和界面核对的结果 |
+| --- | --- |
+| 0 → 1 | 空项目新增 1 项素材，尚未上轨 |
+| 1 → 2 | 同一素材新增 1 个片段，长度约 9.73 秒，自动识别 |
+| 2 → 3 | 上轨后约 6.69 秒查到自动写入的 3 条字幕，弹窗 0 次。简体参考 27 字完全一致 |
+| 3 → 4 | 关闭并重新启动浏览器后，项目与保存时一致。聊天指令裁去开头 1 秒，时长变成 约 8.73 秒，3 条字幕随片段同步裁剪 |
+| 4 → 5 | 聊天撤销裁剪，片段来源、长度、字幕内容及时间恢复 |
+
+[聊天记录](../output/acceptance/final/live/results.json) · [上轨](../output/acceptance/final/live/01-inserted.png) · [保存](../output/acceptance/final/live/03-saved.png) · [裁剪](../output/acceptance/final/live/04-trimmed.png)
+
+### 多段视频一次撤销
+
+| 同一条消息 | 入库与上轨 | 一次提交 | 重开后执行一次撤销 |
+| --- | --- | --- | --- |
+| [双视频「给这两个视频都加字幕」](../output/acceptance/final/live-batch/results.json) | v4，2 项素材、2 个片段 | v5，6 条字幕，每段 3 条 | v6，字幕 0 条，保留 2 项素材、2 个片段 |
+| [三视频「添加字幕」](../output/acceptance/final/live-three/results.json) | v6，3 项素材、3 个片段 | v7，9 条字幕，每段 3 条 | v8，字幕 0 条，保留 3 项素材、3 个片段 |
+
+两组均用真实模型。每段对白排列不同，逐段核对顺序、简体参考、片段归属和时间区间。识别和保存全程检测到 0 个字幕确认窗口。另用回环服务验证批量重做，手动预览时同一检测器成功捕获弹窗。
+
+[三段上轨](../output/acceptance/final/live-three/01-inserted.png) · [写入字幕](../output/acceptance/final/live-three/02-batch-saved.png) · [撤销后](../output/acceptance/final/live-three/03-batch-undone.png)
+
+自动任务可取消。遇到服务错误或草稿变更，禁止部分写入。无对白的片段保留原字幕，继续处理其他片段。重开不会自动上传。项目保留原有手动和 Agent 共用的历史，在本设备按阶段持久化。已保存的历史可以引用原始素材，撤销入库后为支持重做仍会占用本地存储。旧版草稿没有可追溯的历史，显式另存为旧版格式也不保留这部分数据。
+
+## 7 个新增入口
+
+| 操作 | 手动位置 | 验证 |
+| --- | --- | --- |
+| `media.rename` | 素材面板，素材卡片的重命名按钮 | 取消不写入，名称和片段标签同步，原素材 ID 不变。重开后可撤销、再重开可重做 |
+| `draft.background` | 顶栏项目名菜单 → 画布背景 | 可选无填充、纯色、模糊。纯色对照的预览边带为绿色、中心为紫色。重开后导出帧的边带 RGB 为 (0, 254, 0)，中心为 (125, 0, 125) |
+| `audio.remove` | 选中片段 → 属性 → 音频效果，效果卡片的移除按钮 | 取消保留压缩器，确认后去掉效果，撤销后恢复。移除后的 WAV 解码采样与添加前逐字节一致 |
+| `timeline.autoScroll` | 时间线设置 → 跟随播放头 | 播放中分别核对跟随和不跟随时的实际横向位置 |
+| `timeline.loop` | 时间线设置 → 循环播放 | 填写起止秒数，验证错误提示、回绕和关闭后越过原终点 |
+| `timeline.thumbnails` | 时间线设置 → 显示缩略图 | 同步核对复选框、视图状态与视频轨缩略图 |
+| `timeline.waveforms` | 时间线设置 → 显示音频波形 | 同步核对复选框、视图状态与分离后的音频轨波形 |
+
+前 3 项在 390×844 中文、1500×900 英文两套 Chrome 界面共做 6 组控件对照，核查可点击位置、边界、弹窗、取消、手动撤销及 Agent 编辑重载后撤销。改名、背景对话框的浅色标题和错误信息对比度分别为 17.93∶1 和 11.35∶1。后 4 项为视图操作，草稿版本不变。修复循环播放菜单在浅色模式下标题、空白提示和报错文字偏淡的问题。
+
+[双语手动对照](../output/acceptance/manual-505e7bfc43d833c81301f9ab2bc215ab7caa8d588902e75ca0c3eac432cbfb69/results.json) · [时间线结果](../output/acceptance/final/timeline/timeline.json) · [窄屏设置](../output/acceptance/final/timeline/timeline-loop-invalid-compact.png) · [重开与导出](../output/acceptance/final/extra/results.json) · [背景视频](../output/acceptance/final/extra/background.mp4) · [原始声音](../output/acceptance/final/extra/original.wav) · [压缩后](../output/acceptance/final/extra/compressed.wav) · [移除后](../output/acceptance/final/extra/removed.wav)
+
+## 验收范围与结果
+
+| 项目 | 结果 |
+| --- | --- |
+| [完整检查](../output/acceptance/check-summary.log) | `npm run check` 通过 2,127 项。Node 58、Core 1,132、Web 937。Core、UI、Web 类型检查及 Web ESLint 通过 |
+| [Chrome 着色器](../output/acceptance/ore-webgl.log) | jsdom 缺少 WebGL2，Core 跳过 19 项、Web 跳过 4 项。在实际 Chrome 运行 54 项通过，含上述 23 项。各轮计数不相加 |
+| [操作执行](../output/acceptance/operations/summary.json) | 343 项 Vitest、35 项 Node 定向复核，含 31 个快捷键。记录每个操作的实际调用、断言和测试位置，验证源码与证据指纹 |
+| [操作对照](../output/acceptance/parity.json) | 152/152 有独立对照。15 个顶层动作中 11 个有手动对照。`read`、`inputs`、`inspect`、`operate` 分别用于读取、枚举、检查或分派，不计作手动入口 |
+| [界面清单](agent-coverage.tsv) | 1,131 条静态绑定检测接线变化。多个入口可能指向同一操作，未穷举每个入口、所有参数组合、设备和选区 |
+| [属性面板](../output/acceptance/final/inspector/comparison.json) | 38 组对照覆盖 20 个具名操作。保存值与撤销一致。修复文字选框锁定按钮合成后，同一 574×323 播放器区域的 38 组截图逐像素一致，原 39 个差异像素消失 |
+| [时间线与画布](../output/acceptance/final/timeline/timeline.json) | 12 个真实浏览器场景通过。含移动、剪切、边缘拖动、空隙、移除确认与取消、播放、锁轨、画布、分离音频及新开关 |
+| [导出](../output/acceptance/media.txt) | 480×270 手动与 Agent 样本、320×180 自定义样本均为 7 秒 210 帧，360×640 竖屏为 1 秒 30 帧。WAV 为 48 kHz 双声道、24 位 |
+| [画面](../output/acceptance/final/render/results.json) | 对照 [手动](../output/acceptance/final/render/manual.mp4) 和 [Agent](../output/acceptance/final/render/agent.mp4) 加下划线的画面，第 1 秒解码帧逐通道差异为 0。相对无下划线版增加 272 个亮像素。[整段解码检查](../output/acceptance/decoded-streams.json)核实 3 秒下划线样本的全部 90 帧、7 秒导出样本的全部 210 帧及两对音频。手动与 Agent 的解码流分别相同。7 秒 MP4 的文件字节存在差别 |
+
+仅对照编辑器处理函数的 9 项为 `audio.unlink`、`effect.copy`、`effect.paste`、`overlay.remove`、`overlay.split`、`overlay.timing`、`overlay.trim`、`preview.rate`、`preview.stop`。这些用例没有计入直接触发控件的 143 项。每项结论限于实际执行的断言，例如 `draft.recovery` 涉及用户决策时仅核对聚焦行为。
+
+### 恢复、导出与升级
+
+- [升级回归](../output/acceptance/upgrade.log)使用 34,636,425 字节附件，分 89 页传输。中途断线没有部分写入，重连重试未重复导入。入库、上轨在同页与每次重开两种条件下分别撤销和重做。修复仅由重做历史持有的视频恢复时缺少缩略图的问题。核查了普通旧稿升级、恢复副本、旧版兼容另存、35 个面板分区和 8 个分类。
+- [桌面 CLI](../output/acceptance/ore-desktop.log)在临时目录验证重装、同版本重建、升级、回退和禁用状态。[脚本模型的 Harness 浏览器测试](../output/acceptance/harness.log)验证重复请求、过期版本、手动审核确认前零上传、自动模式批量写入及一次撤销和重做、取消，以及第二批失败重开后只补传缺少的 22 秒。
+- MP4 AAC 导出在 WebCodecs 可用时校准编码预延迟及尾部补齐，按统一采样时钟处理分块。修复此前 7 秒视频多出 82.667 毫秒、1 秒视频多出 66.667 毫秒的问题。FFprobe 核查容器、视频和音频时长。完整 PCM 解码分别得到 336,000 与 48,000 个采样点，每份都校验了首尾声音。7 秒样本另对照 WAV 的分窗相关性。结果限于实测的编码环境。
+
+### 内网字幕
+
+- [中英文短音频](../output/acceptance/speech/results.json)在指定语言及自动模式下共 4 次返回有效时序。服务直出中文与繁体参考一致，与简体有 11/27 字差异。英语忽略大小写及标点后与 75 字母参考一致。
+- 插件仅使用原内网服务识别。中文输出离线按 OpenCC 词组、单字转换为简体，预览、保存及导出 SRT 共用结果。中文界面的自动识别遇到假名或韩文保留原文。未改用户导入的字幕文件。姓名和混合语言仍需校对。
+- 两段 320 秒合成语音在隔离编辑器中经测试桥调用生产字幕客户端和真实内网服务。两段的分批交叠均为 2 秒，均通过重开后整批撤销及再次重开重做。[不同对白](../output/acceptance/final/long-varied/results.json)合并为 32 条，覆盖 32/32 个参考语音中点，字错率 13/348，约 3.74%。[重复对白](../output/acceptance/final/long/results.json)合并为 96 条，覆盖 96/96 个中点，字错率 101/864，约 11.69%。语音中点在字幕区间内只反映覆盖情况，字错率按文本编辑距离计算。未用真实用户视频评估。
+
+### 隔离与重跑记录
+
+上轮初次真实模型测试期间，日常 `~/.dsh/.credentials.yaml` 的修改时间发生变化，无法据此确定写入方或内容，未回写或恢复。后续 Web 测试启动器只读解析选定的模型引用，通过进程环境交给临时服务。macOS 沙箱禁止该服务读取日常 DSH 目录或写入用户主目录。复测出现访问受限的 `EACCES` 提示。桌面应用叠加外部沙箱时会导致 Chromium 无法初始化，改用自身的渲染器沙箱、独立 HOME、DSH_HOME、Electron 数据目录和测试代理，记录了非放行连接的代理失败提示。两条真实服务测试均核对了日常凭据文件的修改时间未变。
+
+首次并行包验收时，跟随测试在截图期间播完 3 秒素材而自然暂停。改用循环段保持连续播放并验证播放头范围。另一次并行运行在导入仍忙时提前等待「未保存」超时。现在先等编辑器完成解码，再断言未保存状态。两次失败记录均未计入通过结果。
+
+## 复跑
+
+基线 `1ed4ef8` 加工作区变更。DSH Runtime `0.4.0-rc.1`，插件开发版号 `0.1.4`。[包校验](../output/acceptance/package-proof.json)对照了 `dist`、本地归档及解包目录的文件树。归档 12 个文件，2,678,520 字节，SHA-256 为 `505e7bfc43d833c81301f9ab2bc215ab7caa8d588902e75ca0c3eac432cbfb69`。
+
+准备 Node、Chrome、Playwright、FFmpeg、ffprobe、macOS Harness CLI 及解包的 `DSH_RUNTIME_ROOT`。`OPENREEL_PACKAGE` 指向验收包解开的 package 目录，`ARCHIVE` 和 `PREVIOUS_PLUGIN` 分别指向归档和只读旧插件目录。检查失败时先保留日志，修复后再重跑。
+
+```sh
+npm run check
+npm run accept:operations
+npm run accept:package -- "$ARCHIVE" "$PREVIOUS_PLUGIN"
+npm run check:parity
+```
+
+以下命令产生真实模型或内网请求。只在已授权环境下使用合成素材执行。最后一行只核对已有证据。
+
+```sh
+export OPENREEL_ACCEPT_DIR=output/acceptance/final
+node test/accept-speech.mjs --live
+node test/accept-long.mjs --live --varied
+node test/accept-long.mjs --live
+node test/accept-live.mjs --live
+node test/accept-live.mjs --live --batch
+node test/accept-live.mjs --live --three
+node test/accept-desktop.mjs --live
+npm run check:parity -- --live
+```
+
+验收包、截图、视频和运行日志留在本机的 `output/`，未纳入 Git。逐项入口与参数、验收矩阵及本记录保存在 `docs/`。

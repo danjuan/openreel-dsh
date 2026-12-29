@@ -733,7 +733,7 @@ export const InspectorPanel: React.FC = () => {
                 <CaptionsTab
                   clipId={clipId}
                   onImport={event => importCaptionFile(event.currentTarget, {
-                    sourceClipId: selectedTimelineClip?.id, maxWordsPerLine: captionWordsPerLine,
+                    sourceClipId: selectedTimelineClip?.id, maxWordsPerLine: captionWordsPerLine, timeBase: "clip",
                   })}
                   captionWordsPerLine={captionWordsPerLine}
                   onCaptionWordsPerLineChange={setCaptionWordsPerLine}

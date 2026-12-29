@@ -240,6 +240,28 @@ describe("ActionExecutor grouped generated IDs", () => {
 });
 
 describe("ActionExecutor transform/update", () => {
+  it("undoes the first edit of optional inspector fields, including on a second undo after redo", async () => {
+    const executor = new ActionExecutor();
+    const project = makeProjectWithClip();
+    const before = JSON.stringify(project.timeline);
+    const transform = {
+      borderRadius: 18, fitMode: "cover" as const, perspective: 400,
+      rotate3d: { x: 35, y: 0, z: 0 }, transformStyle: "preserve-3d" as const,
+      crop: { x: 10, y: 20, width: 100, height: 200 },
+    };
+    const result = await executor.execute({
+      id: "optional", type: "transform/update", params: { clipId: "c1", transform }, timestamp: Date.now(),
+    }, project);
+    expect(result.success).toBe(true);
+    expect(project.timeline.tracks[0].clips[0].transform).toMatchObject(transform);
+    expect((await executor.undo(project)).success).toBe(true);
+    expect(JSON.stringify(project.timeline)).toBe(before);
+    expect((await executor.redo(project)).success).toBe(true);
+    expect(project.timeline.tracks[0].clips[0].transform).toMatchObject(transform);
+    expect((await executor.undo(project)).success).toBe(true);
+    expect(JSON.stringify(project.timeline)).toBe(before);
+  });
+
   it("deep-merges a partial axis (does not drop the other) and round-trips", async () => {
     const executor = new ActionExecutor();
     const project = makeProjectWithClip();
@@ -1048,13 +1070,13 @@ describe("ActionExecutor effect actions", () => {
       {
         id: "ef-3",
         type: "effect/update",
-        params: { clipId: "c1", effectId: "fx1", params: { value: 25 } },
+        params: { clipId: "c1", effectId: "fx1", params: { value: 25, extra: 2 } },
         timestamp: Date.now(),
       } as unknown as Action,
       project,
     );
     expect(project.timeline.tracks[0].clips[0].effects[0].params).toEqual({
-      value: 25,
+      value: 25, extra: 2,
     });
 
     await executor.undo(project);
@@ -1158,13 +1180,13 @@ describe("ActionExecutor audio effect actions", () => {
       {
         id: "aue-1",
         type: "audio/updateEffect",
-        params: { clipId: "c1", effectId: "aef1", params: { gain: 9 } },
+        params: { clipId: "c1", effectId: "aef1", params: { gain: 9, extra: 2 } },
         timestamp: Date.now(),
       } as unknown as Action,
       project,
     );
     expect(project.timeline.tracks[0].clips[0].audioEffects[0].params).toEqual({
-      gain: 9,
+      gain: 9, extra: 2,
     });
 
     await executor.execute(

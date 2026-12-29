@@ -2,6 +2,8 @@ import type { Review } from "../../../../../src/edits/index.js";
 import { usesChinesePiEditorCopy as zh } from "../pi/editor-copy-runtime";
 
 export interface Call {
+  // Derived from the current owner message by the host, never from tool input.
+  captionIntent?: string;
   signal: AbortSignal;
   deadline: number;
   isActive: () => Promise<boolean>;
@@ -18,6 +20,12 @@ export function confirmRemoval(review: Review, call: Call): Promise<boolean> {
       seconds(review.startTime + review.duration)].join(" · "));
     for (const item of review.shifted) {
       text("p", item.name + "  " + seconds(item.from) + " → " + seconds(item.to));
+    }
+    if (review.removedCaptions) {
+      text("p", zh() ? `同时删除 ${review.removedCaptions} 条绑定字幕。` : `Remove ${review.removedCaptions} linked captions.`);
+    }
+    if (review.shiftedCaptions) {
+      text("p", zh() ? `同时移动 ${review.shiftedCaptions} 条绑定字幕。` : `Move ${review.shiftedCaptions} linked captions.`);
     }
     text("small", zh() ? "原始素材会保留。" : "The source file will be kept.");
   });

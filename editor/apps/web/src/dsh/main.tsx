@@ -12,6 +12,7 @@ import { ToastContainer } from "../components/Toast";
 import { initCustomFonts } from "../components/editor/inspector/font-options";
 import { usesChinesePiEditorCopy as zh } from "../pi/editor-copy-runtime";
 import { createSession } from "./session";
+import { createAgentEditor } from "./agent-editor";
 import type { Session } from "./storage";
 import type { Call } from "./review";
 import { CloudCaptions } from "./CloudCaptions";
@@ -20,7 +21,7 @@ import type { CaptionBridge } from "./caption-batches";
 type Editor = Awaited<ReturnType<typeof createSession>>;
 
 function Workbench({ editor }: { editor: Editor }) {
-  const { dirty, busy, revision, recoveryDetails, captionReview } = useSyncExternalStore(editor.subscribe, editor.getState);
+  const { dirty, busy, revision, recoveryDetails, captionReview, captionProgress } = useSyncExternalStore(editor.subscribe, editor.getState);
   const recovery = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!recoveryDetails || !recovery.current) return;
@@ -31,7 +32,15 @@ function Workbench({ editor }: { editor: Editor }) {
     <main className="pi-draft-editor" inert={busy || undefined} aria-busy={busy}>
       <EditorInterface draft={{ dirty, busy, revision, pickFiles: editor.pickFiles, save: editor.save, saveLegacy: editor.saveLegacy, reload: editor.reload }} />
     </main>
-    {captionReview && <CloudCaptions review={captionReview} dirty={dirty} />}
+    {captionProgress && <div className="dsh-caption-progress" role="status">
+      <span>{captionProgress.saving
+        ? (zh() ? "正在添加字幕…" : "Adding captions…")
+        : (zh() ? "正在识别字幕" : "Transcribing")} · {captionProgress.completedClips}/{captionProgress.totalClips}
+        {captionProgress.totalBatches > captionProgress.totalClips &&
+          ` · ${captionProgress.completedBatches}/${captionProgress.totalBatches} ${zh() ? "分段" : "parts"}`}</span>
+      {!captionProgress.saving && <button onClick={captionProgress.cancel}>{zh() ? "取消" : "Cancel"}</button>}
+    </div>}
+    {captionReview && <CloudCaptions key={captionReview.jobId ?? captionReview.clip.id} review={captionReview} dirty={dirty} />}
     {recoveryDetails && <dialog ref={recovery} className="dsh-review" aria-labelledby="recovery-title"
       onCancel={event => event.preventDefault()}>
       <h2 id="recovery-title">{zh() ? "发现未保存的修改" : "Unsaved edits found"}</h2>
@@ -53,6 +62,7 @@ function Workbench({ editor }: { editor: Editor }) {
 
 const root = createRoot(document.getElementById("root")!);
 let active: Editor | undefined;
+let agent: ReturnType<typeof createAgentEditor> | undefined;
 let started = false;
 let closed = false;
 const api = {
@@ -63,18 +73,21 @@ const api = {
     const editor = await createSession(scope);
     if (closed) return editor.dispose();
     active = editor;
+    agent = createAgentEditor(editor);
     root.render(<AstryxProvider><Workbench editor={editor} /></AstryxProvider>);
   },
   setCaptionBridge(bridge: CaptionBridge) {
     active?.setCaptionBridge(bridge);
   },
   async execute(command: unknown, call: Call) {
-    if (!active || closed) throw new Error("Open the video editing panel first.");
-    return active.execute(command, call);
+    if (!agent || closed) throw new Error("Open the video editing panel first.");
+    return agent.execute(command, call);
   },
   dispose() {
     if (closed) return;
     closed = true;
+    agent?.dispose();
+    agent = undefined;
     active?.dispose();
     root.unmount();
     active = undefined;

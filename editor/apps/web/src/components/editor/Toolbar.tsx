@@ -1,5 +1,6 @@
 import { assertPiVisualExportAvailable } from "../../pi/pi-legacy-visuals";
-import React, { useCallback, useState, useEffect, useMemo } from "react";
+import { withoutAudioPreview } from "../../dsh/draft";
+import React, { useCallback, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   X,
   Settings,
@@ -24,7 +25,8 @@ import {
 import { ExportDialog } from "./ExportDialog";
 import { exportLimitNote, exportSummary, quickExportPlans, type QuickVideoPreset } from "../../services/quick-export";
 import { deriveSourceExportMatch } from "../../services/export-source-match";
-import { useExportRunner, extForFormat, exportFilename, writeBlobToWritable } from "../../services/export-runner";
+import { useExportRunner, extForFormat, exportFilename, writeBlobToWritable,
+  registerExporter, type ExportOutcome } from "../../services/export-runner";
 import { HistoryPanel } from "./inspector/HistoryPanel";
 import { DraftMenu } from "./ProjectSwitcher";
 import { Icon } from "@/icons/Icon";
@@ -49,6 +51,7 @@ export interface DraftControls {
 
 export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
   const { project } = useProjectStore();
+  const outputProject = useMemo(() => withoutAudioPreview(project), [project]);
   const { dirty, busy, revision } = draft;
   const status = dirty ? (zh() ? "未保存" : "Unsaved") : revision
     ? (zh() ? "已保存" : "Saved") : (zh() ? "新草稿" : "New draft");
@@ -71,7 +74,7 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
     failExport,
     cancel: handleCancelExport,
     resetError,
-  } = useExportRunner({ project });
+  } = useExportRunner({ project: outputProject });
 
   const locked = busy || exportState.isExporting;
   const [deviceProfile, setDeviceProfile] = useState<DeviceProfile | null>(null);
@@ -108,13 +111,18 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
     return estimates;
   }, [isExportOpen, deviceProfile, plans, duration]);
 
+  const running = useRef(false);
   const handleExport = useCallback(
-    async (type: ExportType) => {
+    async (type: ExportType | VideoExportSettings, external?: AbortSignal): Promise<ExportOutcome> => {
+      if (locked || running.current || useUIStore.getState().exportState.isExporting) throw new Error("Export is busy.");
+      if (external?.aborted) return "cancelled";
+      running.current = true;
       setIsExportOpen(false);
-
+      setIsExportDialogOpen(false);
       try {
         if (type !== "wav") assertPiVisualExportAvailable(project);
         const signal = beginExport();
+        external?.addEventListener("abort", handleCancelExport, { once: true });
         if (type === "wav") {
           const engine = getExportEngine();
           await engine.initialize();
@@ -127,7 +135,7 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
             bitDepth: 24,
           };
 
-          const generator = engine.exportAudio(project, audioSettings);
+          const generator = engine.exportAudio(outputProject, audioSettings);
           let finalResult: ExportResult | undefined;
 
           while (true) {
@@ -148,50 +156,32 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
             throw new Error(finalResult?.error?.message || "Export failed");
           }
         } else {
-          const writable = await showSavePicker(exportFilename(project.name, "mp4"), "mp4");
-          await runExport(plans[type].settings, "mp4", writable);
+          const settings = typeof type === "string" ? plans[type].settings
+            : resolveWebCodecsExportLimits(type, duration).settings;
+          const ext = extForFormat(settings.format);
+          const writable = await showSavePicker(exportFilename(project.name, ext), ext);
+          const needsUpscaling = settings.width > project.settings.width || settings.height > project.settings.height;
+          await runExport({
+            ...settings, upscaling: settings.upscaling?.enabled && needsUpscaling ? settings.upscaling : undefined,
+          }, ext, writable);
         }
 
         finishExportSoon();
+        return "download_started";
       } catch (error) {
         failExport(error);
+        return external?.aborted || (error instanceof Error || error instanceof DOMException) &&
+          error.name === "AbortError" ? "cancelled" : "failed";
+      } finally {
+        external?.removeEventListener("abort", handleCancelExport);
+        running.current = false;
       }
     },
-    [project, plans, runExport, showSavePicker, beginExport, reportProgress, markComplete, finishExportSoon, failExport],
+    [locked, project, outputProject, plans, duration, runExport, showSavePicker, beginExport, reportProgress, markComplete,
+      finishExportSoon, failExport, handleCancelExport],
   );
 
-  const handleCustomExport = useCallback(
-    async (requested: VideoExportSettings) => {
-      setIsExportDialogOpen(false);
-
-      try {
-        assertPiVisualExportAvailable(project);
-        const { settings } = resolveWebCodecsExportLimits(requested, duration);
-        const ext = extForFormat(settings.format);
-        beginExport();
-        const writable = await showSavePicker(exportFilename(project.name, ext), ext);
-
-        const needsUpscaling =
-          settings.width > project.settings.width ||
-          settings.height > project.settings.height;
-
-        const exportSettings: Partial<VideoExportSettings> = {
-          ...settings,
-          upscaling:
-            settings.upscaling?.enabled && needsUpscaling
-              ? settings.upscaling
-              : undefined,
-        };
-
-        await runExport(exportSettings, ext, writable);
-
-        finishExportSoon();
-      } catch (error) {
-        failExport(error);
-      }
-    },
-    [project, duration, runExport, showSavePicker, beginExport, finishExportSoon, failExport],
-  );
+  useLayoutEffect(() => registerExporter(project, handleExport), [project, handleExport]);
 
 
   const mainSummary = [exportSummary(plans.mp4.settings), exportLimitNote(plans.mp4)]
@@ -364,7 +354,7 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
       <ExportDialog
         isOpen={!busy && isExportDialogOpen}
         onClose={() => setIsExportDialogOpen(false)}
-        onExport={handleCustomExport}
+        onExport={handleExport}
         duration={duration}
         projectWidth={project.settings?.width ?? 1920}
         projectHeight={project.settings?.height ?? 1080}

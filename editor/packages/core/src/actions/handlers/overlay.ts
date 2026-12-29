@@ -48,8 +48,10 @@ export function makeOverlayHandlers(
         : err(`${prefix}/create requires a clip with an id`);
     },
     apply(action: Action, project: Project): void {
-      const clip = (action.params as { clip: OverlayItem }).clip;
-      setOverlays(project, field, [...getOverlays(project, field), clip]);
+      const { clip, position } = action.params as { clip: OverlayItem; position?: number };
+      const next = [...getOverlays(project, field)];
+      next.splice(position ?? next.length, 0, clip);
+      setOverlays(project, field, next);
     },
     invert(action: Action): Action | null {
       const clip = (action.params as { clip: OverlayItem }).clip;
@@ -71,15 +73,16 @@ export function makeOverlayHandlers(
         : err(`${prefix} clip not found: ${String(clipId)}`);
     },
     apply(action: Action, project: Project): void {
-      const { clipId, updates } = action.params as {
+      const { clipId, updates, replace } = action.params as {
         clipId: string;
         updates: Record<string, unknown>;
+        replace?: boolean;
       };
       setOverlays(
         project,
         field,
         getOverlays(project, field).map((c) =>
-          c.id === clipId ? { ...c, ...updates } : c,
+          c.id === clipId ? { ...(replace ? { id: clipId } : c), ...updates } : c,
         ),
       );
     },
@@ -93,7 +96,7 @@ export function makeOverlayHandlers(
         type: `${prefix}/update`,
         id: `inverse-${action.id}`,
         timestamp: Date.now(),
-        params: { clipId, updates: { ...prior } },
+        params: { clipId, updates: { ...prior }, replace: true },
       };
     },
   };
@@ -124,7 +127,7 @@ export function makeOverlayHandlers(
         type: `${prefix}/create`,
         id: `inverse-${action.id}`,
         timestamp: Date.now(),
-        params: { clip: { ...prior } },
+        params: { clip: { ...prior }, position: getOverlays(projectBefore, field).indexOf(prior) },
       };
     },
   };

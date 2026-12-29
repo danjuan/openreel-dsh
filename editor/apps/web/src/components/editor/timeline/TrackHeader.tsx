@@ -54,7 +54,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = ({
   const groupCandidates = project.timeline.tracks.filter(
     (candidate) =>
       candidate.id !== track.id &&
-      candidate.groupId !== track.groupId,
+      (!track.groupId || candidate.groupId !== track.groupId),
   );
 
   const handleRemoveTrack = async () => {

@@ -1,3 +1,4 @@
+import { usePreviewOption } from "../../dsh/preview-options";
 import { IncomingPlayback, PlaybackDecoder, compositionTime, type PlaybackResource } from "./preview/playback-decoder";
 import { playbackProject } from "../../stores/project/media-jobs";
 import { drawTransitionComposition, type PreviewFrameProvider } from "./preview/transition-composition";
@@ -711,19 +712,19 @@ export const Preview: React.FC = () => {
     motionRendererRef.current = null;
   }, []);
 
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = usePreviewOption("isMuted");
   const [isRenderBridgeReady, setIsRenderBridgeReady] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0, left: 0, top: 0 });
   const [videoAreaSize, setVideoAreaSize] = useState({ width: 0, height: 0 });
   const [isMaximized, setIsMaximized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState(1);
+  const [zoomLevel, setZoomLevel] = usePreviewOption("zoomLevel");
   const [showZoomMenu, setShowZoomMenu] = useState(false);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
   const [showAspectMenu, setShowAspectMenu] = useState(false);
-  const [showCompositionGrid, setShowCompositionGrid] = useState(false);
-  const [showSafeMargins, setShowSafeMargins] = useState(false);
-  const [canvasSnappingEnabled, setCanvasSnappingEnabled] = useState(true);
+  const [showCompositionGrid, setShowCompositionGrid] = usePreviewOption("showCompositionGrid");
+  const [showSafeMargins, setShowSafeMargins] = usePreviewOption("showSafeMargins");
+  const [canvasSnappingEnabled, setCanvasSnappingEnabled] = usePreviewOption("canvasSnappingEnabled");
 
   const ZOOM_OPTIONS = [
     { label: "50%", value: 0.5 },
@@ -1025,6 +1026,20 @@ export const Preview: React.FC = () => {
   );
   const beginHistoryGroup = useProjectStore((state) => state.beginHistoryGroup);
   const endHistoryGroup = useProjectStore((state) => state.endHistoryGroup);
+  const dragCommit = useRef<ReturnType<typeof updateClipTransform> | null>(null);
+  useEffect(() => {
+    if (interactionMode === "none" || interactionTargetType === "text-clip" || interactionTargetType === "shape-clip") return;
+    // Frame callbacks and the last mouseup write belong to the same gesture,
+    // even if the pointer pauses longer than history's rapid-update window.
+    const { actionHistory } = useProjectStore.getState();
+    actionHistory.beginGroup("Transform clip on canvas");
+    return () => {
+      const finish = () => actionHistory.endGroup();
+      if (dragCommit.current) void dragCommit.current.then(finish, finish);
+      else finish();
+      dragCommit.current = null;
+    };
+  }, [interactionMode, interactionTargetType]);
   const updateSettings = useProjectStore((state) => state.updateSettings);
   const timelineTracks = project.timeline.tracks;
   const settings = project.settings;
@@ -1231,6 +1246,7 @@ export const Preview: React.FC = () => {
 
   useEffect(() => {
     rateRef.current = playbackRate;
+    audioGraphRef.current?.setPreviewRate(playbackRate);
   }, [playbackRate]);
 
   useEffect(() => {
@@ -2432,6 +2448,50 @@ export const Preview: React.FC = () => {
   [keyedTimeline, timelineTracks, mediaClipHasVisual, canUseNativeVideoPlayback]);
   const rendererRef = usePreviewRenderer(canvasRef, previewRes, needsCompositor);
 
+  const loopEnabled = useTimelineStore(state => state.loopEnabled);
+  const loopStart = useTimelineStore(state => state.loopStart);
+  const loopEnd = Math.min(useTimelineStore(state => state.loopEnd), actualEndTime);
+  const looping = useRef(false);
+  useEffect(() => {
+    if (!isPlaying || !loopEnabled || loopStart >= loopEnd) return;
+    // Native video and the compositor both sample this clock. Its wrapped
+    // time also invalidates audio already scheduled beyond the loop boundary.
+    const clock = getMasterClock();
+    const syncAudio = (time: number) => {
+      const audio = audioGraphRef.current;
+      if (!audio) return;
+      audio.stopScheduler();
+      audio.seekTo(time);
+      audio.startScheduler(getAudioClipsForScheduler);
+    };
+    let last = clock.isPlaying ? clock.currentTime : startPositionRef.current;
+    if (last < loopStart || last >= loopEnd) {
+      last = startPositionRef.current = loopStart;
+      setPlayheadPosition(loopStart);
+      if (clock.isPlaying) {
+        clock.seek(loopStart);
+        syncAudio(loopStart);
+      }
+    }
+    looping.current = true;
+    clock.setLoop(true, loopStart, loopEnd);
+    const unsubscribe = clock.subscribe({
+      onTimeUpdate(time) {
+        if (time < last && clock.isPlaying) syncAudio(time);
+        last = time;
+      },
+    });
+    return () => {
+      unsubscribe();
+      looping.current = false;
+      // Removing a loop must resume from the visible frame, not from the
+      // total wall time accumulated over all previous iterations.
+      const time = clock.currentTime;
+      clock.setLoop(false);
+      if (clock.isPlaying) clock.seek(time);
+    };
+  }, [isPlaying, loopEnabled, loopStart, loopEnd, getAudioClipsForScheduler, setPlayheadPosition]);
+
   // Start native video playback using hardware-accelerated video elements (handles multiple clips)
   const startNativeVideoPlayback = useCallback(
     async (
@@ -2556,6 +2616,7 @@ export const Preview: React.FC = () => {
         audioGraphRef.current = getRealtimeAudioGraph();
       }
       const audioGraph = audioGraphRef.current;
+      audioGraph.setPreviewRate(rateRef.current);
       audioGraph.setPreviewMuted(isMuted);
 
       const tracksWithAudio = timelineTracks.filter(
@@ -3051,7 +3112,7 @@ export const Preview: React.FC = () => {
     let stopCompositing: (() => void) | undefined;
     let nativeCleanup: ((preserveCaches?: boolean) => void) | null = null;
 
-    if (startPositionRef.current >= actualEndTime - 0.001) {
+    if (!looping.current && startPositionRef.current >= actualEndTime - 0.001) {
       startPositionRef.current = 0;
       setPlayheadPosition(0);
     }
@@ -3237,6 +3298,7 @@ export const Preview: React.FC = () => {
         audioGraphRef.current = getRealtimeAudioGraph();
       }
       const audioGraph = audioGraphRef.current;
+      audioGraph.setPreviewRate(rateRef.current);
       audioGraph.setPreviewMuted(isMuted);
 
       const tracksWithAudio = timelineTracksRef.current.filter(
@@ -3371,6 +3433,10 @@ export const Preview: React.FC = () => {
           if (!hasAnyContentAtPlayhead) {
             await beforePresent();
             if (!isActive || !masterClock.isPlaying) return;
+            if (looping.current) {
+              fillPreviewBackground(mainCtx, currentPlayhead, canvas.width, canvas.height);
+              return;
+            }
             const nextClipTime = findNextClipStartTime(currentPlayhead);
             const nextTextTime = findNextTextClipStartTime(currentPlayhead);
             const nextShapeTime = findNextShapeClipStartTime(currentPlayhead);
@@ -4478,7 +4544,7 @@ export const Preview: React.FC = () => {
       e.preventDefault();
 
       const clip = selectedClip || clipAtPlayhead;
-      if (!clip) return;
+      if (!clip || useProjectStore.getState().getTrack(clip.trackId)?.locked) return;
 
       const transform = clip.transform || {
         position: { x: 0, y: 0 },
@@ -4511,7 +4577,7 @@ export const Preview: React.FC = () => {
       e.preventDefault();
 
       const clip = selectedClip || clipAtPlayhead;
-      if (!clip) return;
+      if (!clip || useProjectStore.getState().getTrack(clip.trackId)?.locked) return;
 
       const transform = clip.transform || {
         position: { x: 0, y: 0 },
@@ -5028,7 +5094,7 @@ export const Preview: React.FC = () => {
             now - lastStoreUpdateRef.current >= STORE_UPDATE_THROTTLE_MS
           ) {
             lastStoreUpdateRef.current = now;
-            updateClipTransform(
+            dragCommit.current = updateClipTransform(
               pendingTransformRef.current.clipId,
               pendingTransformRef.current.transform,
             );
@@ -5065,6 +5131,7 @@ export const Preview: React.FC = () => {
         pendingTransformRef.current.clipId,
         pendingTransformRef.current.transform,
       );
+      dragCommit.current = transformCommit;
       pendingTransformRef.current = null;
     }
     setInteractionTargetType(null);
@@ -5119,6 +5186,7 @@ export const Preview: React.FC = () => {
             pendingTransformRef.current.clipId,
             pendingTransformRef.current.transform,
           );
+          dragCommit.current = transformCommit;
           pendingTransformRef.current = null;
         }
         if (rafIdRef.current) {
@@ -5199,12 +5267,12 @@ export const Preview: React.FC = () => {
           console.error("Error exiting fullscreen:", err);
         });
     }
-  }, []);
+  }, [setZoomLevel]);
 
   const handleMaximize = useCallback(() => {
     setZoomLevel(1);
     setIsMaximized((prev) => !prev);
-  }, []);
+  }, [setZoomLevel]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -5595,7 +5663,7 @@ export const Preview: React.FC = () => {
               <Button
                 label={lockAspectRatio ? "Unlock aspect ratio" : "Lock aspect ratio"}
                 variant="ghost"
-                className={`absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 text-[10px] rounded pointer-events-auto transition-colors ${
+                className={`absolute -top-8 left-1/2 -translate-x-1/2 will-change-transform px-2 py-1 text-[10px] rounded pointer-events-auto transition-colors ${
                   lockAspectRatio
                     ? "bg-cyan-500 text-white"
                     : "bg-background-tertiary text-text-secondary border border-border hover:bg-background-elevated"

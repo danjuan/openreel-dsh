@@ -234,7 +234,7 @@ export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
                   fill: {
                     ...style.fill,
                     type: "shader",
-                    opacity: style.fill?.opacity || 1,
+                    opacity: style.fill?.opacity ?? 1,
                     shader,
                   },
                 });
@@ -245,7 +245,7 @@ export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
                   ...style.fill,
                   type: "solid",
                   color: style.fill?.color || "#14b8a6",
-                  opacity: style.fill?.opacity || 1,
+                  opacity: style.fill?.opacity ?? 1,
                 },
               });
             }}
@@ -262,7 +262,7 @@ export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
                   fill: {
                     ...style.fill,
                     type: "shader",
-                    opacity: style.fill?.opacity || 1,
+                    opacity: style.fill?.opacity ?? 1,
                     shader,
                   },
                 })
@@ -278,7 +278,7 @@ export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
                     ...style.fill,
                     color,
                     type: "solid",
-                    opacity: style.fill?.opacity || 1,
+                    opacity: style.fill?.opacity ?? 1,
                   },
                 })
               }
@@ -286,7 +286,7 @@ export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
           )}
           <SliderField
             label="Opacity"
-            value={(style.fill?.opacity || 1) * 100}
+            value={(style.fill?.opacity ?? 1) * 100}
             onChange={(opacity) =>
               handleStyleChange({
                 fill: {
@@ -316,8 +316,8 @@ export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
                 stroke: {
                   ...style.stroke,
                   color,
-                  width: style.stroke?.width || 2,
-                  opacity: style.stroke?.opacity || 1,
+                  width: style.stroke?.width ?? 2,
+                  opacity: style.stroke?.opacity ?? 1,
                 },
               })
             }
@@ -331,7 +331,7 @@ export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
                   ...style.stroke,
                   width,
                   color: style.stroke?.color || "#1d4ed8",
-                  opacity: style.stroke?.opacity || 1,
+                  opacity: style.stroke?.opacity ?? 1,
                 },
               })
             }
@@ -347,8 +347,8 @@ export const ShapeSection: React.FC<ShapeSectionProps> = ({ clipId }) => {
                   ...style.stroke,
                   dashArray,
                   color: style.stroke?.color || "#1d4ed8",
-                  width: style.stroke?.width || 2,
-                  opacity: style.stroke?.opacity || 1,
+                  width: style.stroke?.width ?? 2,
+                  opacity: style.stroke?.opacity ?? 1,
                 },
               })
             }

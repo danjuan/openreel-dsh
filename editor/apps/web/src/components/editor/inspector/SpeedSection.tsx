@@ -9,6 +9,7 @@ import { RotateCcw, Sparkles } from "@/icons/lucide-compat";
 import type { Clip } from "@openreel/core";
 import { SPEED_MIN, SPEED_MAX } from "@openreel/core";
 import { useProjectStore } from "../../../stores/project-store";
+import { setSmoothSlowMotion } from "../../../stores/project/smooth-slow-motion";
 import { MockToggle } from "./shell/InspectorControls";
 
 interface SpeedSectionProps {
@@ -28,7 +29,6 @@ const SPEED_PRESETS = [
 ];
 
 export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
-  const { project } = useProjectStore();
   const currentSpeed = clip.speed ?? 1;
   const isReversed = clip.reversed ?? false;
 
@@ -142,23 +142,7 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
             <MockToggle
               ariaLabel="Smooth Slow Motion"
               checked={clip.smoothSlowMo ?? false}
-              onChange={(checked) => {
-                const tracks = project.timeline.tracks.map((track) => {
-                  const clipIndex = track.clips.findIndex((c) => c.id === clip.id);
-                  if (clipIndex === -1) return track;
-                  const updatedClip = { ...track.clips[clipIndex], smoothSlowMo: checked };
-                  const newClips = [...track.clips];
-                  newClips[clipIndex] = updatedClip;
-                  return { ...track, clips: newClips };
-                });
-                useProjectStore.setState({
-                  project: {
-                    ...project,
-                    timeline: { ...project.timeline, tracks },
-                    modifiedAt: Date.now(),
-                  },
-                });
-              }}
+              onChange={(checked) => setSmoothSlowMotion(clip.id, checked)}
             />
           </div>
           {clip.smoothSlowMo && (
@@ -173,26 +157,7 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
                   { label: "Medium", value: "medium" },
                   { label: "High (slower)", value: "high" },
                 ]}
-                onChange={(value) => {
-                  const tracks = project.timeline.tracks.map((track) => {
-                    const clipIndex = track.clips.findIndex((c) => c.id === clip.id);
-                    if (clipIndex === -1) return track;
-                    const updatedClip = {
-                      ...track.clips[clipIndex],
-                      interpolationQuality: value as "low" | "medium" | "high",
-                    };
-                    const newClips = [...track.clips];
-                    newClips[clipIndex] = updatedClip;
-                    return { ...track, clips: newClips };
-                  });
-                  useProjectStore.setState({
-                    project: {
-                      ...project,
-                      timeline: { ...project.timeline, tracks },
-                      modifiedAt: Date.now(),
-                    },
-                  });
-                }}
+                onChange={(value) => setSmoothSlowMotion(clip.id, true, value as Clip["interpolationQuality"])}
               />
               <Text type="supporting" color="secondary" className="text-[10px]">
                 Uses optical flow to generate smooth in-between frames

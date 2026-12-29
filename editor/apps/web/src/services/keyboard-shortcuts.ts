@@ -564,6 +564,17 @@ class KeyboardShortcutsManager {
     };
   }
 
+  availableCommands() {
+    return this.getAllShortcuts().filter(s => this.isListening && s.enabled && this.handlers.get(s.action)?.size);
+  }
+
+  invokeCommand(action: string) {
+    if (!this.availableCommands().some(s => s.action === action)) {
+      throw new Error("Shortcut unavailable for the current editor.");
+    }
+    this.executeAction(action, new KeyboardEvent("keydown"));
+  }
+
   getShortcut(id: string): ShortcutDefinition | undefined {
     return this.shortcuts.get(id);
   }

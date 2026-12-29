@@ -16,7 +16,7 @@ export interface EncoderBackend {
     timestampSec: number,
     durationSec: number,
   ): Promise<void>;
-  addAudioBuffer(buffer: AudioBuffer): Promise<void>;
+  addAudioBuffer(buffer: AudioBuffer, timelineDuration: number): Promise<void>;
   closeAudio(): void | Promise<void>;
   getBytesWritten(): number;
   finalize(): Promise<void>;

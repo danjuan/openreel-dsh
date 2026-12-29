@@ -967,7 +967,7 @@ export class ExportEngine {
         continue;
       }
 
-      await backend.addAudioBuffer(audioBuffer);
+      await backend.addAudioBuffer(audioBuffer, timelineDuration);
 
       // Yield between chunks so the browser can reclaim the previous buffer
       // before the next long-running render starts.

@@ -48,7 +48,7 @@ export interface ProjectStoreHelpers {
     clipId: string,
     before: { id: string } | undefined,
   ): void;
-  syncOverlayEnginesFromProject(): void;
+  syncOverlayEnginesFromProject(project?: Project): void;
 }
 
 export function createProjectStoreHelpers(
@@ -153,13 +153,13 @@ export function createProjectStoreHelpers(
       type: `${prefix}/update`,
       id: actionId,
       timestamp: Date.now(),
-      params: { clipId, updates: after },
+      params: { clipId, updates: after, replace: true },
     };
     const inverse: Action = {
       type: `${prefix}/update`,
       id: `inverse-${actionId}`,
       timestamp: Date.now(),
-      params: { clipId, updates: before ? cloneClipSnapshot(before) : {} },
+      params: { clipId, updates: before ? cloneClipSnapshot(before) : {}, replace: !!before },
     };
     const list = overlayList(project, field);
     const next = list.some((c) => c.id === clipId)
@@ -202,7 +202,7 @@ export function createProjectStoreHelpers(
           type: `${prefix}/create`,
           id: `inverse-${actionId}`,
           timestamp: Date.now(),
-          params: { clip: cloneClipSnapshot(before) },
+          params: { clip: cloneClipSnapshot(before), position: overlayList(project, field).findIndex(item => item.id === clipId) },
         }
       : null;
     const nextProject = {
@@ -223,8 +223,7 @@ export function createProjectStoreHelpers(
     actionExecutor.getHistory().push(action, inverse);
   };
 
-  const syncOverlayEnginesFromProject = (): void => {
-    const { project } = get();
+  const syncOverlayEnginesFromProject = (project = get().project): void => {
     useEngineStore
       .getState()
       .getTitleEngine()

@@ -3,6 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { extractCaptionAudio, extractCaptionBatch, planCaptionBatches } from "./caption-audio";
 import { generateCaptions, matchesTask, validTask, type CaptionTask, type CaptionReview } from "./caption-batches";
 import { captionBatchCount } from "./caption-limits";
+import { captionText } from "./caption-script";
+import { piEditorLocale, setPiEditorLocale } from "../pi/editor-copy-runtime";
+import { TSPhrases } from "./opencc-ts.json";
 
 vi.mock("./caption-audio", async original => ({
   ...await original<typeof import("./caption-audio")>(),
@@ -42,6 +45,37 @@ function fixture(seconds = 320) {
   const run = (config = settings) => generateCaptions(review, config, review.language, saved, vi.fn());
   return { run, review, transcribe, controller, checkpoint: () => saved! };
 }
+
+it("uses simplified Chinese for both preview and SRT without changing timing or a user's file", async () => {
+  const { run, transcribe } = fixture(30);
+  const raw = { cues: [{ ...reply.cues[0], text: "歡迎來到視頻剪輯測試，乾隆。OpenReel" }],
+    srt: reply.srt.replace("你好", "歡迎來到視頻剪輯測試，乾隆。OpenReel") };
+  transcribe.mockResolvedValue(raw);
+  const result = await run();
+  const text = "欢迎来到视频剪辑测试，乾隆。OpenReel";
+  expect(result.cues).toEqual([{ ...reply.cues[0], text }]);
+  expect(result.srt).toBe(reply.srt.replace("你好", text));
+  expect(raw.srt).toContain("視頻");
+});
+
+it("keeps auto conversion scoped to the Chinese interface and avoids kana and Hangul", () => {
+  const locale = piEditorLocale();
+  const raw = "視頻測試";
+  try {
+    setPiEditorLocale("zh-CN");
+    expect(captionText("auto", raw)(raw)).toBe("视频测试");
+    for (const suffix of ["こんにちは", "テスト", "자막"]) {
+      expect(captionText("auto", raw + suffix)(raw)).toBe(raw);
+    }
+    expect(captionText("en", raw)(raw)).toBe(raw);
+    setPiEditorLocale("en");
+    expect(captionText("auto", raw)(raw)).toBe(raw);
+    expect(captionText("zh", raw)(raw)).toBe("视频测试");
+    expect(TSPhrases.split("|").every(entry => /^[\p{Script=Han}]+ /u.test(entry))).toBe(true);
+  } finally {
+    setPiEditorLocale(locale);
+  }
+});
 
 it("preserves the original SRT and skips task storage up to and including five minutes", async () => {
   const { run, review, transcribe } = fixture(300);

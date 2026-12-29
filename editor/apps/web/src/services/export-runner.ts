@@ -17,6 +17,19 @@ export interface ExportRunnerState {
 }
 
 export type ExportContainer = "mp4" | "webm" | "mov" | "wav";
+export type ExportOutcome = "download_started" | "cancelled" | "failed";
+
+// Each editor is in its own iframe. Bind the toolbar encoder to its current
+// project so an old or unmounted toolbar can never service a later request.
+type ExportAction = (settings: VideoExportSettings | "wav", signal: AbortSignal) => Promise<ExportOutcome>;
+const exporters = new WeakMap<Project, ExportAction>();
+export function registerExporter(project: Project, run: ExportAction) {
+  exporters.set(project, run);
+  return () => { if (exporters.get(project) === run) exporters.delete(project); };
+}
+export function getExporter(project: Project) {
+  return exporters.get(project);
+}
 
 const MIME_BY_EXT: Record<string, string> = {
   mp4: "video/mp4",
@@ -211,6 +224,7 @@ async function createOpfsDownloadWritable(
 function createBufferedDownloadWritable(
   filename: string,
   mime: string,
+  signal?: AbortSignal,
 ): FileSystemWritableFileStream {
   let buffer = new Uint8Array(16 * 1024 * 1024);
   let length = 0;
@@ -247,6 +261,7 @@ function createBufferedDownloadWritable(
       return Promise.resolve();
     },
     close() {
+      signal?.throwIfAborted();
       triggerAnchorDownload(new Blob([buffer.slice(0, length)], { type: mime }), filename);
       return Promise.resolve();
     },
@@ -264,7 +279,7 @@ export async function createDownloadWritable(
   mime: string,
   signal?: AbortSignal,
 ): Promise<FileSystemWritableFileStream> {
-  return (await createOpfsDownloadWritable(filename, signal)) ?? createBufferedDownloadWritable(filename, mime);
+  return (await createOpfsDownloadWritable(filename, signal)) ?? createBufferedDownloadWritable(filename, mime, signal);
 }
 
 const INITIAL_STATE: ExportRunnerState = {

@@ -10,6 +10,57 @@ export function failure(code, message) {
   return Object.assign(new Error(message), { code: "openreel/" + code });
 }
 
+const validRevision = n => Number.isSafeInteger(n) && n >= 0;
+const validId = id => typeof id === "string" && id.length <= 256 && !!id.trim() && !id.includes("\0");
+
+function validResult(command, result) {
+  if (!validRevision(result?.revision)) return false;
+  const { action, operation, expectedRevision, jobId } = command;
+  const { revision, status } = result;
+  const delta = revision - expectedRevision;
+  switch (action) {
+    case "read":
+      return result.action === undefined || result.action === action;
+    case "inspect":
+      return result.action === action;
+    case "insert":
+      if (result.action !== undefined && result.action !== action) return false;
+      if (command.inputId === undefined) return delta === 1 && result.reused === undefined;
+      return validId(result.clipId) && (result.reused === undefined || typeof result.reused === "boolean") &&
+        delta === (result.reused ? 0 : 1);
+    case "import_media":
+      return result.action === action && validId(result.mediaId) &&
+        (result.reused === undefined || typeof result.reused === "boolean") && delta === (result.reused ? 0 : 1);
+    case "operate":
+      if (result.action !== action || result.operation !== operation) return false;
+      // Reload reads the version on disk, which another panel may have advanced.
+      if (operation === "draft.reload") return status === "reloaded";
+      if (operation === "draft.recovery") return status === "awaiting_user" && delta === 0;
+      return status === "saved" ? delta === 1 : ["view", "unchanged", "dispatched"].includes(status) && delta === 0;
+    case "caption_start":
+    case "job":
+      if (result.action !== action) return false;
+      if (status === "idle") return action === "job" && (!operation || operation === "status") && !jobId && !result.jobId;
+      if (action === "caption_start" && (delta !== 0 || result.clipId !== (command.clipId ?? command.clipIds[0]))) return false;
+      return result.kind === "caption" && validId(result.clipId) && validId(result.jobId) && (!jobId || result.jobId === jobId) &&
+        ["starting", "loading", "settings_required", "awaiting_upload", "running", "review", "retry", "preview_ready",
+          "saving", "cancelled", "failed", "completed", "paused", "expired"].includes(status) &&
+        (status !== "completed" || (validRevision(result.savedRevision) && Number.isSafeInteger(result.captionCount) && result.captionCount > 0));
+    case "export":
+      if (result.action !== action) return false;
+      if (operation === "plan") return status === "planned";
+      if (status === "idle") return operation !== "start" && !jobId && !result.jobId;
+      // A later poll can see newer draft edits. Only the start must name the
+      // current revision as the exact input to the export.
+      if (operation === "start" && (delta !== 0 || result.sourceRevision !== expectedRevision)) return false;
+      return result.kind === "export" && validRevision(result.sourceRevision) && validId(result.jobId) &&
+        (!jobId || result.jobId === jobId) &&
+        ["awaiting_confirmation", "running", "cancelling", "download_started", "cancelled", "failed"].includes(status);
+    default:
+      return (result.action === undefined || result.action === action) && delta === 1;
+  }
+}
+
 // One parked reader and at most one unpublished or dispatched call per session.
 // Timers, aborts, close and plugin disposal share the same idempotent cleanup.
 function parked(registry, key, signal, data, waitMs, expired) {
@@ -57,19 +108,21 @@ export function createBroker(workspaceOf) {
     const call = calls.get(sessionId);
     if (!reader || !call || call.clientId) return;
     call.clientId = reader.clientId;
-    reader.finish({ requestId: call.requestId, command: call.command, deadline: call.deadline });
+    reader.finish({ requestId: call.requestId, command: call.command, deadline: call.deadline,
+      ...(call.captionIntent && { captionIntent: call.captionIntent }) });
   }
 
-  function execute(sessionId, command, signal) {
+  function execute(sessionId, command, signal, captionIntent) {
     signal.throwIfAborted();
     const workspaceId = check(sessionId);
     if (calls.has(sessionId)) {
       throw failure("busy", "Finish the pending OpenReel action before starting another.");
     }
     const timeout = command.action === "auto_caption" ? 600_000 + REVIEW_MS * 2 :
-      ["delete", "ripple_delete"].includes(command.action) ? REVIEW_MS : EXECUTION_MS;
+      command.action === "import_media" ? 600_000 :
+      ["delete", "ripple_delete", "operate"].includes(command.action) ? REVIEW_MS : EXECUTION_MS;
     const call = parked(calls, sessionId, signal, {
-      workspaceId, command, requestId: randomUUID(), deadline: Date.now() + timeout,
+      workspaceId, command, captionIntent, requestId: randomUUID(), deadline: Date.now() + timeout,
     }, timeout, () => call.finish(null, failure("expired", "OpenReel action timed out. Read the timeline before retrying.")));
     const connect = setTimeout(() => {
       if (!call.clientId) call.finish(null, failure("offline", "Open Video Editing in this session, then retry."));
@@ -114,9 +167,7 @@ export function createBroker(workspaceOf) {
       return true;
     }
     const result = message.result;
-    if (!Number.isSafeInteger(result?.revision) || result.revision < 0 ||
-        (call.command.action !== "read" && result.revision !== call.command.expectedRevision + 1) ||
-        Buffer.byteLength(JSON.stringify(result)) > MAX_RESULT_BYTES) {
+    if (!validResult(call.command, result) || Buffer.byteLength(JSON.stringify(result)) > MAX_RESULT_BYTES) {
       call.finish(null, failure("result", "Invalid or oversized editor response. Verify the current timeline."));
       return false;
     }
