@@ -29,6 +29,8 @@ import { useExportRunner, extForFormat, exportFilename, writeBlobToWritable,
   registerExporter, type ExportOutcome } from "../../services/export-runner";
 import { HistoryPanel } from "./inspector/HistoryPanel";
 import { DraftMenu } from "./ProjectSwitcher";
+import { McpPanel } from "../../dsh/McpPanel";
+import type { McpController } from "../../dsh/mcp";
 import { Icon } from "@/icons/Icon";
 import {
   ToolcraftDropdownMenu as DropdownMenu,
@@ -40,6 +42,7 @@ import {
 type ExportType = QuickVideoPreset | "wav";
 
 export interface DraftControls {
+  mcp?: McpController;
   dirty: boolean;
   busy: boolean;
   revision: number;
@@ -201,6 +204,7 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
         {status}
         {revision > 0 && <span> · v{revision}</span>}
       </span>
+      {draft.mcp && <McpPanel mcp={draft.mcp} />}
       <button type="button" className="dsh-action" aria-label="Import media" title="Import media" disabled={locked} onClick={draft.pickFiles}>
         <Upload size={15} aria-hidden />
         <span>Import media</span>

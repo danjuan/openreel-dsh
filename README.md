@@ -56,6 +56,58 @@ clip's inspector for clip-relative captions. A batch import or style change
 can be undone in one step. The media panel offers relinking for a missing
 source. Restore all missing sources before saving.
 
+## Private MCP services for the editing expert
+
+Open **Extensions → Add service** (**扩展服务 → 添加服务**) in the editor
+toolbar. OpenReel shares this list, credentials and per-tool settings across
+workspaces in the same DSH profile. Your existing Harness connectors keep
+their own credentials, permissions and lifecycle, even for the same endpoint.
+Deleting an OpenReel entry removes its saved credential from OpenReel.
+An independently configured Harness connector remains available under its own
+rules. Settings stay out of draft history and exports.
+
+1. Give the service a public display name. For **Streamable HTTP**, use a
+   trusted HTTPS URL. Enter the complete value (such as `Bearer …`) in
+   **Secret** for the selected header. For **stdio**, enter a trusted executable,
+   a JSON array of arguments and optionally a secret environment variable.
+   Keep keys out of display names, URLs, command lines and chat. DSH stores
+   the settings in a profile-specific local credentials record. Protect access
+   to your OS account and credential files.
+2. **Test connection** and **Save** contact the service to discover tools.
+   Both can start the local program. Check the command in the confirmation
+   dialog. The program starts in a temporary directory with your OS privileges.
+   Use only programs you trust. Enter the credential again or clear it when
+   changing the connection target.
+3. New services start disabled. Enable a service and choose **Ask every time**
+   (default), **Allow automatically**, or **Deny** for each tool. Check the
+   displayed arguments and possible charges before allowing a call once.
+   Use **Refresh tools** after server changes. Changed definitions lose
+   automatic permission. Denied tools stay blocked when their definitions
+   change. Connection tests and discovery may still contact the server.
+4. Select **@剪辑专家** from the composer menu and send your request with
+   the editor visible. The editing expert indicator appears in the toolbar.
+   Continue in that conversation without repeating the mention. Opening
+   the panel, pasting a mention or loading the skill alone grants no access.
+   Hiding the tab or switching conversations suspends access until you return.
+   **Exit editing expert**, closing the tab, disconnecting or restarting
+   ends access. Select and send the mention again to start another session.
+
+Only the active main conversation gets the private `openreel_mcp` tool.
+Its `list` action returns permitted tools and schemas. A `call` takes the
+listed `serviceId`, `tool` and named `args`. The expert can propose changes
+through `mcp.*` editor operations. You supply connection details and approve
+changes in the panel. Paths, service addresses, scripts, credentials and
+approval flags are restricted in tool arguments. The plugin provides no
+file or audio transfer through this interface. Built-in captions keep using
+the configured intranet service. Treat external results as untrusted.
+Ending access cancels pending work. Previously sent requests may have
+external effects and prior results remain in conversation history.
+
+OpenReel uses the running Harness MCP validator, SDK, tool adapter and
+agent scope. It publishes no external tools, resources or prompts to the
+global registry. If the runtime cannot provide isolation, private MCP is
+unavailable and local editing remains available.
+
 ## Manual cloud auto-captions
 
 Select an audio or video clip on the timeline and open **Properties → Captions

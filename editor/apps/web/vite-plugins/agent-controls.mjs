@@ -15,6 +15,27 @@ function route(key) {
   return physical.get(event);
 }
 
+// Private MCP dialogs are intentionally inaccessible to generic control.*.
+// Named operations can initiate a review but cannot supply protected inputs.
+function mcpTarget(testId, tag) {
+  switch (testId) {
+    case '"mcp-open"': case '"mcp-close"': case '"mcp-list"': case '"mcp-exit"':
+    case '"mcp-add"': case '"mcp-edit"': case '"mcp-enable"': case '"mcp-refresh"':
+    case '"mcp-remove"': case '"mcp-permission"': case '"mcp-test"': case '"mcp-cancel"':
+      return testId.slice(1,-1).replace("mcp-", "mcp.");
+    case '"mcp-confirm"': return "mcp.test,mcp.enable,mcp.refresh,mcp.remove,mcp.permission,mcp.add,mcp.edit + user";
+    case '"mcp-approve"': case '"mcp-reject"': return "MCP call + user";
+    case '"mcp-dialog"': case '{form ? "mcp-cancel" : "mcp-close"}': return "mcp.cancel,mcp.close + user";
+    case '"mcp-success"': return "mcp.list";
+    case '"mcp-probe"': case '"mcp-save"': case '"mcp-name"': case '"mcp-url"':
+    case '"mcp-command"': case '"mcp-args"': case '"mcp-transport"': case '"mcp-secret-key"':
+    case '"mcp-credential"': case '"mcp-clear-secret"': return "mcp.add,mcp.edit + user";
+  }
+  if (tag === "form") return "mcp.add,mcp.edit + user";
+  if (tag === "p" || tag === "span") return "mcp.list";
+  return "unmapped MCP control";
+}
+
 // Use the same parser as the inventory. Add references to native event surfaces
 // (e.g. canvas handles and div scrubbing areas), never invoke a React private API.
 export function controlsIn(file, source, annotate = false) {
@@ -41,10 +62,12 @@ export function controlsIn(file, source, annotate = false) {
       const section = ts.isStringLiteral(attrs.get("sectionId")?.initializer ?? n);
       if (events.length || standard || semantic || section || /(?:Button|Slider|MenuItem|Switch|Input)$/.test(tag)) {
         const labels = ["sectionId", "aria-label", "title", "name", "id", "placeholder", "role", "type", "label"];
+        if (component === "McpPanel") labels.unshift("data-testid");
         const label = labels.map(k => text(attrs.get(k)?.initializer)).find(Boolean) ||
           (ts.isJsxElement(n.parent) && text(n.parent.children.find(ts.isJsxText))) || "";
         const desc = [tag, label.slice(0, 65), events.join("+")].filter(Boolean).join(" ");
-        const target = component === "RippleTrimDialog" || tag === "RippleTrimDialog" ? "clip.rippleTrim" :
+        const target = component === "McpPanel" ? mcpTarget(text(attrs.get("data-testid")?.initializer),tag) :
+          component === "RippleTrimDialog" || tag === "RippleTrimDialog" ? "clip.rippleTrim" :
           section ? "workspace.section" :
           file.endsWith("/dsh/CloudCaptions.tsx") ? "caption_start/job + user" :
           file.endsWith("/dsh/main.tsx") && /captionProgress|dsh-caption-progress/.test(text(n)) ? "caption_start/job" :

@@ -8,7 +8,7 @@ const candidates = [
   "[role=button]", "[role=tab]", "[role=menuitem]", "[role=option]", "[role=switch]",
   "[role=slider]", "[role=combobox]", "[role=checkbox]", "[draggable=true]",
 ].join(",");
-const restricted = ".dsh-review,dialog,form[action],a[href],[inert],[hidden],[aria-hidden=true],input[type=password],input[type=url],input[type=hidden],input[type=file]";
+const restricted = ".dsh-review,[data-mcp-private],dialog,form[action],a[href],[inert],[hidden],[aria-hidden=true],input[type=password],input[type=url],input[type=hidden],input[type=file]";
 const destructive = /delete|clear|remove|discard|replace|reset|overwrite|unlink|cut\b|删除|移除|清空|清除|覆盖|替换|放弃|重置|剪切|解除/i;
 const position = { x: "number 0 1?", y: "number 0 1?" };
 const modifiers = { shift:"boolean?", alt:"boolean?", meta:"boolean?" };

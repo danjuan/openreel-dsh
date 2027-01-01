@@ -36,6 +36,35 @@ for(const entry of entries){
   }
 }
 // Do not combine partial reruns of different package versions.
+const mcp = read('final/mcp/results.json')
+assert.equal(mcp.archive, proof.hash)
+assert.equal(mcp.tree, proof.tree)
+assert.equal(mcp.host, digest(readFileSync(resolve(root,'dist/host.js'))))
+assert.equal(mcp.client, proof.client)
+assert.deepEqual([mcp.status, mcp.model, mcp.service], ['passed','loopback','loopback'])
+const managed = entries.filter(entry => entry.name.startsWith('mcp.')).map(entry => entry.name).sort()
+assert.deepEqual(managed, ['add','cancel','close','edit','enable','exit','list','open','permission','refresh','remove','test']
+  .map(name => 'mcp.' + name))
+for (const run of [mcp.manual, mcp.agent]) {
+  assert.deepEqual(run.operations, managed)
+  assert.deepEqual(run.calls, [['ore_find','ocean'],['ore_render','sunset']])
+  const stages = run.stages
+  assert.deepEqual([stages.name, stages.cancelled, stages.added.enabled, stages.initial.enabled, stages.disabled.enabled,
+    stages.removed, stages.exited], ['ExpertStock',true,false,true,false,true,true])
+  assert.deepEqual(stages.lifecycle, ['paused','resumed','other-session','returned','closed','reopened','restarted','reauthorized'])
+  assert.deepEqual(stages.initial.permissions, [['ore_blocked','ask'],['ore_find','ask'],['ore_render','ask']])
+  assert.deepEqual(stages.configured.permissions, [['ore_blocked','deny'],['ore_find','auto'],['ore_render','ask']])
+  assert.deepEqual(stages.refreshed.permissions, [['ore_blocked','deny'],['ore_find','ask'],['ore_render','ask']])
+  assert.deepEqual(stages.stdio, { count:1, ephemeral:true })
+  assert.ok(run.observations.some(step => step.visible && step.operation === 'call'))
+  assert.ok(run.observations.some(step => !step.visible && step.operation === 'call'))
+}
+assert.deepEqual(mcp.manual.stages, mcp.agent.stages)
+for (const mode of ['manual','agent']) for (const name of ['permissions','approval']) {
+  assert.ok(existsSync(result('final/mcp/' + mode + '-' + name + '.png')))
+}
+include(managed.join(' '), '隔离 DSH 聊天与 Chrome 控件，脚本模型和本地 MCP')
+include('inspect operate', 'DSH MCP 授权、取消、停用与实际收包', false)
 const inspector = read('final/inspector/results.json')
 assert.equal(inspector.client,proof.client)
 assert.deepEqual(inspector.failures,[])
@@ -280,6 +309,11 @@ for(const name of ['media.rename','draft.background','audio.remove']){
   include(name,'Chrome 390px 中文及 1500px 英文')
 }
 const browserLog = path => readFileSync(result(path),'utf8')
+// Independent DSH runtime tests use source modules. Keep this check separate
+// from the packaged Chrome comparison above.
+const transport = browserLog('ore-mcp-transport.log')
+assert.match(transport, /^# pass (?:[4-9]|[1-9]\d+)$/m)
+for (const field of ['fail','cancelled','skipped','todo']) assert.match(transport, new RegExp('^# ' + field + ' 0$', 'm'))
 assert.match(browserLog('ore-runtime.log'),/pass 1/)
 assert.match(browserLog('ore-desktop.log'),/Desktop CLI passed/)
 assert.match(browserLog('ore-webgl.log'),/Chrome shader tests passed/)

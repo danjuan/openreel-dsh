@@ -1,0 +1,130 @@
+.mcp-tools,
+.mcp-tools button,
+.mcp-dialog .mcp-line,
+.mcp-dialog .mcp-actions,
+.mcp-dialog button,
+.mcp-dialog label.mcp-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mcp-tools { flex: none; }
+.mcp-tools, .mcp-dialog {
+  --mcp-accent: color-mix(in srgb, var(--accent) 60%, var(--fg));
+}
+.mcp-tools button[data-testid=mcp-exit] {
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 0 6px;
+  background: var(--accent-soft);
+  color: var(--mcp-accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mcp-tools button[data-mcp-active=true] { color: var(--mcp-accent); }
+@container pi-editor (width < 820px) {
+  .dsh-tools .mcp-tools .dsh-action { width: 32px; padding: 0; }
+  .mcp-tools .dsh-action span { display: none; }
+}
+@container pi-editor (width < 685px) {
+  .dsh-tools:has(.mcp-tools) { gap: 4px; padding-inline: 6px; }
+  .dsh-tools:has(.mcp-tools) .dsh-action { width: 32px; padding: 0; }
+  .dsh-tools:has(.mcp-tools) .dsh-action > span { display:none; }
+}
+@container pi-editor (width < 480px) {
+  .mcp-tools button[data-testid=mcp-exit] span { display:none; }
+  .dsh-tools .mcp-tools { gap: 1px; }
+  .dsh-tools:has(.mcp-tools) .dsh-draft-name { max-width: 20vw; }
+}
+@container pi-editor (width < 360px) {
+  .dsh-tools:has(.mcp-tools) { gap: 2px; padding-inline: 3px; }
+  .dsh-tools:has(.mcp-tools) .dsh-draft-status { font-size: 10px; }
+  .dsh-tools:has(.mcp-tools) .dsh-draft-name { max-width: 16vw; }
+}
+.mcp-dialog {
+  margin: auto;
+  padding: clamp(14px, 3vw, 22px);
+  width: min(520px, 94vw);
+  max-width: 94vw;
+  max-height: 90vh;
+  color: var(--fg);
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 16px 64px #0003;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mcp-dialog::backdrop { background: #0a0e1599; }
+.mcp-dialog h2 { color: var(--fg); font-size: 17px; font-weight: 650; }
+.mcp-dialog h3 { color: var(--fg); font-size: 14px; font-weight: 600; }
+.mcp-dialog p { color: var(--fg-2); margin: 5px 0; font-size: 12px; }
+.mcp-dialog :is([role=alert],button.mcp-remove) { color: var(--danger, #dc4848); }
+.mcp-dialog [role=status] { color: var(--mcp-accent); }
+.mcp-dialog .mcp-line { justify-content: space-between; flex-wrap: wrap; }
+.mcp-dialog .mcp-actions { flex-wrap: wrap; margin-block: 12px 2px; }
+.mcp-dialog .mcp-service {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+}
+.mcp-dialog .mcp-status {
+  font-size: 12px;
+  color: var(--fg-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mcp-dialog .mcp-status::before {
+  content: "";
+  border-radius: 50%;
+  background: var(--fg-3);
+  width: 7px;
+  height: 7px;
+}
+.mcp-dialog [data-status=ready] .mcp-status::before { background: #16a56e; }
+.mcp-dialog [data-status=error] .mcp-status::before { background: #dc4848; }
+.mcp-dialog [data-status=idle] .mcp-status::before { background: #d5961c; }
+.mcp-dialog .mcp-tool { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.mcp-dialog .mcp-tool strong { font-family: ui-monospace, monospace; font-size: 12px; }
+.mcp-dialog :is(button, select, input:not([type=checkbox]), textarea) {
+  max-width: 100%;
+  box-sizing: border-box;
+  color: var(--fg);
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  min-height: 32px;
+  padding: 5px 9px;
+  font-size: 13px;
+}
+.mcp-dialog button { cursor: pointer; }
+.mcp-dialog button:disabled { opacity: .55; cursor: default; }
+.mcp-dialog button:enabled:hover { filter: brightness(.92); }
+.mcp-dialog button.mcp-primary { background: #087555; color: white; border-color: transparent; }
+.mcp-dialog button.mcp-danger { background: #bb3030; color: white; border-color: transparent; }
+.mcp-dialog :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mcp-dialog fieldset { min-width: 0; margin-top: 12px; }
+.mcp-dialog label { display: block; margin: 10px 0; }
+.mcp-dialog .mcp-form :is(select,input:not([type=checkbox]),textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  background: var(--bg-2);
+}
+.mcp-dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 44vh;
+  overflow: auto;
+  padding: 9px;
+  margin-block: 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  background: var(--bg-2);
+}

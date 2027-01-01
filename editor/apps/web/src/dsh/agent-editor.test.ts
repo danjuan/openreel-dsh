@@ -14,6 +14,7 @@ import { speedOperations } from "./speed-operations";
 import { viewOperations } from "./view-operations";
 import { createControls } from "./agent-controls";
 import { createFileOperations } from "./agent-files";
+import { createMcpOperations } from "./mcp-operations";
 import { serializeDraft } from "./draft";
 import { usePreviewOptions } from "./preview-options";
 import { requireOperations } from "../test/agent-coverage";
@@ -65,8 +66,13 @@ afterEach(() => {
 });
 
 it("discovers the complete allowlist, with the parameters actually checked by each handler",async () => {
+  expect(await inspect("operations", { query: "mcp." })).toMatchObject({ total: 0, entries: [] });
+  session.mcp.attach({ signal: call().signal, request: vi.fn(), subscribe: receive => {
+    receive({ active:true, available:true, version:1, services:[] });
+    return () => {};
+  } });
   const all = { ...editOperations,...viewOperations,...overlayOperations,...audioOperations,...speedOperations,
-    ...createControls().operations,...createFileOperations(session,call) };
+    ...createControls().operations,...createFileOperations(session,call),...createMcpOperations(session.mcp,call) };
   let offset: number | undefined = 0;
   const entries: unknown[] = [];
   while (offset !== undefined) {

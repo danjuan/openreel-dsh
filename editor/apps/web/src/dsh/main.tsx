@@ -17,6 +17,7 @@ import type { Session } from "./storage";
 import type { Call } from "./review";
 import { CloudCaptions } from "./CloudCaptions";
 import type { CaptionBridge } from "./caption-batches";
+import type { McpBridge } from "./mcp";
 
 type Editor = Awaited<ReturnType<typeof createSession>>;
 
@@ -30,7 +31,7 @@ function Workbench({ editor }: { editor: Editor }) {
   }, [recoveryDetails]);
   return <div className="pi-draft-app" data-pi-draft-revision={revision} data-pi-draft-dirty={dirty}>
     <main className="pi-draft-editor" inert={busy || undefined} aria-busy={busy}>
-      <EditorInterface draft={{ dirty, busy, revision, pickFiles: editor.pickFiles, save: editor.save, saveLegacy: editor.saveLegacy, reload: editor.reload }} />
+      <EditorInterface draft={{ dirty, busy, revision, mcp: editor.mcp, pickFiles: editor.pickFiles, save: editor.save, saveLegacy: editor.saveLegacy, reload: editor.reload }} />
     </main>
     {captionProgress && <div className="dsh-caption-progress" role="status">
       <span>{captionProgress.saving
@@ -78,6 +79,9 @@ const api = {
   },
   setCaptionBridge(bridge: CaptionBridge) {
     active?.setCaptionBridge(bridge);
+  },
+  setMcpBridge(bridge: McpBridge) {
+    active?.mcp.attach(bridge);
   },
   async execute(command: unknown, call: Call) {
     if (!agent || closed) throw new Error("Open the video editing panel first.");

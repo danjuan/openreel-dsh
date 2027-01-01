@@ -15,7 +15,7 @@ const ledger = new URL("docs/agent-coverage.tsv", root);
 const header = "entry\tinvocation\tdefinition\ttest";
 const hash = code => createHash("sha256").update(code).digest("hex").slice(0,16);
 const modules = ["edit-operations", "view-operations", "overlay-operations", "audio-operations", "speed-operations",
-  "agent-controls", "agent-editor", "agent-files"];
+  "agent-controls", "agent-editor", "agent-files", "mcp-operations"];
 const key = n => (ts.isIdentifier(n) || ts.isStringLiteral(n)) ? n.text : "";
 
 export function commands(file, source) {
@@ -86,7 +86,7 @@ export function collect() {
   for (const stem of modules) {
     const file = web+"dsh/"+stem+".ts";
     const ops = commands(file, read(file));
-    const test = stem+".test.ts";
+    const test = stem === "mcp-operations" ? "mcp-operations.test.tsx" : stem+".test.ts";
     // Include helpers used by operation bodies (target selection, validation,
     // UI readback). Their behavior can change without changing a call site.
     add("definition "+stem+".ts","editor",read(file),test);
@@ -106,13 +106,14 @@ export function collect() {
   for (const name of expected) if (!names.has(name)) errors.push(name+" has no implementation");
   if (expected.size !== catalog.length) errors.push("Duplicate operation in inspect operations snapshot");
   for (const link of ["...editOperations","...viewOperations","...controls.operations","...createFileOperations(",
-    "...overlayOperations", "...audioOperations", "...speedOperations", 'case "operate"', 'case "inspect"', "jobs.execute(", "editor.execute("]) {
+    "...overlayOperations", "...audioOperations", "...speedOperations", "...createMcpOperations(", 'case "operate"', 'case "inspect"', "jobs.execute(", "editor.execute("]) {
     if (!editor.includes(link)) errors.push("Missing editor route "+link);
   }
   for (const path of ["operation-schema.ts","agent-export.ts","agent-jobs.ts","automatic-captions.ts"]) {
     add("definition "+path, "editor", read(web+"dsh/"+path), path === "operation-schema.ts" ? "agent-editor.test.ts" : "agent-jobs.test.tsx");
   }
   add("definition ripple-trim.ts", "editor", read(web+"dsh/ripple-trim.ts"), "edit-operations.test.ts");
+  add("definition mcp.ts", "editor", read(web+"dsh/mcp.ts"), "mcp-operations.test.tsx");
   const jobs = read(web+"dsh/agent-jobs.test.tsx");
   for (const op of ["status","cancel","listen","download","resume","clear","settings","start","plan"]) {
     if (!jobs.includes('"'+op+'"')) errors.push("Missing job or export test: "+op);
@@ -131,6 +132,14 @@ export function collect() {
   for (const file of ["src/edits/request.js","src/host/index.js","src/host/skill.js"]) {
     add("definition "+file,"tool",read(file),"host-runtime.mjs");
   }
+  for (const file of ["src/client/plugin.js", "src/client/tab.js", "src/client/mcp.js", "src/host/mcp.js",
+    "src/host/mcp-services.js", "src/host/mcp-store.js", "src/host/mcp-policy.js", "src/host/mcp-transport.js"]) {
+    const test = file.endsWith("transport.js") ? "mcp-transport.mjs" : "mcp.test.mjs";
+    add("definition "+file,"openreel_mcp",read(file),test+" + accept-mcp.mjs");
+  }
+  for (const action of ["list","call"]) {
+    add("tool openreel_mcp "+action,"expert",action,"mcp.test.mjs + accept-mcp.mjs");
+  }
   for (const action of ACTIONS) {
     add("action "+action, "openreel",action, "host.test.mjs + host-runtime.mjs");
   }
@@ -143,15 +152,20 @@ export function collect() {
       const source = read(path);
       if (!/on[A-Z]|sectionId=|addEventListener|<button|<canvas|<select|<input|<textarea|role=|draggable=|registerHandler/.test(source)) continue;
       for (const { name,target,code } of controlsIn(path,source).rows) {
+        if (target === "unmapped MCP control") errors.push(path+" "+name+" missing an MCP operation");
+        for (const op of target.replace(/ \+ user$/, "").split(",")) {
+          if (op.startsWith("mcp.") && !names.has(op)) errors.push(path+" "+name+" missing "+op);
+        }
         for (const op of target.split(",")) if ((op === "shortcut" || op === "workspace.section" || op.startsWith("control.")) && !names.has(op)) {
           errors.push(path+" "+name+" missing "+op);
         }
         if (target === "shortcut" && !definitions.delete(name)) errors.push("Missing shortcut definition: "+name);
-        const test = target === "clip.rippleTrim" ? "agent-timeline-parity" :
+        const test = rel === "dsh/McpPanel.tsx" ? "mcp-operations" :
+          target === "clip.rippleTrim" ? "agent-timeline-parity" :
           target === "workspace.section" ? "view-operations" :
           target === "shortcut" ? "agent-shortcuts" : target.includes("caption_start") ? "agent-jobs" :
           target.includes("draft.") ? "agent-editor" : target.includes("input +") ? "agent-files" : "agent-controls";
-        add(path.slice(7)+" "+name,target,code,test+".test."+(["agent-jobs","agent-timeline-parity"].includes(test) ? "tsx" : "ts"));
+        add(path.slice(7)+" "+name,target,code,test+".test."+(["agent-jobs","agent-timeline-parity","mcp-operations"].includes(test) ? "tsx" : "ts"));
       }
     }
   }

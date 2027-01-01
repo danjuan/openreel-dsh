@@ -2,7 +2,7 @@
 // credential, network, provider or real recording is used by these tests.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACTIONS } from "../src/edits/request.js";
@@ -19,7 +19,8 @@ const save = (name, value) => writeFileSync(raw(name), value);
 const json = (name, value) => save(name, JSON.stringify(value, null, 2) + "\n");
 const lines = value => value.trimEnd().split(/\r?\n/).filter(Boolean);
 const rows = name => lines(read(join(root, "docs", name))).slice(1).map(row => row.split("\t"));
-const native = ["test/host-runtime.mjs", "test/inputs.test.mjs", "test/host.test.mjs", "test/edits-flow.test.mjs", "test/edits.test.mjs"];
+const native = ["test/host-runtime.mjs", "test/inputs.test.mjs", "test/host.test.mjs", "test/edits-flow.test.mjs",
+  "test/edits.test.mjs", "test/mcp.test.mjs"];
 const actions = {
   inputs: "DSH 执行 inputs，核对消息附件与文件引用的分页读取、授权范围及返回字段",
   read: "读取空项目并核对版本和素材列表",
@@ -53,8 +54,9 @@ for (const [name, mode] of rows("agent-operations.tsv")) {
 for (const [key] of definitions) if (!operations.has(key.slice(8))) errors.push("Unlisted " + key);
 if (operations.size < 153 || ACTIONS.length < 15) errors.push("Operation catalogue below baseline.");
 const owners = [...new Set([...operations.values()].map(row => row.file).filter(Boolean))];
+const sourceOf = file => join(web, "src/dsh", file.replace(/\.test\.tsx?$/, ".ts"));
 for (const file of owners) {
-  const source = join(web, "src/dsh", file.replace(".test.ts", ".ts"));
+  const source = sourceOf(file);
   const parsed = commands(source, read(source));
   const actual = parsed.map(item => item.name).sort();
   const expected = [...operations].filter(([, row]) => row.file === file).map(([name]) => name).sort();
@@ -66,7 +68,12 @@ const targets = [...owners, "agent-acceptance.test.tsx", "agent-shortcuts.test.t
   "agent-timeline-parity.test.tsx"]
   .map(file => "src/dsh/" + file);
 const sources = [
-  ...targets.map(file => join(web, file)), ...owners.map(file => join(web, "src/dsh", file.replace(".test.ts", ".ts"))),
+  ...targets.map(file => join(web, file)), ...owners.map(sourceOf),
+  ...["src/host", "src/client", "test"].flatMap(dir => readdirSync(join(root, dir)).sort()
+    .filter(name => /^(?:accept-)?mcp(?:[.-].*)?\.m?js$/.test(name)).map(name => join(root, dir, name))),
+  ...["src/client/plugin.js", "src/client/tab.js", "test/harness-ui.mjs", "scripts/accept-package.mjs",
+    "scripts/accept-parity.mjs", "scripts/build.mjs"].map(file => join(root, file)),
+  ...["dsh/mcp.ts", "dsh/mcp.css", "dsh/McpPanel.tsx", "components/editor/Toolbar.tsx"].map(file => join(web, "src", file)),
   ...native.map(file => join(root, file)),
   ...["dsh/agent-jobs.ts", "dsh/automatic-captions.ts", "dsh/caption-error.ts", "dsh/main.tsx", "dsh/agent-export.ts", "dsh/session.ts", "dsh/operation-schema.ts", "test/agent-coverage.ts",
     "dsh/storage.ts", "dsh/draft-history.ts", "dsh/caption-batches.ts", "dsh/caption-script.ts", "dsh/opencc-ts.json", "dsh/caption-audio.ts",

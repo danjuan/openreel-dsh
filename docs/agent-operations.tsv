@@ -67,6 +67,18 @@ effect.update	edit	{"clipId":"string","effectId":"string","settings":"object"}
 marker.add	edit	{"time":"number 0 86400","label":"string?","color":"string?"}
 marker.remove	review	{"markerId":"string"}
 marker.update	edit	{"markerId":"string","time":"number 0 86400?","label":"string?","color":"string?"}
+mcp.add	view	{}
+mcp.cancel	view	{}
+mcp.close	view	{}
+mcp.edit	view	{"serviceId":"string"}
+mcp.enable	view	{"serviceId":"string","enabled":"boolean"}
+mcp.exit	view	{}
+mcp.list	view	{}
+mcp.open	view	{}
+mcp.permission	view	{"serviceId":"string","tool":"string","permission":"auto|ask|deny"}
+mcp.refresh	view	{"serviceId":"string"}
+mcp.remove	view	{"serviceId":"string"}
+mcp.test	view	{"serviceId":"string"}
 media.remove	review	{"mediaId":"string"}
 media.rename	edit	{"mediaId":"string","name":"string"}
 media.replace	review	{"mediaId":"string","inputId":"string","additional":"array?"}

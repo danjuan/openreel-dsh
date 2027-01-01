@@ -10,6 +10,7 @@ import { createAgentJobs } from "./agent-jobs";
 import { captionControls } from "./caption-batches";
 import { createControls } from "./agent-controls";
 import { createFileOperations } from "./agent-files";
+import { createMcpOperations } from "./mcp-operations";
 import { editOperations } from "./edit-operations";
 import { overlayOperations } from "./overlay-operations";
 import { audioOperations } from "./audio-operations";
@@ -142,6 +143,7 @@ export function createAgentEditor(editor: Editor) {
     ...editOperations, ...viewOperations, ...controls.operations,
     ...overlayOperations, ...audioOperations, ...speedOperations,
     ...createFileOperations(editor, () => activeCall),
+    ...createMcpOperations(editor.mcp, () => activeCall),
     "draft.reload": operation("review",{},() => editor.reload()),
     "draft.legacy": operation("review",{},() => editor.saveLegacy()),
     "draft.save": operation("review",{},() => editor.save()),
@@ -155,6 +157,7 @@ export function createAgentEditor(editor: Editor) {
     const basic = { action:"inspect",revision,busy,dirty,recovery:!!recoveryDetails };
     if (command.operation === "operations") {
       const entries = Object.entries(operations).flatMap(([operation,op]) => {
+        if (operation.startsWith("mcp.") && !editor.mcp.active()) return [];
         const { mode,params } = op;
         if ((command.clipId && !params.clipId) || (command.trackId && !params.trackId && !params.clipId)) return [];
         let disabledReason: string | undefined;
@@ -220,11 +223,14 @@ export function createAgentEditor(editor: Editor) {
 
   async function operate(command: Command, call: Call) {
     const name = command.operation!, params = command.params ?? {};
+    const managesMcp = name.startsWith("mcp.");
+    if (managesMcp && !editor.mcp.active()) throw new Error("Unknown operation. Inspect operations again.");
     if (!Object.hasOwn(operations,name)) throw new Error("Unknown operation. Inspect operations again.");
     const op = operations[name];
     checkParams(op.params,params);
     const revision = command.expectedRevision!;
     const current = () => {
+      if (managesMcp && !editor.mcp.active()) throw new Error("The editing session has ended.");
       const state = editor.getState();
       const reviewing = state.captionReview && captionControls.get(state.captionReview)?.status !== "running";
       if (state.busy || (state.recoveryDetails && name !== "draft.recovery") || reviewing || useUIStore.getState().exportState.isExporting ||
@@ -275,6 +281,7 @@ export function createAgentEditor(editor: Editor) {
       state.revision > revision ? "saved" :
       op.mode === "control" ? "dispatched" : op.mode === "view" ? "view" : "unchanged";
     return { action:"operate", operation:name, revision:state.revision, status, ...viewState(),
+      ...(managesMcp && { mcp:editor.mcp.readback() }),
       ...(result && typeof result === "object" && "skipped" in result && typeof result.skipped === "number" ? {skipped:result.skipped} : {}),
       ...(result && typeof result === "object" && "captionCount" in result && typeof result.captionCount === "number" ? {captionCount:result.captionCount} : {}),
       ...(result && typeof result === "object" && "id" in result && typeof result.id === "string" ? {id:result.id} : {}) };

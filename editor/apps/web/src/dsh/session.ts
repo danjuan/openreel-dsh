@@ -25,6 +25,7 @@ import { captionError } from "./caption-error";
 import { captionBatchCount } from "./caption-limits";
 import { cloudCaptionImpact } from "../stores/project/subtitle-slice";
 import { captionSourceDuration } from "./caption-audio";
+import { createMcpController } from "./mcp";
 
 const store = useProjectStore.getState;
 const snapshot = () => store().getFullProject();
@@ -57,6 +58,7 @@ export async function createSession(scope: Session) {
   let backupTimer: ReturnType<typeof setTimeout> | undefined;
   let backupError = false;
   let bridge: CaptionBridge | undefined;
+  const mcp = createMcpController();
   let captionReview: CaptionReview | undefined;
   let captionProgress: (CaptionProgress & { cancel: () => void }) | undefined;
   let lastCaption: SavedCaption | undefined;
@@ -562,6 +564,7 @@ export async function createSession(scope: Session) {
   window.addEventListener("beforeunload", beforeUnload);
 
   return {
+    mcp,
     subscribe(fn: () => void) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
@@ -667,6 +670,7 @@ export async function createSession(scope: Session) {
     },
     dispose() {
       disposed = true;
+      mcp.dispose();
       imported.clear();
       captionReview?.finish();
       clearTimeout(backupTimer);

@@ -1057,6 +1057,39 @@ apps/web/src/dsh/CloudCaptions.tsx input "url" onChange	caption_start/job + user
 apps/web/src/dsh/CloudCaptions.tsx p "alert"	caption_start/job + user	0a4a791011a297c8	agent-jobs.test.tsx
 apps/web/src/dsh/CloudCaptions.tsx p "status"	caption_start/job + user	d884cccb9a0a9419	agent-jobs.test.tsx
 apps/web/src/dsh/CloudCaptions.tsx select onChange	caption_start/job + user	a46d25b0688516e4	agent-jobs.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-add" onClick	mcp.add	55c1380e32bd5b5d	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-approve" onClick	MCP call + user	5103e9ec53916a10	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-cancel" onClick	mcp.cancel	957650926e1c35af	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-cancel" onClick#2	mcp.cancel	9436ed279a025ee2	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-confirm" onClick	mcp.test,mcp.enable,mcp.refresh,mcp.remove,mcp.permission,mcp.add,mcp.edit + user	75f0587da98fe4e6	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-edit" onClick	mcp.edit	c3b656742aaac729	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-enable" onClick	mcp.enable	14c7b35a514aa8bf	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-exit" onClick	mcp.exit	e38cd0394b06260f	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-list" onClick	mcp.list	e9d151a41223f27a	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-open" onClick	mcp.open	bec89dcbc5ea9125	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-probe" onClick	mcp.add,mcp.edit + user	8eea781174e949e0	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-refresh" onClick	mcp.refresh	e8483b1d91305079	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-reject" onClick	MCP call + user	0349348d19ba354d	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-remove" onClick	mcp.remove	695563be2838bc1d	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-save" onClick	mcp.add,mcp.edit + user	7571512e1b78bf7f	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button "mcp-test" onClick	mcp.test	1b3c90ebecf18bfb	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx button {form ? "mcp-cancel" : "mcp-close"} onClick	mcp.cancel,mcp.close + user	f48e5a90b73c1e8b	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx dialog "mcp-dialog" onCancel	mcp.cancel,mcp.close + user	580809e75d83c5c4	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx form onInput+onSubmit	mcp.add,mcp.edit + user	66b060cae9fd76aa	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx input "mcp-clear-secret" onChange	mcp.add,mcp.edit + user	9ec21877b1dd42cb	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx input "mcp-command"	mcp.add,mcp.edit + user	12f63ae84d58435a	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx input "mcp-credential"	mcp.add,mcp.edit + user	a069cd0c4a6337f7	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx input "mcp-name"	mcp.add,mcp.edit + user	9aab385b338936e3	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx input "mcp-secret-key"	mcp.add,mcp.edit + user	5677276698610c46	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx input "mcp-url"	mcp.add,mcp.edit + user	16a818cee7fa8256	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx p "alert"	mcp.list	0a4a791011a297c8	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx p "alert"#2	mcp.list	0a4a791011a297c8	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx p "alert"#3	mcp.list	0a4a791011a297c8	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx p "mcp-success"	mcp.list	4ec3d167bb59d63f	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx select "mcp-permission" onChange	mcp.permission	e3f445e931af5468	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx select "mcp-transport" onChange	mcp.add,mcp.edit + user	b23f8be3a5740171	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx span "status"	mcp.list	c5feb3b43e95887f	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx textarea "mcp-args"	mcp.add,mcp.edit + user	aff2bfc1deffcd33	mcp-operations.test.tsx
 apps/web/src/dsh/main.tsx button onClick	caption_start/job	3242ee45b09054e9	agent-jobs.test.tsx
 apps/web/src/dsh/main.tsx button onClick#2	draft.recovery + user	345c986b6dd2b546	agent-editor.test.ts
 apps/web/src/dsh/main.tsx button onClick#3	draft.recovery + user	9f001aeb3fefa444	agent-editor.test.ts
@@ -1101,20 +1134,30 @@ apps/web/src/services/keyboard-shortcuts.ts window.addEventListener keydown	cont
 apps/web/src/stores/theme-store.ts mediaQuery.addEventListener change	controls via component	c86e69104eb35ee5	agent-controls.test.ts
 apps/web/src/stores/theme-store.ts onRehydrateStorage	controls via component	b2eaeaa9bfebb0c9	agent-controls.test.ts
 apps/web/src/utils/load-audio-buffer.ts onProgress	controls via component	d69a45455b6c8692	agent-controls.test.ts
-definition agent-controls.ts	editor	c1b8846f33f13154	agent-controls.test.ts
-definition agent-editor.ts	editor	8948a07587f53720	agent-editor.test.ts
+definition agent-controls.ts	editor	6ec3731a5fc41ed8	agent-controls.test.ts
+definition agent-editor.ts	editor	05b75783697faca3	agent-editor.test.ts
 definition agent-export.ts	editor	14009e0b0f5361d9	agent-jobs.test.tsx
 definition agent-files.ts	editor	abebca9b7612817a	agent-files.test.ts
 definition agent-jobs.ts	editor	b1f190d33891f2df	agent-jobs.test.tsx
 definition audio-operations.ts	editor	e2c1b2168c9be479	audio-operations.test.ts
 definition automatic-captions.ts	editor	588f7359f466ddaf	agent-jobs.test.tsx
 definition edit-operations.ts	editor	c856cb92d4f24143	edit-operations.test.ts
+definition mcp-operations.ts	editor	e663256c9e4f9f3e	mcp-operations.test.tsx
+definition mcp.ts	editor	5454057f17a472c3	mcp-operations.test.tsx
 definition operation-schema.ts	editor	9ef356b17f1f021a	agent-editor.test.ts
 definition overlay-operations.ts	editor	0cc34d1d109562b5	overlay-operations.test.ts
 definition ripple-trim.ts	editor	e732a897da9a6e86	edit-operations.test.ts
 definition speed-operations.ts	editor	0838834e29a32cbe	speed-operations.test.ts
+definition src/client/mcp.js	openreel_mcp	f8b94eee776305d2	mcp.test.mjs + accept-mcp.mjs
+definition src/client/plugin.js	openreel_mcp	48f65cc835bb5b29	mcp.test.mjs + accept-mcp.mjs
+definition src/client/tab.js	openreel_mcp	52d70656ad70bb95	mcp.test.mjs + accept-mcp.mjs
 definition src/edits/request.js	tool	c28efdff4349d777	host-runtime.mjs
 definition src/host/index.js	tool	819e8f7523c510db	host-runtime.mjs
+definition src/host/mcp-policy.js	openreel_mcp	1873fa20124b87a0	mcp.test.mjs + accept-mcp.mjs
+definition src/host/mcp-services.js	openreel_mcp	cd60f9042914ce82	mcp.test.mjs + accept-mcp.mjs
+definition src/host/mcp-store.js	openreel_mcp	d556fd2382334af6	mcp.test.mjs + accept-mcp.mjs
+definition src/host/mcp-transport.js	openreel_mcp	2556f0a91e81e3e8	mcp-transport.mjs + accept-mcp.mjs
+definition src/host/mcp.js	openreel_mcp	6c1d75df5bf69e7b	mcp.test.mjs + accept-mcp.mjs
 definition src/host/skill.js	tool	9d81825b3dafc60c	host-runtime.mjs
 definition view-operations.ts	editor	ce095e265915934a	view-operations.test.ts
 operate audio.add	edit { ...target, type:"eq|compressor|reverb|delay|noiseReduction", settings:"object" }	19d4ceb95ba8c498	edit-operations.test.ts
@@ -1185,6 +1228,18 @@ operate effect.update	edit { ...effect, settings:"object" }	572a2ee8d5e124aa	edi
 operate marker.add	edit { time:seconds, label:"string?", color:"string?" }	2ba11f75d1d6e4cf	edit-operations.test.ts
 operate marker.remove	review { markerId:"string" }	a7fdf5fa3699977c	edit-operations.test.ts
 operate marker.update	edit { markerId:"string", time:seconds+"?", label:"string?", color:"string?" }	a249c378d15ff64d	edit-operations.test.ts
+operate mcp.add	view {}	1bca16865a48b31b	mcp-operations.test.tsx
+operate mcp.cancel	view {}	ac55329089f1fd9a	mcp-operations.test.tsx
+operate mcp.close	view {}	4a0bf39768638a8d	mcp-operations.test.tsx
+operate mcp.edit	view service	dc79a91bd98101e1	mcp-operations.test.tsx
+operate mcp.enable	view { ...service, enabled:"boolean" }	b90c29356a15c950	mcp-operations.test.tsx
+operate mcp.exit	view {}	b3d5bc0354998f75	mcp-operations.test.tsx
+operate mcp.list	view {}	9f2a665618a89e58	mcp-operations.test.tsx
+operate mcp.open	view {}	4a8a888e73710636	mcp-operations.test.tsx
+operate mcp.permission	view { ...service, tool:"string", permission:"auto|ask|deny" }	4492b17ec9df856c	mcp-operations.test.tsx
+operate mcp.refresh	view service	f99ab266fd0b03bf	mcp-operations.test.tsx
+operate mcp.remove	view service	89407bc3e4bb8c6b	mcp-operations.test.tsx
+operate mcp.test	view service	dad6272f13d2d4e5	mcp-operations.test.tsx
 operate media.remove	review { mediaId: "string" }	c9b236de67b0c764	edit-operations.test.ts
 operate media.rename	edit { mediaId: "string", name: "string" }	847f08d388fbe88b	edit-operations.test.ts
 operate media.replace	review { ...replacement, additional: "array?" }	fdc7fdfd3843dbcf	agent-files.test.ts
@@ -1326,3 +1381,5 @@ packages/ui/src/components/toolcraft-slider-control.tsx button {accessibleLabel 
 packages/ui/src/components/toolcraft-slider-control.tsx input {accessibleLabel ? `${accessibleLabel} value` : "Slider value"} onBlur+onChange+onKeyDown	control.change,control.key	9057709318f88c11	agent-controls.test.ts
 packages/ui/src/components/toolcraft-slider.tsx input {isLabelHidden ? labelText : undefined} onChange	control.change	4fffeb324b292b3c	agent-controls.test.ts
 packages/ui/src/components/toolcraft-switch-control.tsx SwitchPrimitive.Root {switchLabel} onCheckedChange	controls via component	f47ccf116c1b43eb	agent-controls.test.ts
+tool openreel_mcp call	expert	7edb360f06acaef2	mcp.test.mjs + accept-mcp.mjs
+tool openreel_mcp list	expert	a330395cc0a53ad1	mcp.test.mjs + accept-mcp.mjs

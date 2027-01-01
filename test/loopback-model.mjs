@@ -70,11 +70,11 @@ function reply(request, calls, fail, scenario, skillChecks) {
   return text("OpenReel OK");
 }
 
-export async function startModel(desktopFile) {
+export async function startModel(desktopFile, customScenario) {
   const apiKey = "sk-" + randomUUID().replaceAll("-", "");
   const calls = [];
   const skillChecks = [];
-  const scenario = createChatScenario(desktopFile, stage => skillChecks.push(stage));
+  const scenario = customScenario ?? createChatScenario(desktopFile, stage => skillChecks.push(stage));
   let error;
   function fail(message) {
     error ??= message;
