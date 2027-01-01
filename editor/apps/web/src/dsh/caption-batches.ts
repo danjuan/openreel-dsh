@@ -185,7 +185,7 @@ export async function generateCaptions(
       if (from < 0) throw captionFailure("caption-progress");
       let cues: Cue[] = task.partial?.cues ?? [];
       for (let j = from; j < parts.length; j++) {
-        const { start, audio, hasSignal, pauses } = parts[j];
+        const { start, audio, hasSignal, pauses, tailEnd } = parts[j];
         let response: Cue[];
         try {
           response = (await upload(audio)).cues;
@@ -195,9 +195,25 @@ export async function generateCaptions(
           if ((error as { code?: string })?.code !== "openreel/caption-empty") throw error;
           response = [];
         }
-        // Filter digital silence on the request clock, then restore batch time.
-        const lines = response.filter(cue => hasSignal(cue.startTime, cue.endTime))
-          .flatMap(cue => splitAtPauses(cue, pauses));
+        // Work on the request clock before saving a checkpoint. A trailing
+        // line sharing the preceding sentence's fading syllable has no
+        // independent audio. Keep the syllable with the preceding sentence.
+        const audible = response.filter(cue => hasSignal(cue.startTime, cue.endTime));
+        const last = audible.at(-1);
+        const previous = audible.at(-2);
+        if (last && previous && previous.endTime === last.startTime &&
+            previous.endTime - previous.startTime >= 1) {
+          const end = tailEnd?.(last.startTime);
+          // A short reply may start just before the service boundary. Check
+          // for preceding speech outside the 250 ms tail itself and reject
+          // recent pauses even if background noise set the signal flags.
+          if (end !== undefined && end > last.startTime && end <= last.endTime &&
+              hasSignal(last.startTime - 0.4, last.startTime - 0.25) &&
+              !pauses.some(p => p.end <= last.startTime && p.end > last.startTime - 0.4)) {
+            audible.splice(-2, 2, { ...previous, endTime: end });
+          }
+        }
+        const lines = audible.flatMap(cue => splitAtPauses(cue, pauses));
         cues = cues.concat(lines.map(cue => ({
           text: cue.text, startTime: start + cue.startTime, endTime: start + cue.endTime,
         })));

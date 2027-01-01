@@ -83,8 +83,13 @@ service. The parts add no overlap and omit no samples. Continuous audio
 without a suitable pause stays together. If a response groups sentences
 in one subtitle, the editor separates them when measured pauses match
 the sentence breaks and keeps the original words. It matches duplicate cues
-at batch joins and filters cues over digital silence. Check the result when
-the audio is noisy or the service gives different readings at a join.
+at batch joins and filters cues over digital silence. If the final cue of
+a part starts exactly at the end of a longer cue, the editor checks for a
+single syllable fading across that boundary into at least two seconds of
+silence. When this happens, it extends the preceding caption through the
+fade and removes the extra line. A new onset or later quiet sound keeps the
+two captions separate. Check the result when the audio is noisy or when two
+speakers overlap.
 
 For split audio, each completed response is saved on this device with
 its timing, language and service address. The checkpoint belongs to this

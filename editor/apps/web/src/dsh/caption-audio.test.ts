@@ -133,6 +133,61 @@ it("filters only digital silence and keeps very quiet samples at batch-relative 
   expect(hasSignal(0.13, 0.205)).toBe(true); // Final partial 10 ms window.
 });
 
+// 10 ms levels measured across two synthetic utterances that the service
+// segmented mid-vowel. Use stereo PCM with no dependency on a TTS engine.
+const fades = [
+  [-15, -15, -16, -17, -17, -16, -16, -18, -16, -19, -18, -19, -21, -24, -27, -35, -43, -52, -59, -65, -72, -76],
+  [-15, -16, -16, -16, -18, -19, -17, -17, -19, -17, -18, -17, -19, -18, -21, -19, -22, -23, -27, -33, -37, -41, -49, -71, -76],
+];
+
+async function ending(levels: number[], seconds = 5, lastSample = 0, firstSpeechEnd = 0) {
+  const media = stereoWav(seconds, 16_000, [firstSpeechEnd, seconds]);
+  const wav = new DataView(await media.blob!.arrayBuffer());
+  const write = (frame: number, sample: number) => {
+    wav.setInt16(44 + 4 * frame, sample, true);
+    wav.setInt16(46 + 4 * frame, sample, true);
+  };
+  levels.forEach((db, i) => {
+    const amplitude = Math.round(32768 * 10 ** (db / 20));
+    for (let j = 0; j < 160; j++) write((197 + i) * 160 + j, j % 2 ? amplitude : -amplitude);
+  });
+  if (lastSample) write((wav.byteLength - 44) / 4 - 1, lastSample);
+  const selected = { ...clip, inPoint: 0, outPoint: seconds, duration: seconds / 2 };
+  const [part] = await extractCaptionBatch(selected, { ...media, blob: new Blob([wav]) }, signal, { start: 0, end: seconds });
+  return part;
+}
+
+it.each([0, 1])("retains the end of a continuous, fading syllable at boundary %i", async i => {
+  const part = await ending(fades[i]);
+  expect(part.hasSignal(2, 2.1)).toBe(true);
+  expect(part.tailEnd?.(2)).toBe(i === 0 ? 2.14 : 2.19);
+  expect(part.tailEnd?.(1.8)).toBeUndefined();
+  expect(part.tailEnd?.(2.4)).toBeUndefined();
+});
+
+it("distinguishes a reply after a pause even if its fade straddles the cue boundary", async () => {
+  const part = await ending(fades[0], 20, 0, 1);
+  expect(part.pauses).toEqual([{ start: 1, end: 1.97 }]);
+  expect(part.hasSignal(1.6, 1.75)).toBe(false);
+  expect(part.hasSignal(2, 2.14)).toBe(true);
+  expect(part.tailEnd?.(2)).toBe(2.14);
+});
+
+it("preserves quiet responses, new onsets, abrupt cuts and final partial windows", async () => {
+  const [fade] = fades;
+  for (const levels of [
+    fade.map(level => level - 25), [...fade.slice(0, 6), -38, -34, ...fade],
+    [...fade, -Infinity, -Infinity, -65], [...fade.slice(0, 8), -Infinity],
+    [-18, -18, -18, -38, ...fade], [...Array(20).fill(-15), ...fade],
+  ]) {
+    expect((await ending(levels)).tailEnd?.(2)).toBeUndefined();
+  }
+  expect((await ending(fade, 3)).tailEnd?.(2)).toBeUndefined();
+  const quiet = await ending(fade, 5.005, 3);
+  expect(quiet.hasSignal(5, 5.005)).toBe(true);
+  expect(quiet.tailEnd?.(2)).toBeUndefined();
+});
+
 it("partitions frequent dialogue at pauses without losing, repeating or leaking any source samples", async () => {
   const rate = 16_000;
   const media = stereoWav(66, rate);

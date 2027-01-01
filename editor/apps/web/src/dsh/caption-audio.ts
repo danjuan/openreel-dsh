@@ -160,8 +160,7 @@ export async function extractCaptionAudio(
   return encodeCaptionFlac(await readCaptionSamples(clip, media, signal, batch));
 }
 
-// Keep just one flag per 10 ms while waiting for the service. A cue touching
-// any non-silent window is kept, including quiet speech in a partial window.
+// Preserve even very quiet speech in a partial 10 ms window.
 const windowsPerSecond = 100;
 function signalLookup(flags: Uint8Array) {
   return (startTime: number, endTime: number) => {
@@ -179,6 +178,7 @@ function signalLookup(flags: Uint8Array) {
 export const singleRequestSeconds = 30;
 const size = captionSampleRate / windowsPerSecond;
 const margin = 30; // 300 ms of quiet on each side of a cut.
+const pausePower = 10 ** (-48 / 10);
 type Pause = { first: number; last: number }; // Exclusive end, in 10 ms frames.
 
 function findPauses(samples: Float32Array) {
@@ -187,7 +187,7 @@ function findPauses(samples: Float32Array) {
   for (let i = 0; (i + 1) * size <= samples.length; i++) {
     let energy = 0;
     for (let j = i * size; j < (i + 1) * size; j++) energy += samples[j] ** 2;
-    if (energy / size < 10 ** (-48 / 10)) continue;
+    if (energy / size < pausePower) continue;
     if (lastSound >= 0 && i - lastSound - 1 >= 2 * margin) {
       pauses.push({ first: lastSound + 1, last: i });
     }
@@ -226,7 +226,44 @@ export type CaptionPart = {
   audio: Uint8Array;
   pauses: CaptionBatch[];
   hasSignal: (startTime: number, endTime: number) => boolean;
+  tailEnd?: (boundary: number) => number | undefined;
 };
+
+// An end-of-request hallucination can start *inside* the last syllable.
+// Keep a short power envelope only when at least two seconds of digital
+// silence follow. Any later sound, even below the pause detector, counts.
+function trailingEnvelope(samples: Float32Array, flags: Uint8Array) {
+  const end = flags.lastIndexOf(1) + 1;
+  if (!end || samples.length - end * size < 2 * captionSampleRate) return;
+  const start = Math.max(0, end - 40);
+  const power = new Float32Array(end - start);
+  for (let i = start; i < end; i++) {
+    let sum = 0;
+    for (let j = i * size; j < (i + 1) * size; j++) sum += samples[j] ** 2;
+    power[i - start] = sum / size;
+  }
+  return { start, power };
+}
+
+function tailLookup({ start, power }: { start: number; power: Float32Array }) {
+  let voiceEnd = power.length;
+  while (voiceEnd && power[voiceEnd - 1] < pausePower) voiceEnd--;
+  return (boundary: number) => {
+    const cut = Math.round(boundary * windowsPerSecond) - start;
+    // A single strong syllable crosses the cut, fades in at most 250 ms
+    // and leaves at most 100 ms of low-level decay. A distinct onset, a
+    // pause or a quiet boundary makes the last subtitle ambiguous. Keep it.
+    if (cut < 3 || voiceEnd <= cut || voiceEnd - cut > 25 || power.length - voiceEnd > 10) return;
+    const edge = Math.min(...power.subarray(cut - 3, cut + 1));
+    if (edge < 1e-3 || power[voiceEnd - 1] > edge / 16) return;
+    let floor = edge;
+    for (let i = cut; i < power.length; i++) {
+      if (power[i] > floor * 4 || (i < voiceEnd && power[i] < pausePower)) return;
+      floor = Math.min(floor, power[i]);
+    }
+    return (start + voiceEnd) / windowsPerSecond;
+  };
+}
 
 function captionPart(samples: Float32Array, offset: number, pauses: Pause[]): CaptionPart {
   const flags = new Uint8Array(Math.ceil(samples.length / size));
@@ -239,7 +276,9 @@ function captionPart(samples: Float32Array, offset: number, pauses: Pause[]): Ca
       }
     }
   }
+  const envelope = trailingEnvelope(samples, flags);
   return {
+    tailEnd: envelope && tailLookup(envelope),
     start: offset / captionSampleRate, audio: encodeCaptionFlac(samples), hasSignal: signalLookup(flags),
     pauses: pauses.filter(p => p.first * size > offset && p.last * size < offset + samples.length)
       .map(p => ({ start: (p.first * size - offset) / captionSampleRate, end: (p.last * size - offset) / captionSampleRate })),

@@ -139,6 +139,102 @@ it("splits a grouped service response on its own audio clock before applying bat
   expect(transcribe).toHaveBeenCalledTimes(3);
 });
 
+it.each([
+  { automatic: false, extraEnd: 12.86 },
+  { automatic: true, extraEnd: 19.1 },
+])("checks trailing speech on the request clock before checkpointing, automatic=$automatic", async ({ automatic, extraEnd }) => {
+  const { run, transcribe, review, checkpoint } = fixture(320);
+  review.intranetOnly = automatic;
+  review.clip = { ...review.clip, speed: 2, duration: 160 };
+  const firstTail = vi.fn((boundary: number) => boundary === 12.72 ? 12.8 : undefined);
+  const lastTail = vi.fn((boundary: number) => boundary === 14.8 ? 14.86 : undefined);
+  vi.mocked(extractCaptionBatch).mockImplementation(async (_clip, _media, _signal, batch) => batch.start === 0
+    ? [part(0), { ...part(180), hasSignal: (start: number) => start < 12.8, tailEnd: firstTail }, part(200)]
+    : [{ ...part(0), tailEnd: lastTail }]);
+  // Two distinct requests in the 320 s fixture. The first has additional
+  // service cues entirely in silence after a cue touching the spoken tail.
+  transcribe.mockRejectedValueOnce(empty).mockResolvedValueOnce({ cues: [
+    { text: "第一句", startTime: 0, endTime: 2.24 },
+    { text: "第二句", startTime: 9.96, endTime: 12.72 },
+    { text: "多余", startTime: 12.72, endTime: extraEnd },
+    { text: "静音", startTime: 19.1, endTime: 19.12 },
+    { text: "静音", startTime: 19.12, endTime: 19.98 },
+  ] }).mockRejectedValueOnce({ code: "openreel/caption-timeout" })
+    .mockRejectedValueOnce(empty).mockResolvedValueOnce({ cues: [
+      { text: "第三句", startTime: 2.06, endTime: 4.92 },
+      { text: "末句", startTime: 12.12, endTime: 14.8 },
+      { text: "多余", startTime: 14.8, endTime: 21.98 },
+    ] });
+  const first = [
+    { text: "第一句", startTime: 180, endTime: 182.24 },
+    { text: "第二句", startTime: 189.96, endTime: 192.8 },
+  ];
+  await expect(run()).rejects.toMatchObject({ code: "openreel/caption-timeout" });
+  expect(checkpoint().partial).toEqual({ nextStart: 200, cues: first });
+  expect(validTask(checkpoint())).toBe(true);
+  const result = await run();
+  expect(checkpoint().completed).toEqual([first, [
+    { text: "第三句", startTime: 2.06, endTime: 4.92 },
+    { text: "末句", startTime: 12.12, endTime: 14.86 },
+  ]]);
+  expect(result.cues).toEqual([
+    { text: "第一句", startTime: 90, endTime: 91.12 },
+    { text: "第二句", startTime: 94.98, endTime: 96.4 },
+    { text: "第三句", startTime: 150.03, endTime: 151.46 },
+    { text: "末句", startTime: 155.06, endTime: 156.43 },
+  ]);
+  expect(result.srt).toContain("00:03:09,960 --> 00:03:12,800\n第二句");
+  expect(result.srt).toContain("00:05:10,120 --> 00:05:12,860\n末句");
+  expect(result.srt).not.toMatch(/多余|静音/);
+  expect(await generateCaptions(review, settings, "zh", checkpoint(), vi.fn(), true)).toEqual(result);
+  expect(firstTail.mock.calls).toEqual([[12.72]]);
+  expect(lastTail.mock.calls).toEqual([[14.8]]);
+  expect(transcribe.mock.calls.map(args => args[1][0])).toEqual([0, 180, 200, 200, 0]);
+  expect(transcribe.mock.calls.every(args => args[4] === (automatic ? true : undefined))).toBe(true);
+});
+
+it.each([
+  { reason: "gap", start: 12.73 },
+  { reason: "overlap", start: 12.71 },
+  { reason: "short preceding cue", start: 12.72, previous: 11.73 },
+  { reason: "quiet reply without tail evidence", start: 12.72, uncertain: true },
+  { reason: "measured sound extending past the last cue", start: 12.72, tail: 12.87 },
+  { reason: "another spoken cue follows", start: 12.72, follows: true },
+])("preserves independent speech: $reason", async ({ start, previous, uncertain, follows, tail }) => {
+  const { run, transcribe, checkpoint } = fixture(40);
+  const cues = [
+    { text: "在吗？", startTime: previous ?? 9.96, endTime: 12.72 },
+    { text: "嗯", startTime: start, endTime: 12.86 },
+    ...(follows ? [{ text: "我在", startTime: 14, endTime: 15 }] : []),
+  ];
+  vi.mocked(extractCaptionBatch).mockResolvedValue([
+    { ...part(0), tailEnd: () => uncertain ? undefined : tail ?? 12.8 }, part(20),
+  ]);
+  transcribe.mockResolvedValueOnce({ cues: structuredClone(cues) }).mockRejectedValueOnce(empty);
+  expect((await run()).cues).toEqual(cues);
+  expect(checkpoint().completed).toEqual([cues]);
+});
+
+it.each(["digital silence", "quiet background", "leading silence"])(
+  "keeps a short reply starting 30 ms before the service boundary after %s", async background => {
+    const { run, transcribe, checkpoint } = fixture(40);
+    const cues = [
+      { text: "在吗？", startTime: 0, endTime: 2 },
+      { text: "嗯", startTime: 2, endTime: 2.14 },
+    ];
+    vi.mocked(extractCaptionBatch).mockResolvedValue([{
+      ...part(0),
+      pauses: background === "leading silence" ? [] : [{ start: 1, end: 1.97 }],
+      hasSignal: (start, end) => background === "quiet background" ||
+        (background !== "leading silence" && start < 1) || (end > 1.97 && start < 2.14),
+      tailEnd: () => 2.14,
+    }, part(20)]);
+    transcribe.mockResolvedValueOnce({ cues: structuredClone(cues) }).mockRejectedValueOnce(empty);
+    expect((await run()).cues).toEqual(cues);
+    expect(checkpoint().completed).toEqual([cues]);
+  },
+);
+
 it("rejects damaged or changed part boundaries before sending any more audio", async () => {
   const { run, transcribe, checkpoint } = fixture(60);
   vi.mocked(extractCaptionBatch).mockResolvedValue([part(0), part(20), part(40)]);

@@ -1,0 +1,21 @@
+{
+  "sourceClient": "6579494c3edc63b2f6017bd0045fe68681719647ab1346f8849201a7a96f3c05",
+  "requests": [
+    {"start":0,"duration":20,"batch":1,"fixtureSha256":"dd1877135c8ce3f56ce3520b5a974d18bf366237393f66e152a4be83f1cfc474","manual":[[0,3.76],[9.9,13.44]],"automatic":[[0,3.76],[9.9,13.44]]},
+    {"start":20,"duration":20,"batch":1,"fixtureSha256":"b717bc52cee56fa4009517d013b82a72cf4c316a97fa49290fcb3dce39e58978","manual":[[0,2.92],[9.96,12.86]],"automatic":[[0,2.92],[9.96,12.86]]},
+    {"start":40,"duration":20,"batch":1,"fixtureSha256":"17b952de2a93b3d07d6c5751503b2f4b9cd6b02a1b240f5eea30ccbde80f5bb7","manual":[[0,2.9],[10.04,13]],"automatic":[[0,2.9],[10.04,13]]},
+    {"start":60,"duration":20,"batch":1,"fixtureSha256":"c5bbf5e84abf43ab7e3529b05266836c57c0517dfafcc64d19f5066406718d1d","manual":[[0,2.86],[9.96,12.74]],"automatic":[[0,2.86],[9.96,12.74]]},
+    {"start":80,"duration":20,"batch":1,"fixtureSha256":"b821b056a5abc8006e06ece0eabdf55d24c203cdbd85a1df5fd1068f76bc4f26","manual":[[0,2.56],[9.9,12.56]],"automatic":[[0,2.56],[9.9,12.56]]},
+    {"start":100,"duration":20,"batch":1,"fixtureSha256":"c6d1e16c604ecee42a53c2da3a29f0a8f06f1543aee3859f5261b4734dffa783","manual":[[0,2.86],[9.96,12.62]],"automatic":[[0,2.86],[9.96,12.62]]},
+    {"start":120,"duration":20,"batch":1,"fixtureSha256":"eae857598695f1aee05ae453ccd4538367f945093f9e9cf669eccabfee2457cf","manual":[[0,2.36],[9.96,12.46]],"automatic":[[0,2.36],[9.96,12.46]]},
+    {"start":140,"duration":20,"batch":1,"fixtureSha256":"36171f8ad40bc09ca4fb4e59925088c98c956c29d8f181d51ab9e3e82e38e1dc","manual":[[0,2.66],[9.88,13.24]],"automatic":[[0,2.66],[9.88,13.24]]},
+    {"start":160,"duration":20,"batch":1,"fixtureSha256":"e5034ae2c46ba06b9fc87d9fbca38b42fb481311978d86c656d341471dcf8707","manual":[[0,2.42],[9.94,12.44]],"automatic":[[0,2.42],[9.94,12.44]]},
+    {"start":180,"duration":20,"batch":1,"fixtureSha256":"bcf7adf915b296ad7fd292864512e5e9cd058e196eb695c141e345aa873d3f21","manual":[[0,2.24],[9.96,12.72],[12.72,12.86]],"automatic":[[0,2.24],[9.96,12.72],[14.4,15.48],[15.54,15.58],[15.58,15.62],[15.62,15.66],[16.64,16.68],[16.68,16.7],[16.7,16.72],[18.58,18.62],[18.62,18.64],[18.64,18.66],[18.66,18.68],[18.68,18.7],[18.7,18.72],[18.72,18.74],[19.52,19.56],[19.56,19.58],[19.58,19.6],[19.94,19.98]]},
+    {"start":200,"duration":20,"batch":1,"fixtureSha256":"96f6303f11023e7bad392c9b5ba972c77317c54fd041fc9d72bcf2d4184e5d3a","manual":[[0,1.78],[10.04,12.88]],"automatic":[[0,1.78],[10.04,12.88]]},
+    {"start":220,"duration":20,"batch":1,"fixtureSha256":"8b32a10c99d931d6e94fa67c416d343a2fcd2e7043eeebb34c271ff0a01126d1","manual":[[0,2.56],[9.92,12.96]],"automatic":[[0,2.56],[9.92,12.96]]},
+    {"start":240,"duration":20,"batch":1,"fixtureSha256":"56d8b8b9b2ec14ac86188d173e664b387dd8011bc415ea07db5daf827deca99d","manual":[[0,2.64],[9.94,13.26]],"automatic":[[0,2.64],[9.94,13.26]]},
+    {"start":260,"duration":20,"batch":1,"fixtureSha256":"e7b1bba4808d03ea8b196e1861bc2a275ad8f81e94ea68d8e1ada7e788ce19e5","manual":[[0,3.18],[10.04,12.76]],"automatic":[[0,3.18],[10.04,12.76]]},
+    {"start":280,"duration":20,"batch":1,"fixtureSha256":"534c464e861aa0f6050fceec5b47d0afa333f7058988fe8deebbc7a7af4a671c","manual":[[0,2.38],[9.96,12.44]],"automatic":[[0,2.38],[9.96,12.44]]},
+    {"start":298,"duration":22,"batch":2,"fixtureSha256":"e1024f870c91d295a189744ab82b70a6e58830b43d88a28a9e7501f9313d365f","manual":[[2.06,4.92],[12.12,14.8],[14.8,21.98]],"automatic":[[2.06,4.92],[12.12,14.8],[14.8,21.98]]}
+  ]
+}

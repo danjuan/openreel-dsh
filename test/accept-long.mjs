@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { scenes } from './caption-varied-fixture.mjs'
 import { runAcceptance } from './accept-fixture.mjs'
 import { watchCaptionConfirmations } from './chat-workflow.mjs'
 import { synthesize, service, prompts, quality } from './accept-speech.mjs'
@@ -21,16 +22,6 @@ const detect = process.argv.includes('--detect')
 assert.ok(!(irregular && varied),'Choose one audio fixture')
 const name=(varied?'long-varied':irregular?'long-irregular':'long')+(automatic?'-automatic':'')+(detect?'-detect':'')
 const client=digest(readFileSync(join(process.env.OPENREEL_PACKAGE || 'dist','client.js')))
-const scenes = [
-  '早上六点钟，窗外传来了鸟叫声','我拉开窗帘，看见远处的青山','山脚下有一条清澈的小河','清晨的阳光照亮了整个村庄',
-  '早餐准备了豆浆和两个包子','今天我们去河边拍一段视频','出门以前，记得带上雨伞','相机和水杯都放在背包里',
-  '沿着石板路一直往前走','路边的桂花散发着清香','一辆蓝色的自行车停在树下','两只小猫在草地上玩耍',
-  '我们来到桥头的小商店','店里的老板正在整理书架','他向我们介绍了附近的风景','过桥以后，可以看见一座白塔',
-  '河面上有几条小船','一位老人坐在岸边钓鱼','孩子们围在一起画画','他们把天空画成了淡紫色',
-  '中午的风越来越大','乌云从山的那边慢慢飘过来','我们在亭子里休息了一会儿','阵雨过后，空气更加清新',
-  '下午我们回到村口的车站','从这里坐车回家需要半个小时','回家以后，先把照片整理好','然后挑选一段清晰的录像',
-  '请把开头的空白剪掉','给每一段对白加上字幕','检查声音和画面是否同步','今天的拍摄和剪辑就到这里',
-]
 // Read the actual saved project and the outer cut points. Never pass the
 // checkpoint itself (which includes the endpoint) out of the editor.
 async function stored(frame,scope,clipId){
