@@ -1,3 +1,4 @@
+import { inspectorLabel, inspectorMessage } from "../../../pi/inspector-copy";
 import React, { useState, useEffect, useCallback } from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
@@ -233,7 +234,7 @@ export const MotionTrackingSection: React.FC<MotionTrackingSectionProps> = ({
                   {ALGORITHMS.map((algo) => (
                     <Button
                       key={algo.id}
-                      label={`${algo.name}: ${algo.description}`}
+                      label={`${inspectorLabel(algo.name)}: ${inspectorLabel(algo.description)}`}
                       size="sm"
                       variant={algorithm === algo.id ? "primary" : "secondary"}
                       onClick={() => setAlgorithm(algo.id)}
@@ -327,7 +328,7 @@ export const MotionTrackingSection: React.FC<MotionTrackingSectionProps> = ({
             Tracking Failed
           </div>
           <Text type="supporting" className="text-[9px] text-red-300/80">
-            {state.error}
+            {inspectorMessage(state.error, "运动跟踪失败，请检查素材和跟踪区域后重试。")}
           </Text>
         </div>
       )}

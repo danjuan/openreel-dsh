@@ -1,7 +1,10 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { PARTICLE_PRESETS } from "@openreel/core";
 import { ParticleEffectsSection } from "./ParticleEffectsSection";
+
+setPiEditorLocale("en");
 
 describe("ParticleEffectsSection preset previews", () => {
   afterEach(cleanup);

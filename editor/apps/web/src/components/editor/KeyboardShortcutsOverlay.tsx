@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { piEditorLabel } from "../../pi/editor-copy";
 import { Keyboard, Search, RotateCcw, ChevronDown } from "@/icons/lucide-compat";
 import { ToolcraftSegmentedControl } from "@openreel/ui";
 import { ToolcraftButton as Button } from "@openreel/ui";
@@ -138,7 +139,7 @@ export const KeyboardShortcutsOverlay: React.FC<
     { value: "all", label: "All" },
     ...categories.map((category) => ({
       value: category,
-      label: keyboardShortcuts.getCategoryName(category),
+      label: piEditorLabel(keyboardShortcuts.getCategoryName(category)),
     })),
   ];
   const presets = keyboardShortcuts.getPresets();
@@ -240,9 +241,7 @@ export const KeyboardShortcutsOverlay: React.FC<
                   display="block"
                   className="mb-3 text-xs uppercase"
                 >
-                  {keyboardShortcuts.getCategoryName(
-                    category as ShortcutCategory,
-                  )}
+                  {piEditorLabel(keyboardShortcuts.getCategoryName(category as ShortcutCategory))}
                 </Text>
                 <div className="space-y-1">
                   {categoryShortcuts.map((shortcut) => (

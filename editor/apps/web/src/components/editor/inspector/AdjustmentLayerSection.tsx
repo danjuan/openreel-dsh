@@ -1,3 +1,5 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
+import { inspectorLabel } from "../../../pi/inspector-copy";
 import React, { useState, useCallback, useMemo, useEffect } from "react";
 import {
   Layers,
@@ -236,7 +238,7 @@ export const AdjustmentLayerSection: React.FC<AdjustmentLayerSectionProps> = ({
     const layer = adjustmentLayerEngine.createAdjustmentLayer(
       currentTrack.id,
       startTime,
-      { duration, name: `Adjustment ${allLayers.length + 1}` },
+      { duration, name: zh() ? `调整图层 ${allLayers.length + 1}` : `Adjustment ${allLayers.length + 1}` },
     );
 
     setExpandedLayer(layer.id);
@@ -389,6 +391,9 @@ export const AdjustmentLayerSection: React.FC<AdjustmentLayerSectionProps> = ({
 
       const duplicate = adjustmentLayerEngine.duplicateLayer(layerId);
       if (duplicate) {
+        if (zh()) adjustmentLayerEngine.updateLayer(duplicate.id, {
+          name: duplicate.name.replace(/ \(Copy\)$/, " 副本"),
+        });
         setExpandedLayer(duplicate.id);
       }
 
@@ -417,7 +422,7 @@ export const AdjustmentLayerSection: React.FC<AdjustmentLayerSectionProps> = ({
         <div className="flex items-center gap-1 p-1">
           <button
             type="button"
-            aria-label={`${isExpanded ? "Collapse" : "Expand"} ${layer.name}`}
+            aria-label={zh() ? `${isExpanded ? "折叠" : "展开"}${layer.name}` : `${isExpanded ? "Collapse" : "Expand"} ${layer.name}`}
             aria-expanded={isExpanded}
             onClick={() => setExpandedLayer(isExpanded ? null : layer.id)}
             className="flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left outline-none transition-colors hover:bg-bg-2 focus-visible:ring-2 focus-visible:ring-ring"
@@ -517,7 +522,7 @@ export const AdjustmentLayerSection: React.FC<AdjustmentLayerSectionProps> = ({
                             color="secondary"
                             className="text-[9px]"
                           >
-                            {mode.group}
+                            {inspectorLabel(mode.group)}
                           </Text>
                         </div>
                       </ClickableCard>
@@ -558,7 +563,7 @@ export const AdjustmentLayerSection: React.FC<AdjustmentLayerSectionProps> = ({
                           </Text>
                           <div className="flex items-center gap-0.5">
                             <IconButton
-                              label={`${effect.enabled === false ? "Enable" : "Disable"} ${preset?.name ?? effect.type} effect`}
+                              label={`${inspectorLabel(effect.enabled === false ? "Enable" : "Disable")} ${preset?.name ?? effect.type} effect`}
                               icon={effect.enabled === false ? <EyeOff size={10} aria-hidden /> : <Eye size={10} aria-hidden />}
                               variant="ghost"
                               size="sm"

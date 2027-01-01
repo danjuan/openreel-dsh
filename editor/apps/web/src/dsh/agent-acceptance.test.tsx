@@ -1,4 +1,5 @@
 import "../test/install-local-storage-mock";
+import { setPiEditorLocale } from "../pi/editor-copy-runtime";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { createClip, createTrack, type Project } from "@openreel/core";
@@ -45,7 +46,7 @@ function fixture() {
   });
   return project;
 }
-async function open(project: Project = fixture()) {
+async function open(project: Project = fixture(), locale = "en") {
   disk = project;
   vi.mocked(openStorage).mockResolvedValue({
     load: async () => ({ version: 2, revision: 3, project: disk }), loadCaptionTasks: async () => [],
@@ -56,7 +57,7 @@ async function open(project: Project = fixture()) {
     },
     backup: vi.fn(), discard: vi.fn(), loadRecovery: vi.fn(), close: vi.fn(),
   } as unknown as Awaited<ReturnType<typeof openStorage>>);
-  editor = await createSession({ sessionId: "acceptance", workspaceId: "test", locale: "en" });
+  editor = await createSession({ sessionId: "acceptance", workspaceId: "test", locale });
   editor.setCaptionBridge({
     signal: call().signal, configure: vi.fn(), transcribe: vi.fn(),
     settings: async () => ({ version: "test", endpoint: "https://invalid.example" }),
@@ -435,6 +436,28 @@ it.each(["captions.import", "captions.importFile"])("%s and captions.style match
   await operate("captions.style", { preset: "bold" });
   expect(titles()).toEqual(styled);
   recordEvidence("ui", "captions.style");
+});
+
+it("uses the same Chinese default marker in the M shortcut, agent and saved draft", async () => {
+  setPiEditorLocale("zh-CN");
+  try {
+    store().loadProject(fixture());
+    useTimelineStore.setState({ playheadPosition: 2 });
+    const hook = renderHook(() => useKeyboardShortcuts());
+    await act(async () => { fireEvent.keyDown(window, { key: "m", code: "KeyM" }); });
+    const read = (project: Project) => project.timeline.markers.map(({ time, label, color }) => ({ time, label, color }));
+    const manual = read(store().project);
+    expect(manual).toEqual([{ time: 2, label: "标记 1", color: "#3b82f6" }]);
+    hook.unmount();
+    await open(fixture(), "zh-CN");
+    await operate("marker.add", { time: 2 });
+    expect(read(store().project)).toEqual(manual);
+    expect(read(disk)).toEqual(manual);
+    await operate("marker.add", { time: 3, label: "Marker 2" });
+    expect(read(disk)[1].label).toBe("Marker 2");
+  } finally {
+    setPiEditorLocale("en");
+  }
 });
 
 const clipTimes = () => store().project.timeline.tracks.flatMap(row =>

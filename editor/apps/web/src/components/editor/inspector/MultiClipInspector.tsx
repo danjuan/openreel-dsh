@@ -1,3 +1,4 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 import { useMemo, useRef, useState, type JSX } from "react";
 import {
   ArrowDown,
@@ -393,7 +394,7 @@ export function MultiClipInspector({ clipIds }: MultiClipInspectorProps): JSX.El
           </span>
           <span className="min-w-0">
             <Text type="body" weight="bold" display="block" className="text-fg">
-              {clipIds.length} clip{clipIds.length === 1 ? "" : "s"} selected
+              {zh() ? `已选择 ${clipIds.length} 个片段` : `${clipIds.length} clip${clipIds.length === 1 ? "" : "s"} selected`}
             </Text>
             <Text type="supporting" display="block" className="text-[10px] text-fg-3">
               Batch changes stay synchronized with the timeline
@@ -528,8 +529,9 @@ export function MultiClipInspector({ clipIds }: MultiClipInspectorProps): JSX.El
               display="block"
               className="text-[10px] text-fg-3"
             >
-              Copy from the first selected visual layer, then apply the stack to
-              all {visualEntries.length} selected visual layers.
+              {zh()
+                ? `复制首个所选画面图层的效果，再应用到全部 ${visualEntries.length} 个所选画面图层。`
+                : `Copy from the first selected visual layer, then apply the stack to all ${visualEntries.length} selected visual layers.`}
             </Text>
             <div className="grid grid-cols-2 gap-2">
               <Button

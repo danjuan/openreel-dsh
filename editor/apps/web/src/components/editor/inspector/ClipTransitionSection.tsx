@@ -1,3 +1,4 @@
+import { piEditorLabel, usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 import type { JSX } from "react";
 import React, { useCallback, useState, useMemo } from "react";
 import {
@@ -1171,13 +1172,13 @@ export const ClipTransitionSection: React.FC<ClipTransitionSectionProps> = ({
 
     const parts: string[] = [];
     if (entryPreset !== "none") {
-      parts.push(`Entry: ${entryPreset}`);
+      parts.push(zh() ? `入场动画为${piEditorLabel(PRESETS.find(p => p.id === entryPreset)?.label ?? "None")}` : `Entry: ${entryPreset}`);
     }
     if (exitPreset !== "none") {
-      parts.push(`Exit: ${exitPreset}`);
+      parts.push(zh() ? `退场动画为${piEditorLabel(PRESETS.find(p => p.id === exitPreset)?.label ?? "None")}` : `Exit: ${exitPreset}`);
     }
     if (parts.length > 0) {
-      toast.success("Clip Animation Applied", parts.join(", "));
+      toast.success("Clip Animation Applied", parts.join(zh() ? "，" : ", "));
     } else {
       toast.info("Animations Cleared");
     }

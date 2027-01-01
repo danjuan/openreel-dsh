@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createEmptyProject } from "../stores/project/project-helpers";
 import { useProjectStore } from "../stores/project-store";
 import { useEngineStore } from "../stores/engine-store";
+import { setPiEditorLocale } from "../pi/editor-copy-runtime";
+import { reviewTitle, reviewMode } from "./operation-review";
 import { createAgentEditor } from "./agent-editor";
 import { createSession } from "./session";
 import { openStorage } from "./storage";
@@ -83,6 +85,12 @@ it("discovers the complete allowlist, with the parameters actually checked by ea
   expect(entries).toHaveLength(Object.keys(all).length+4);
   const rows = entries.map(entry => {
     const { operation, mode, params } = entry as {operation:string;mode:string;params:Record<string,string>};
+    if (mode === "review") {
+      setPiEditorLocale("zh-CN");
+      expect(reviewTitle(operation)).not.toMatch(/执行此操作|[a-z]+\.[a-z]+/);
+      setPiEditorLocale("en");
+      expect(reviewTitle(operation)).toBe("OpenReel · " + operation);
+    }
     return [operation,mode,JSON.stringify(params)].join("\t");
   }).sort();
   await expect(["operation\tmode\tparameters",...rows,""].join("\n"))
@@ -136,6 +144,20 @@ it("saves a real track mutation, protects locked tracks, and persists undo and r
   expect(store().getTrack("video")?.locked).toBe(true);
   expect(store().project.timeline.tracks.some(t=>t.name==="Music")).toBe(true);
   expect(revision).toBe(7);
+});
+
+it("localizes a destructive review and keeps the exact target and cancellation boundary", async () => {
+  const original = serializeDraft(store().getFullProject());
+  setPiEditorLocale("zh-CN");
+  try {
+    confirm.mockReturnValue(false);
+    await expect(operate("track.remove", { trackId:"video" })).rejects.toThrow(/cancel/);
+    expect(confirm).toHaveBeenCalledWith("OpenReel · 确认删除轨道？\nvideo");
+    expect(reviewTitle("shortcut", "editing.rippleDelete")).toContain("波纹删除所选片段");
+    expect(["append","replace","clear"].map(reviewMode)).toEqual(["追加特效","替换已有特效","清空特效"]);
+    expect(serializeDraft(store().getFullProject())).toBe(original);
+    expect(commit).not.toHaveBeenCalled();
+  } finally { setPiEditorLocale("en"); }
 });
 
 it("rejects cancelled, stale and offline commands without changing the real draft",async () => {

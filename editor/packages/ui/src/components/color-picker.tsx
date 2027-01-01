@@ -189,6 +189,8 @@ export const ColorPicker = React.forwardRef<HTMLButtonElement, ColorPickerProps>
     },
     ref,
   ) => {
+    // Translate only the visible name. The stored CSS value stays "transparent".
+    const transparentLabel = "Transparent"
     const parsed = React.useMemo(() => parseColor(value), [value])
     const [isOpen, setIsOpen] = React.useState(false)
     const [textValue, setTextValue] = React.useState(value || "")
@@ -236,7 +238,7 @@ export const ColorPicker = React.forwardRef<HTMLButtonElement, ColorPickerProps>
         const nextValue = event.target.value
         setTextValue(nextValue)
 
-        if (allowTransparent && nextValue.trim().toLowerCase() === TRANSPARENT) {
+        if (allowTransparent && [TRANSPARENT, transparentLabel.toLowerCase()].includes(nextValue.trim().toLowerCase())) {
           onChange(TRANSPARENT)
           return
         }
@@ -249,7 +251,7 @@ export const ColorPicker = React.forwardRef<HTMLButtonElement, ColorPickerProps>
           onChange(formatColor(nextParsed.hex, nextParsed.alpha, showAlpha))
         }
       },
-      [allowTransparent, onChange, showAlpha],
+      [allowTransparent, onChange, showAlpha, transparentLabel],
     )
 
     return (
@@ -284,7 +286,7 @@ export const ColorPicker = React.forwardRef<HTMLButtonElement, ColorPickerProps>
               )}
             </span>
             <span className="min-w-0 flex-1 truncate font-mono uppercase text-text-muted">
-              {parsed.isTransparent ? TRANSPARENT : committedValue}
+              {parsed.isTransparent ? transparentLabel : committedValue}
             </span>
           </button>
         </PopoverTrigger>
@@ -355,7 +357,7 @@ export const ColorPicker = React.forwardRef<HTMLButtonElement, ColorPickerProps>
             </label>
             <input
               type="text"
-              value={textValue}
+              value={textValue.trim().toLowerCase() === TRANSPARENT ? transparentLabel.toLowerCase() : textValue}
               onChange={handleTextChange}
               placeholder={allowTransparent ? "#000000 or transparent" : "#000000"}
               className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-[11px] font-mono text-text-primary outline-none transition-colors focus:border-primary"

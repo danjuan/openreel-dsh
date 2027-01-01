@@ -151,6 +151,29 @@ async function exercise(source, { editor, frame, page, composer, selectExpert, s
   assert.equal(service.state.initializations, 0)
   stages.cancelled = true
 
+  // Entering values transfers the form to its owner. Exercise native validity
+  // messages separately from cancelling an untouched Agent proposal.
+  await operate('add')
+  await control('save').click()
+  const validation = id => control(id).evaluate(field => field.validationMessage)
+  assert.equal(await validation('name'), '请填写服务名称。')
+  await control('name').fill('Example')
+  await control('url').fill('invalid')
+  await control('probe').click()
+  assert.equal(await validation('name'), '')
+  assert.equal(await validation('url'), '请填写有效的服务地址。')
+  await control('transport').selectOption('stdio')
+  await control('save').click()
+  assert.equal(await validation('command'), '请填写启动命令。')
+  if (!manual) {
+    await send('取消服务配置', { name: 'openreel', visible: true, reject: true,
+      input: { action: 'operate', operation: 'mcp.cancel', expectedRevision: 0, params: {} } })
+    assert.equal(await control('name').inputValue(), 'Example')
+  }
+  await control('cancel').click()
+  await control('name').waitFor({ state:'hidden' })
+  assert.equal(service.state.initializations, 0)
+
   phase('add')
   await operate('add')
   await control('name').fill('PrivateStock')

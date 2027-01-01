@@ -1,3 +1,5 @@
+import { inspectorLabel } from "../../../pi/inspector-copy";
+import { usePiEditorLocale } from "../../../pi/editor-copy";
 import React, { useCallback } from "react";
 import { ToolcraftCard as Card } from "@openreel/ui";
 import { ToolcraftSelectControl as Selector } from "@openreel/ui";
@@ -20,8 +22,8 @@ interface PresetInfo {
 const ANIMATION_PRESETS: PresetInfo[] = TEXT_ANIMATION_PRESETS.map(
   ({ id, name, description }) => ({
     value: id,
-    label: name,
-    description,
+    get label() { return inspectorLabel(name); },
+    get description() { return inspectorLabel(description); },
   }),
 );
 
@@ -258,6 +260,7 @@ interface TextAnimationSectionProps {
 export const TextAnimationSection: React.FC<TextAnimationSectionProps> = ({
   clipId,
 }) => {
+  usePiEditorLocale();
   const getTextClip = useProjectStore((state) => state.getTextClip);
   const applyTextAnimationPreset = useProjectStore(
     (state) => state.applyTextAnimationPreset,

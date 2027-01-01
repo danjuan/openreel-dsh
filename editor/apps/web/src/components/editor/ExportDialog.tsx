@@ -51,7 +51,7 @@ import type {
   CompressionTarget,
   CompressionPlan,
 } from "@openreel/core";
-import { exportLimitNote, exportSummary } from "../../services/quick-export";
+import { exportLimitNote, exportSummary, exportTimeLabel } from "../../services/quick-export";
 import type { SourceExportMatch } from "../../services/export-source-match";
 import {
   getDeviceProfile,
@@ -72,7 +72,7 @@ import {
   type CodecRecommendation,
 } from "@openreel/core";
 import { EDITING_FRAME_RATE_OPTIONS } from "./editing-frame-rate";
-import { usePiEditorCopy } from "../../pi/editor-copy";
+import { usesChinesePiEditorCopy as zh, usePiEditorCopy } from "../../pi/editor-copy";
 
 const WEB_EXPORT_GUARDRAIL_MESSAGE =
   "Web export can't produce ProRes or alpha — this will encode H.264 without transparency. Use the desktop app for ProRes/alpha.";
@@ -565,7 +565,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                       <span className="font-semibold">Recommended</span>
                     </div>
                     <span className="ml-5 mt-1 text-[10px] leading-4 text-fg-muted">
-                      {getAspectRatioLabel(aspectType)}
+                      {copy(getAspectRatioLabel(aspectType))}
                     </span>
                   </SelectableCard>
                   <div className="mb-2 h-px bg-border" />
@@ -606,7 +606,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                       <h3 className="text-[14px] font-semibold text-fg">
                         {selectedPlatform === "recommended"
                           ? "Recommended for this video"
-                          : selectedPlatform}
+                          : copy(selectedPlatform ?? "")}
                       </h3>
                       <p className="mt-1 text-[11px] text-fg-muted">
                         Select a preset to see its estimated size and export
@@ -776,7 +776,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                       <div className="grid grid-cols-3 gap-2">
                         {(
                           [
-                            ["light", "Light", "Trim a little"],
+                            ["light", zh() ? "轻度压缩" : "Light", "Trim a little"],
                             ["balanced", "Balanced", "Best of both"],
                             ["strong", "Strong", "Smallest file"],
                           ] as const
@@ -1201,7 +1201,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                               (mode) => (
                                 <SelectableCard
                                   key={mode}
-                                  label={mode}
+                                  label={zh() ? copy(mode.charAt(0).toUpperCase() + mode.slice(1)) : mode}
                                   isSelected={
                                     customSettings.upscaling?.quality === mode
                                   }
@@ -1218,7 +1218,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                                   variant="default"
                                   className="px-3 py-2 text-center text-[10px] font-semibold"
                                 >
-                                  {mode.charAt(0).toUpperCase() + mode.slice(1)}
+                                  {copy(mode.charAt(0).toUpperCase() + mode.slice(1))}
                                 </SelectableCard>
                               ),
                             )}
@@ -1281,7 +1281,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                     className="-ml-2 text-[11px] text-fg-muted"
                   >
                     <Cpu size={12} />
-                    <span>{formatDeviceSummary(deviceProfile)}</span>
+                    <span>{zh() ? formatDeviceSummary(deviceProfile).replace(/ cores$/, " 核") : formatDeviceSummary(deviceProfile)}</span>
                     <Info size={10} className="text-fg-muted" />
                   </Button>
 
@@ -1298,7 +1298,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                         )}
                         <span className="text-fg-muted">Estimate</span>
                         <span className="font-semibold text-fg">
-                          {timeEstimate.formatted}
+                          {exportTimeLabel(timeEstimate)}
                         </span>
                       </div>
 

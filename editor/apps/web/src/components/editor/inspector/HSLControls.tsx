@@ -1,3 +1,4 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 import React, { useCallback, useState, useMemo } from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftClickableCard as ClickableCard } from "@openreel/ui";
@@ -78,7 +79,7 @@ const ColorTab: React.FC<{
         : "2px solid transparent",
     }}
   >
-    {color.label}
+    {zh() ? color.fullLabel.replace(/色$/, "") : color.label}
   </ClickableCard>
 );
 
@@ -280,7 +281,7 @@ export const HSLControls: React.FC<HSLControlsProps> = ({
                   hasAdj ? "opacity-100" : "opacity-20"
                 }`}
                 style={{ backgroundColor: color.color }}
-                title={`${color.fullLabel}${hasAdj ? " (adjusted)" : ""}`}
+                title={`${color.fullLabel}${hasAdj ? (zh() ? "（已调整）" : " (adjusted)") : ""}`}
               />
             );
           })}

@@ -1,3 +1,4 @@
+import { inspectorLabel, videoEffectLabel } from "../../../pi/inspector-copy";
 import React, { useCallback, useMemo } from "react";
 import {
   ArrowDown,
@@ -17,10 +18,9 @@ import { ToolcraftPopover as Popover } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
 import { PropertySlider } from "./shell/PropertySlider";
 import { useProjectStore } from "../../../stores/project-store";
-import { usePiEditorCopy } from "../../../pi/editor-copy";
+import { usePiEditorCopy, usePiEditorLocale } from "../../../pi/editor-copy";
 import type {
   VideoEffect,
-  VideoEffectType,
 } from "../../../bridges/effects-bridge";
 import {
   getMotionShaderDef,
@@ -128,43 +128,17 @@ const EffectItem: React.FC<{
   canMoveUp,
   canMoveDown,
 }) => {
-  const t = usePiEditorCopy();
+  usePiEditorLocale();
   const [isExpanded, setIsExpanded] = React.useState(true);
-
-  const effectLabels: Record<VideoEffectType, string> = {
-    brightness: "Brightness",
-    contrast: "Contrast",
-    saturation: "Saturation",
-    grayscale: "Grayscale",
-    sepia: "Sepia",
-    invert: "Invert",
-    hue: "Hue",
-    blur: "Blur",
-    sharpen: "Sharpen",
-    vignette: "Vignette",
-    grain: "Grain",
-    temperature: "Temperature",
-    tint: "Tint",
-    tonal: "Tonal",
-    chromaKey: "Chroma Key",
-    shadow: "Drop Shadow",
-    glow: "Glow",
-    "motion-blur": "Motion Blur",
-    "radial-blur": "Radial Blur",
-    "chromatic-aberration": "Chromatic Aberration",
-    shader: "Shader",
-  };
 
   const shaderDef =
     effect.type === "shader"
       ? getMotionShaderDef(String(effect.params.shaderId ?? ""))
       : undefined;
 
-  const headerLabel = t(
-    effect.type === "shader"
-      ? shaderDef?.name ?? "Shader"
-      : effectLabels[effect.type] || effect.type,
-  );
+  const headerLabel = effect.type === "shader" && shaderDef
+    ? shaderDef.origin === "generated" ? shaderDef.name : inspectorLabel(shaderDef.name)
+    : videoEffectLabel(effect.type);
 
   const renderParams = () => {
     if (effect.type === "shader") {
@@ -182,7 +156,7 @@ const EffectItem: React.FC<{
               return (
                 <EffectColorField
                   key={param.name}
-                  label={t(param.label)}
+                  label={shaderDef.origin === "generated" ? param.label : inspectorLabel(param.label)}
                   value={shaderEffectColorValue(
                     effect.params[param.name],
                     param.default,
@@ -194,7 +168,7 @@ const EffectItem: React.FC<{
             return (
               <EffectSlider
                 key={param.name}
-                label={t(param.label)}
+                label={shaderDef.origin === "generated" ? param.label : inspectorLabel(param.label)}
                 value={shaderEffectNumberValue(
                   effect.params[param.name],
                   param.default,

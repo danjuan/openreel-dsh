@@ -618,6 +618,7 @@ export class ActionExecutor {
       case "track/duplicate": {
         const params = action.params as {
           sourceTrackId: string;
+          copySuffix?: string;
           position?: number;
           trackId?: string;
           itemIdMap?: Record<string, string>;
@@ -657,7 +658,7 @@ export class ActionExecutor {
           trackId,
         });
         const names = new Set(timeline.tracks.map((track) => track.name));
-        const baseName = `${source.name} Copy`;
+        const baseName = `${source.name} ${params.copySuffix ?? "Copy"}`;
         let name = baseName;
         let suffix = 2;
         while (names.has(name)) {

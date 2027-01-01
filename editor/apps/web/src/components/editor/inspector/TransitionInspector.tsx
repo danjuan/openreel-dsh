@@ -1,3 +1,5 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
+import { inspectorLabel, inspectorMessage } from "../../../pi/inspector-copy";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
@@ -68,8 +70,8 @@ const DirectionSelector: React.FC<{
         {options.map((dir) => (
           <IconButton
             key={dir}
-            label={dir.charAt(0).toUpperCase() + dir.slice(1)}
-            icon={directionIcons[dir] ?? <span>{dir}</span>}
+            label={inspectorLabel(dir.charAt(0).toUpperCase() + dir.slice(1))}
+            icon={directionIcons[dir] ?? <span>{zh() ? inspectorLabel(dir.charAt(0).toUpperCase() + dir.slice(1)) : dir}</span>}
             variant={value === dir ? "primary" : "secondary"}
             size="sm"
             onClick={() => onChange(dir)}
@@ -412,7 +414,7 @@ const TransitionTypeCard: React.FC<{
 
   return (
     <ClickableCard
-      label={typeInfo.name}
+      label={inspectorLabel(typeInfo.name)}
       onClick={onSelect}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
@@ -433,12 +435,12 @@ const TransitionTypeCard: React.FC<{
             isSelected ? "text-primary" : "text-fg"
           }`}
         >
-          {typeInfo.name}
+          {inspectorLabel(typeInfo.name)}
         </Text>
         {isSelected && <Check size={12} className="text-primary" />}
       </div>
       <Text type="supporting" color="secondary" className="text-[9px]">
-        {typeInfo.description}
+        {inspectorLabel(typeInfo.description)}
       </Text>
     </ClickableCard>
   );
@@ -581,16 +583,18 @@ export const TransitionInspector: React.FC<TransitionInspectorProps> = ({
         onTransitionCreate?.(newTransition);
         toast.success(
           "Transition Applied",
-          `${selectedType} transition added (${duration}s)`,
+          zh()
+            ? `已添加「${inspectorLabel(transitionTypes.find(type => type.type === selectedType)?.name ?? "Transition")}」转场（${duration} 秒）`
+            : `${selectedType} transition added (${duration}s)`,
         );
       }
     } else {
       toast.error(
         "Transition Failed",
-        result.error || "Could not apply transition",
+        inspectorMessage(result.error || "Could not apply transition", "无法应用转场，请检查片段和参数。"),
       );
     }
-  }, [bridge, clipA, clipB, edge, selectedType, duration, params, onTransitionCreate]);
+  }, [bridge, clipA, clipB, edge, selectedType, duration, params, onTransitionCreate, transitionTypes]);
 
   // Handle remove transition
   const handleRemove = useCallback(() => {
@@ -1019,7 +1023,7 @@ export const TransitionInspector: React.FC<TransitionInspectorProps> = ({
       {validation.warning && (
         <Card variant="muted" padding={2} className="border border-yellow-500/30 bg-yellow-500/10">
           <Text type="supporting" className="text-[10px] text-yellow-500">
-            {validation.warning}
+            {inspectorMessage(validation.warning, "请检查转场时长和片段可用范围。")}
           </Text>
         </Card>
       )}
@@ -1099,7 +1103,7 @@ export const TransitionInspector: React.FC<TransitionInspectorProps> = ({
       {/* Error Message */}
       {!validation.valid && validation.error && (
         <Text type="supporting" className="block text-center text-[10px] text-red-400">
-          {validation.error}
+          {inspectorMessage(validation.error, "无法添加转场，请检查片段位置和时长。")}
         </Text>
       )}
     </div>

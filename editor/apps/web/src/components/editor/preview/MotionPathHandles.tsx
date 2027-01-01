@@ -1,3 +1,4 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 import React, { useCallback, useState, useEffect, useRef } from "react";
 
 interface ScreenPoint {
@@ -233,7 +234,7 @@ export const MotionPathHandles: React.FC<MotionPathHandlesProps> = ({
                   fontWeight="bold"
                   className="pointer-events-none select-none"
                 >
-                  S
+                  {zh() ? "起" : "S"}
                 </text>
               )}
               {index === points.length - 1 && index !== 0 && (
@@ -247,7 +248,7 @@ export const MotionPathHandles: React.FC<MotionPathHandlesProps> = ({
                   fontWeight="bold"
                   className="pointer-events-none select-none"
                 >
-                  E
+                  {zh() ? "终" : "E"}
                 </text>
               )}
             </g>

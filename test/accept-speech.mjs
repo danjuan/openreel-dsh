@@ -69,7 +69,7 @@ export function quality(lang,raw,ref = prompts[lang].join(' ')) {
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
   if(!process.argv.includes('--live')) throw new Error('Use --live for intranet testing with synthetic speech.')
-  const dir=resolve('output/acceptance/speech')
+  const dir=resolve(process.env.OPENREEL_PACKAGE_RESULTS || 'output/acceptance','speech')
   mkdirSync(dir,{recursive:true})
   const endpoint=service()
   const summary=[]

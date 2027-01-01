@@ -443,6 +443,13 @@ const PRESETS: ShortcutPreset[] = [
   },
 ];
 
+// Keep the preset getters live when a session changes language or a key is rebound.
+function withKey(shortcut: ShortcutDefinition, currentKey: string): ShortcutDefinition {
+  const copy = Object.defineProperties({} as ShortcutDefinition, Object.getOwnPropertyDescriptors(shortcut));
+  copy.currentKey = currentKey;
+  return copy;
+}
+
 class KeyboardShortcutsManager {
   private shortcuts: Map<string, ShortcutDefinition> = new Map();
   private handlers: Map<string, Set<ShortcutHandler>> = new Map();
@@ -462,10 +469,7 @@ class KeyboardShortcutsManager {
 
     DEFAULT_SHORTCUTS.forEach((shortcut) => {
       const customKey = customizations[shortcut.id];
-      this.shortcuts.set(shortcut.id, {
-        ...shortcut,
-        currentKey: customKey || shortcut.defaultKey,
-      });
+      this.shortcuts.set(shortcut.id, withKey(shortcut, customKey || shortcut.defaultKey));
     });
   }
 
@@ -594,7 +598,7 @@ class KeyboardShortcutsManager {
     const conflict = this.findConflict(key, id);
     if (conflict) return false;
 
-    this.shortcuts.set(id, { ...shortcut, currentKey: key });
+    this.shortcuts.set(id, withKey(shortcut, key));
     this.saveShortcuts();
     return true;
   }
@@ -602,14 +606,14 @@ class KeyboardShortcutsManager {
   resetShortcut(id: string): void {
     const shortcut = this.shortcuts.get(id);
     if (shortcut) {
-      this.shortcuts.set(id, { ...shortcut, currentKey: shortcut.defaultKey });
+      this.shortcuts.set(id, withKey(shortcut, shortcut.defaultKey));
       this.saveShortcuts();
     }
   }
 
   resetAllShortcuts(): void {
     this.shortcuts.forEach((shortcut, id) => {
-      this.shortcuts.set(id, { ...shortcut, currentKey: shortcut.defaultKey });
+      this.shortcuts.set(id, withKey(shortcut, shortcut.defaultKey));
     });
     this.saveShortcuts();
   }
@@ -641,7 +645,7 @@ class KeyboardShortcutsManager {
     Object.entries(preset.shortcuts).forEach(([id, key]) => {
       const shortcut = this.shortcuts.get(id);
       if (shortcut) {
-        this.shortcuts.set(id, { ...shortcut, currentKey: key });
+        this.shortcuts.set(id, withKey(shortcut, key));
       }
     });
 

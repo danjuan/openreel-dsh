@@ -17,7 +17,7 @@ import {
 import { useProjectStore } from "../../../stores/project-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { toast } from "../../../stores/notification-store";
-import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
+import { piEditorLabel, usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 
 const SubSection: React.FC<{
   title: string;
@@ -38,7 +38,7 @@ const SubSection: React.FC<{
     >
       <div className="flex items-center gap-2 p-2 bg-bg-2">
         <IconButton
-          label={`${isOpen ? "Collapse" : "Expand"} ${title}`}
+          label={zh() ? `${isOpen ? "折叠" : "展开"}${piEditorLabel(title)}` : `${isOpen ? "Collapse" : "Expand"} ${title}`}
           icon={
             <ChevronDown
               size={12}

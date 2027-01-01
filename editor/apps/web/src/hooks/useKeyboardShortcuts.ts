@@ -3,6 +3,7 @@ import {
   keyboardShortcuts,
   type ShortcutHandler,
 } from "../services/keyboard-shortcuts";
+import { piEditorLabel } from "../pi/editor-copy-runtime";
 import { useProjectStore } from "../stores/project-store";
 import { useUIStore } from "../stores/ui-store";
 import { useTimelineStore } from "../stores/timeline-store";
@@ -278,7 +279,7 @@ export function useKeyboardShortcuts(enabled = true) {
   const handleAddMarker = useCallback(() => {
     const currentTime = useTimelineStore.getState().playheadPosition;
     const markerCount = project.timeline.markers.length;
-    addMarker(currentTime, `Marker ${markerCount + 1}`, "#3b82f6");
+    addMarker(currentTime, `${piEditorLabel("Marker")} ${markerCount + 1}`, "#3b82f6");
   }, [project.timeline.markers.length, addMarker]);
 
   useEffect(() => {

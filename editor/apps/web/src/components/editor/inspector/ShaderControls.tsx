@@ -1,3 +1,4 @@
+import { inspectorLabel } from "../../../pi/inspector-copy";
 import React from "react";
 import { ToolcraftNumberInputControl } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
@@ -43,7 +44,7 @@ export function groupShaderDefsByCollection(
     const bucket = buckets.get(title);
     const option = {
       value: def.id,
-      label: def.origin === "generated" ? `${def.name} (AI)` : def.name,
+      label: def.origin === "generated" ? `${def.name} (AI)` : inspectorLabel(def.name),
     };
     if (bucket) {
       bucket.push(option);
@@ -55,7 +56,7 @@ export function groupShaderDefsByCollection(
 
   const sections = order.map((title) => ({
     type: "section" as const,
-    title,
+    title: inspectorLabel(title),
     options: buckets.get(title) ?? [],
   }));
 
@@ -63,8 +64,8 @@ export function groupShaderDefsByCollection(
   return [
     {
       type: "section" as const,
-      title: "General",
-      options: leading,
+      title: inspectorLabel("General"),
+      options: leading.map(option => ({ ...option, label: inspectorLabel(option.label) })),
     },
     ...sections,
   ];
@@ -150,8 +151,9 @@ export const ShaderParamFields: React.FC<{
   onChange: (name: string, value: MotionShaderParamValue) => void;
 }> = ({ def, params, onChange }) => (
   <>
-    {def.params.map((param) =>
-      param.type === "color" ? (
+    {def.params.map((original) => {
+      const param = def.origin === "generated" ? original : { ...original, label: inspectorLabel(original.label) };
+      return param.type === "color" ? (
         <ShaderColorField
           key={param.name}
           label={param.label}
@@ -165,7 +167,7 @@ export const ShaderParamFields: React.FC<{
           value={shaderNumberValue(params[param.name], param.default)}
           onChange={(value) => onChange(param.name, value)}
         />
-      ),
-    )}
+      );
+    })}
   </>
 );

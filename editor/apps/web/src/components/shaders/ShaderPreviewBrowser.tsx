@@ -1,3 +1,5 @@
+import { usePiEditorCopy, usesChinesePiEditorCopy } from "../../pi/editor-copy";
+import { inspectorLabel } from "../../pi/inspector-copy";
 import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import {
   defaultMotionShaderParams,
@@ -7,11 +9,21 @@ import { MotionShaderRenderer } from "@openreel/core/motion/motion-shader-render
 
 type ShaderPreviewSample = "text" | "shape" | "effect";
 
+function shaderName(def: MotionShaderDef): string {
+  return def.origin === "generated" ? def.name : inspectorLabel(def.name);
+}
+
 function shaderAccessibleName(
   def: MotionShaderDef,
   duplicateNames: ReadonlySet<string>,
   sample: ShaderPreviewSample,
 ): string {
+  if (usesChinesePiEditorCopy()) {
+    const suffix = duplicateNames.has(def.name)
+      ? `，${inspectorLabel(def.collection ?? "Built-in")}${inspectorLabel(def.category)}`
+      : "";
+    return `预览并${sample === "effect" ? "应用" : "选择"}${shaderName(def)}${suffix}`;
+  }
   const suffix = duplicateNames.has(def.name)
     ? `, ${def.collection ?? "Built-in"} ${def.category}`
     : "";
@@ -146,6 +158,7 @@ export function ShaderPreviewBrowser({
   sample?: ShaderPreviewSample;
   label?: string;
 }): JSX.Element {
+  const t = usePiEditorCopy();
   const [query, setQuery] = useState("");
   const [collection, setCollection] = useState("All");
   const collections = useMemo(
@@ -162,12 +175,12 @@ export function ShaderPreviewBrowser({
       if (collection !== "All" && defCollection !== collection) return false;
       return (
         !normalized ||
-        `${def.name} ${defCollection} ${def.category}`
+        `${def.name} ${defCollection} ${def.category} ${shaderName(def)} ${t(defCollection)} ${inspectorLabel(def.category)} ${inspectorLabel(defCollection)}`
           .toLowerCase()
           .includes(normalized)
       );
     });
-  }, [collection, defs, query]);
+  }, [collection, defs, query, t]);
   const duplicateNames = useMemo(() => {
     const counts = new Map<string, number>();
     for (const def of defs) counts.set(def.name, (counts.get(def.name) ?? 0) + 1);
@@ -216,7 +229,7 @@ export function ShaderPreviewBrowser({
                     : "border-border bg-bg-2 text-fg-3 hover:border-accent/50 hover:text-fg"
                 }`}
               >
-                {entry} · {count}
+                {inspectorLabel(entry)} · {count}
               </button>
             );
           })}
@@ -240,10 +253,10 @@ export function ShaderPreviewBrowser({
             >
               <ShaderPreviewCanvas def={def} sample={sample} />
               <span className="mt-1.5 block truncate text-[11px] font-medium text-fg-2">
-                {def.name}
+                {shaderName(def)}
               </span>
               <span className="block truncate text-[9px] text-fg-4">
-                {def.collection ?? "Built-in"} · {def.category}
+                {inspectorLabel(def.collection ?? "Built-in")} · {inspectorLabel(def.category)}
               </span>
             </button>
           );

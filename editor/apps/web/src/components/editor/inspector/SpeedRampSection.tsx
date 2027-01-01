@@ -1,3 +1,4 @@
+import { inspectorLabel } from "../../../pi/inspector-copy";
 import React, {
   useState,
   useCallback,
@@ -39,20 +40,21 @@ interface SpeedRampSectionProps {
 
 interface SpeedPreset {
   id: string;
-  name: string;
   speed: number;
   icon: React.ElementType;
 }
 
+const speedLabel = (speed: number | string) => String(speed) + (zh() ? " 倍" : "x");
+
 const SPEED_PRESETS: SpeedPreset[] = [
-  { id: "slow-25", name: "0.25x", speed: 0.25, icon: Rewind },
-  { id: "slow-50", name: "0.5x", speed: 0.5, icon: Rewind },
-  { id: "slow-75", name: "0.75x", speed: 0.75, icon: Rewind },
-  { id: "normal", name: "1x", speed: 1, icon: Play },
-  { id: "fast-150", name: "1.5x", speed: 1.5, icon: FastForward },
-  { id: "fast-200", name: "2x", speed: 2, icon: FastForward },
-  { id: "fast-400", name: "4x", speed: 4, icon: FastForward },
-  { id: "fast-800", name: "8x", speed: 8, icon: FastForward },
+  { id: "slow-25", speed: 0.25, icon: Rewind },
+  { id: "slow-50", speed: 0.5, icon: Rewind },
+  { id: "slow-75", speed: 0.75, icon: Rewind },
+  { id: "normal", speed: 1, icon: Play },
+  { id: "fast-150", speed: 1.5, icon: FastForward },
+  { id: "fast-200", speed: 2, icon: FastForward },
+  { id: "fast-400", speed: 4, icon: FastForward },
+  { id: "fast-800", speed: 8, icon: FastForward },
 ];
 
 const SpeedCurveCanvas: React.FC<{
@@ -192,9 +194,9 @@ const SpeedCurveCanvas: React.FC<{
     ctx.fillStyle = "#666";
     ctx.font = "10px sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(`${SPEED_MAX}x`, 2, padding + 4);
-    ctx.fillText("1x", 2, normalY + 4);
-    ctx.fillText(`${SPEED_MIN}x`, 2, height - padding + 4);
+    ctx.fillText(speedLabel(SPEED_MAX), 2, padding + 4);
+    ctx.fillText(speedLabel(1), 2, normalY + 4);
+    ctx.fillText(speedLabel(SPEED_MIN), 2, height - padding + 4);
   }, [sortedKeyframes, duration, baseSpeed, hoveredKeyframe, draggingKeyframe]);
 
   // ── Coordinate helpers (shared by mouse handlers and renderer) ──
@@ -465,7 +467,7 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
           step={0.01}
           value={Math.log(currentSpeed)}
           onChange={(value: number) => handleSpeedChange(Math.exp(value))}
-          formatValue={() => `${currentSpeed.toFixed(2)}x`}
+          formatValue={() => speedLabel(currentSpeed.toFixed(2))}
         />
         <div className="flex justify-between">
           <Text type="supporting" color="secondary" className="text-[8px]">0.1x</Text>
@@ -478,7 +480,7 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
         {SPEED_PRESETS.map((preset) => (
           <Button
             key={preset.id}
-            label={preset.name}
+            label={speedLabel(preset.speed)}
             variant={Math.abs(currentSpeed - preset.speed) < 0.01 ? "primary" : "secondary"}
             size="sm"
             onClick={() => handleSpeedChange(preset.speed)}
@@ -513,7 +515,7 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
           {SPEED_CURVE_PRESETS.map((preset) => (
             <Button
               key={preset.id}
-              label={preset.name}
+              label={inspectorLabel(preset.name)}
               variant="secondary"
               size="sm"
               onClick={() => handleApplyCurvePreset(preset.id)}
@@ -524,7 +526,7 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
       </div>
 
       <Button
-        label={`Speed Ramping${keyframes.length > 0 ? ` (${keyframes.length} keyframes)` : ""}`}
+        label={`Speed Ramping${keyframes.length > 0 ? (zh() ? `（${keyframes.length} 个关键帧）` : ` (${keyframes.length} keyframes)`) : ""}`}
         icon={
           showCurve ? (
             <ChevronDown size={12} aria-hidden />
@@ -562,10 +564,10 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
                     #{index + 1}
                   </Text>
                   <Text type="supporting" color="secondary" className="text-[9px]">
-                    {kf.time.toFixed(2)}s
+                    {kf.time.toFixed(2)}{zh() ? " 秒" : "s"}
                   </Text>
                   <Text type="supporting" color="primary" className="text-[9px] font-mono">
-                    {kf.speed.toFixed(2)}x
+                    {speedLabel(kf.speed.toFixed(2))}
                   </Text>
                   <IconButton
                     label="Remove speed keyframe"
@@ -583,7 +585,7 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
       )}
 
       <Button
-        label={`Freeze Frames${freezeFrames.length > 0 ? ` (${freezeFrames.length} freeze)` : ""}`}
+        label={`Freeze Frames${freezeFrames.length > 0 ? (zh() ? `（${freezeFrames.length} 处定格）` : ` (${freezeFrames.length} freeze)`) : ""}`}
         icon={
           isExpanded ? (
             <ChevronDown size={12} aria-hidden />
@@ -619,11 +621,11 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
                 >
                   <Pause size={10} className="text-primary" aria-hidden />
                   <Text type="supporting" color="secondary" className="text-[9px]">
-                    {ff.startTime.toFixed(2)}s
+                    {ff.startTime.toFixed(2)}{zh() ? " 秒" : "s"}
                   </Text>
                   <Text type="supporting" color="secondary" className="text-[9px]">for</Text>
                   <Text type="supporting" color="primary" className="text-[9px] font-mono">
-                    {ff.duration.toFixed(1)}s
+                    {ff.duration.toFixed(1)}{zh() ? " 秒" : "s"}
                   </Text>
                   <IconButton
                     label="Remove freeze frame"

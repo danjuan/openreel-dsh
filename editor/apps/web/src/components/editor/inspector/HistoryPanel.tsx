@@ -21,6 +21,8 @@ import { ToolcraftText as Text } from "@openreel/ui";
 import { ToolcraftTextInputControl } from "@openreel/ui";
 import { useProjectStore } from "../../../stores/project-store";
 import type { HistorySnapshot } from "@openreel/core";
+import { usePiEditorLocale } from "../../../pi/editor-copy";
+import { historyTitle } from "../../../pi/timeline-copy";
 
 interface DisplayEntry {
   id: string;
@@ -33,22 +35,13 @@ interface DisplayEntry {
 }
 
 export const HistoryPanel: React.FC = () => {
+  const locale = usePiEditorLocale();
   const { actionHistory, undo, redo, canUndo, canRedo, clipUndoStack, clipRedoStack } = useProjectStore();
   const [combinedHistory, setCombinedHistory] = useState<DisplayEntry[]>([]);
   const [snapshots, setSnapshots] = useState<HistorySnapshot[]>([]);
   const [showSnapshots, setShowSnapshots] = useState(false);
   const [newSnapshotName, setNewSnapshotName] = useState("");
   const [isCreatingSnapshot, setIsCreatingSnapshot] = useState(false);
-
-  const getClipDescription = (type: "shape" | "text" | "svg" | "sticker"): string => {
-    switch (type) {
-      case "text": return "Create text clip";
-      case "shape": return "Create shape";
-      case "svg": return "Import SVG";
-      case "sticker": return "Add sticker";
-      default: return "Create clip";
-    }
-  };
 
   useEffect(() => {
     const updateHistory = () => {
@@ -57,7 +50,7 @@ export const HistoryPanel: React.FC = () => {
 
       const displayEntries: DisplayEntry[] = actionEntries.map((item, idx) => ({
         id: `action-${item.entry.action.id}-${idx}`,
-        description: item.entry.description,
+        description: historyTitle(item.entry),
         timestamp: item.entry.timestamp,
         isCurrent: item.isCurrent,
         isClipEntry: false,
@@ -67,7 +60,9 @@ export const HistoryPanel: React.FC = () => {
       clipUndoStack.forEach((entry, idx) => {
         displayEntries.push({
           id: `clip-${entry.clipId}-${idx}`,
-          description: getClipDescription(entry.type),
+          description: locale === "zh-CN"
+            ? { text: "创建文字片段", shape: "添加形状", svg: "导入 SVG", sticker: "添加贴纸" }[entry.type]
+            : { text: "Create text clip", shape: "Create shape", svg: "Import SVG", sticker: "Add sticker" }[entry.type],
           timestamp: Date.now() - (clipUndoStack.length - idx) * 1000,
           isCurrent: idx === clipUndoStack.length - 1 && clipRedoStack.length === 0,
           isClipEntry: true,
@@ -82,7 +77,7 @@ export const HistoryPanel: React.FC = () => {
     updateHistory();
     const unsubscribe = actionHistory.subscribe(updateHistory);
     return () => unsubscribe();
-  }, [actionHistory, clipUndoStack, clipRedoStack]);
+  }, [actionHistory, clipUndoStack, clipRedoStack, locale]);
 
   const handleUndo = useCallback(async () => {
     if (canUndo()) {

@@ -15,6 +15,7 @@ import { useUIStore } from "../../stores/ui-store";
 import { useTimelineStore } from "../../stores/timeline-store";
 import { mediaReferences, type MediaItem, type MediaReference, type Project } from "@openreel/core";
 import { usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
+import { assetLabel } from "../../pi/asset-copy";
 import { AspectRatioMatchDialog } from "./dialogs/AspectRatioMatchDialog";
 import { DraftPropertyDialog } from "./dialogs/DraftPropertyDialog";
 import { validMediaLabel } from "../../services/draft-fields";
@@ -405,7 +406,7 @@ function MediaRemovalDialog({ review, close, remove }: {
       <ol className="my-2 max-h-[35vh] overflow-auto">
         {refs.map((ref, index) => (
           <li key={index}>
-            {ref.name}{ref.startTime !== undefined && ` · ${ref.startTime.toFixed(2)} s`}
+            {ref.name}{ref.startTime !== undefined && ` · ${ref.startTime.toFixed(2)} ${zh() ? "秒" : "s"}`}
             {ref.protected && (zh() ? " · 受保护" : " · protected")}
           </li>
         ))}
@@ -582,7 +583,7 @@ export const AssetsPanel: React.FC = () => {
         : null;
       const entry = key ? fileMap.get(key) : null;
       if (entry) {
-        setImportProgress(`Relinking ${item.name}…`);
+        setImportProgress(zh() ? `正在重新链接 ${item.name}…` : `Relinking ${item.name}…`);
         try {
           const result = await replaceMediaAsset(item.id, entry.file, dirHandle.name);
           if (!result.success) continue;
@@ -682,7 +683,7 @@ export const AssetsPanel: React.FC = () => {
       try {
         const { width, height } = project.settings;
         const blob = await generateBackgroundBlob(preset, width, height);
-        const file = new File([blob], `${preset.name}_${width}x${height}.png`, {
+        const file = new File([blob], `${assetLabel(preset.name)}_${width}x${height}.png`, {
           type: "image/png",
         });
         const result = await importMedia(file);
@@ -826,7 +827,7 @@ export const AssetsPanel: React.FC = () => {
                       (cat) => (
                         <SelectableCard
                           key={cat}
-                          label={cat.charAt(0).toUpperCase() + cat.slice(1)}
+                          label={assetLabel(cat.charAt(0).toUpperCase() + cat.slice(1))}
                           isSelected={backgroundCategory === cat}
                           onChange={() => setBackgroundCategory(cat)}
                           onClick={() => setBackgroundCategory(cat)}
@@ -838,7 +839,7 @@ export const AssetsPanel: React.FC = () => {
                               : "bg-background-tertiary text-text-muted hover:text-text-secondary"
                           }`}
                         >
-                          {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                          {assetLabel(cat.charAt(0).toUpperCase() + cat.slice(1))}
                         </SelectableCard>
                       ),
                     )}
@@ -847,7 +848,7 @@ export const AssetsPanel: React.FC = () => {
                     {filteredBackgrounds.map((preset) => (
                       <PanelButton
                         key={preset.id}
-                        label={preset.name}
+                        label={assetLabel(preset.name)}
                         onClick={() => handleImportBackground(preset)}
                         isDisabled={generatingBackground !== null}
                         className="aspect-square rounded-lg border border-border hover:border-primary/50 transition-all overflow-hidden relative group disabled:opacity-50"
@@ -862,7 +863,7 @@ export const AssetsPanel: React.FC = () => {
                           <Plus size={16} className="text-white" />
                         </div>
                         <span className="absolute bottom-0 left-0 right-0 text-[8px] text-white bg-black/60 py-0.5 px-1 truncate opacity-0 group-hover:opacity-100 transition-opacity">
-                          {preset.name}
+                          {assetLabel(preset.name)}
                         </span>
                       </PanelButton>
                     ))}
@@ -1008,7 +1009,7 @@ export const AssetsPanel: React.FC = () => {
                           .createTextClip(
                             trackId,
                             playheadPosition,
-                            "New Title",
+                            assetLabel("New Title"),
                             5,
                             DEFAULT_TITLE_STYLE,
                           ),
@@ -1040,7 +1041,7 @@ export const AssetsPanel: React.FC = () => {
                   {TEXT_STYLE_PRESETS.map((preset) => (
                     <PanelButton
                       key={preset.name}
-                      label={preset.name}
+                      label={assetLabel(preset.name)}
                       onClick={async () => {
                         const { playheadPosition } = useTimelineStore.getState();
                         const created = await insertTimelineOverlay(
@@ -1052,7 +1053,7 @@ export const AssetsPanel: React.FC = () => {
                               .createTextClip(
                                 trackId,
                                 playheadPosition,
-                                preset.text,
+                                assetLabel(preset.text),
                                 5,
                                 preset.style,
                               ),
@@ -1068,7 +1069,7 @@ export const AssetsPanel: React.FC = () => {
                       className="flex min-h-[44px] min-w-0 items-center justify-center rounded-lg border border-border bg-background-tertiary px-2 py-2 text-center text-xs font-medium leading-tight text-text-secondary transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-text-primary"
                     >
                       <span className="block max-w-full truncate">
-                        {preset.name}
+                        {assetLabel(preset.name)}
                       </span>
                     </PanelButton>
                   ))}

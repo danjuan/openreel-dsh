@@ -1,6 +1,7 @@
 import React from "react";
 import { separatePiDraftAudio } from "../../../pi/environment";
-import { piEditorLabel, usePiEditorCopy } from "../../../pi/editor-copy";
+import { piEditorError, piEditorLabel, usePiEditorCopy } from "../../../pi/editor-copy";
+import { clipMenuTitle } from "../../../pi/timeline-copy";
 import type { ToolcraftContextMenuOption as ContextMenuOption } from "@openreel/ui";
 import {
   Copy,
@@ -132,12 +133,7 @@ export function useClipContextMenuItems({
     onClose?.();
   };
 
-  const getClipTypeLabel = () => {
-    if (isVideo) return "Video Clip";
-    if (isAudio) return "Audio Clip";
-    if (isImage) return "Image Clip";
-    return "Clip";
-  };
+  const typeLabel = clipMenuTitle(isVideo ? "Video" : isAudio ? "Audio" : isImage ? "Image" : "");
 
   const getClipTypeIcon = () => {
     if (isVideo) return <Film size={14} className="text-primary" aria-hidden />;
@@ -149,10 +145,10 @@ export function useClipContextMenuItems({
   const items: ContextMenuOption[] = [
     {
       type: "section",
-      title: getClipTypeLabel(),
+      title: typeLabel,
       items: [
         {
-          label: getClipTypeLabel(),
+          label: typeLabel,
           icon: getClipTypeIcon() ?? undefined,
           isDisabled: true,
         },
@@ -227,7 +223,8 @@ export function useClipContextMenuItems({
       onClick: async () => {
         onClose?.();
         const result = await unlinkAudio(clip.id);
-        if (!result.success) toast.error(piEditorLabel("Could not unlink audio"), result.error?.message);
+        if (!result.success) toast.error(piEditorLabel("Could not unlink audio"),
+          result.error && piEditorError(result.error.message, "请检查关联片段和轨道状态。"));
       },
     });
   }

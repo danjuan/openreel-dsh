@@ -22,12 +22,12 @@ apps/web/src/components/editor/AssetsPanel.tsx AspectRatioMatchDialog onConfirm+
 apps/web/src/components/editor/AssetsPanel.tsx IconButton {label} onClick	controls via component	04352cb589cf1f9c	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx IconButton {zh() ? `重命名素材 ${item.name}` : `Rename media ${item.name}`} onClick	controls via component	55dd10ab76842462	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx MediaThumbnail onSelect+onDelete+onRename+onReplace+onDragStart+onAddToTimeline	controls via component	2ca629be0ea68189	agent-controls.test.ts
-apps/web/src/components/editor/AssetsPanel.tsx PanelButton "Add Title" onClick	controls via component	a1c0ee0ef46c866d	agent-controls.test.ts
+apps/web/src/components/editor/AssetsPanel.tsx PanelButton "Add Title" onClick	controls via component	77c00c695d1c39e9	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx PanelButton "Import SVG File" onClick	controls via component	f91e58e2d5fb4018	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx PanelButton "Relink from Folder" onClick	controls via component	77543a7164fe0196	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx PanelButton "Show Only Missing Assets" onClick	controls via component	8b28cc5e863c2c36	agent-controls.test.ts
-apps/web/src/components/editor/AssetsPanel.tsx PanelButton {preset.name} onClick	controls via component	3eb2f53db7ee606b	agent-controls.test.ts
-apps/web/src/components/editor/AssetsPanel.tsx PanelButton {preset.name} onClick#2	controls via component	ff15ad6667006355	agent-controls.test.ts
+apps/web/src/components/editor/AssetsPanel.tsx PanelButton {assetLabel(preset.name)} onClick	controls via component	61d0b633c093cf63	agent-controls.test.ts
+apps/web/src/components/editor/AssetsPanel.tsx PanelButton {assetLabel(preset.name)} onClick#2	controls via component	9f02712baf1f35a3	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx PanelButton {shape.label} onClick	controls via component	54867585fee151f9	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx PanelIconButton "Add to timeline" onClick	controls via component	7f7bef3e7c2ca620	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx PanelIconButton "Delete" onClick	controls via component	d697c0777ea68495	agent-controls.test.ts
@@ -35,7 +35,7 @@ apps/web/src/components/editor/AssetsPanel.tsx PanelIconButton "Delete" onClick#
 apps/web/src/components/editor/AssetsPanel.tsx PanelIconButton "Replace asset" onClick	controls via component	60210d08f2d683c8	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx PanelIconButton "Replace asset" onClick#2	controls via component	624604cb454f92a6	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx PiAssetsNavigation onSelect	controls via component	22f20983f05d4413	agent-controls.test.ts
-apps/web/src/components/editor/AssetsPanel.tsx SelectableCard {cat.charAt(0).toUpperCase() + cat.slice(1)} onChange+onClick	controls via component	ec74e234a3cf012c	agent-controls.test.ts
+apps/web/src/components/editor/AssetsPanel.tsx SelectableCard {assetLabel(cat.charAt(0).toUpperCase() + cat.slice(1))} onChange+onClick	controls via component	eadcb4360a060242	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx button "Sort media" onClick	control.click	cd3effa811cf1418	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx button "button" onClick	control.click	219c962a3ee48f5e	agent-controls.test.ts
 apps/web/src/components/editor/AssetsPanel.tsx button "button" onClick#2	control.click	90547a34b7560d6b	agent-controls.test.ts
@@ -75,8 +75,8 @@ apps/web/src/components/editor/ExportDialog.tsx SelectableCard {copy(label)} onC
 apps/web/src/components/editor/ExportDialog.tsx SelectableCard {copy(label)} onClick+onChange#2	controls via component	036b23953151d0e7	agent-controls.test.ts
 apps/web/src/components/editor/ExportDialog.tsx SelectableCard {copy(platform)} onClick+onChange	controls via component	82e0f32269543a42	agent-controls.test.ts
 apps/web/src/components/editor/ExportDialog.tsx SelectableCard {copy(preset.label)} onClick+onChange	controls via component	d5ac59174fbdfd71	agent-controls.test.ts
-apps/web/src/components/editor/ExportDialog.tsx SelectableCard {mode} onChange	controls via component	78ab6ad7da2d155b	agent-controls.test.ts
 apps/web/src/components/editor/ExportDialog.tsx SelectableCard {name} onClick+onChange	controls via component	78227fa02334a824	agent-controls.test.ts
+apps/web/src/components/editor/ExportDialog.tsx SelectableCard {zh() ? copy(mode.charAt(0).toUpperCase() + mode.slice(1)) : mode onChange	controls via component	2bf15df5630088fa	agent-controls.test.ts
 apps/web/src/components/editor/ExportDialog.tsx Selector "Audio bitrate" onChange	controls via component	a7245bcc259d21c6	agent-controls.test.ts
 apps/web/src/components/editor/ExportDialog.tsx Selector "Audio format" onChange	controls via component	2b5e9c64d841fdf3	agent-controls.test.ts
 apps/web/src/components/editor/ExportDialog.tsx Selector "Codec" onChange	controls via component	a7d257552144e667	agent-controls.test.ts
@@ -127,7 +127,7 @@ apps/web/src/components/editor/KeyframeEditorPanel.tsx Button "Delete" onClick	c
 apps/web/src/components/editor/KeyframeEditorPanel.tsx Button "Paste" onClick	controls via component	0db195a90e42c8d9	agent-controls.test.ts
 apps/web/src/components/editor/KeyframeEditorPanel.tsx IconButton "Close keyframe editor" onClick	controls via component	d3e6e909244135c7	agent-controls.test.ts
 apps/web/src/components/editor/KeyframeEditorPanel.tsx Selector "Easing" onChange	controls via component	a1761a204d701b57	agent-controls.test.ts
-apps/web/src/components/editor/KeyframeEditorPanel.tsx Selector "Property" onChange	controls via component	f81256567b3fd8ca	agent-controls.test.ts
+apps/web/src/components/editor/KeyframeEditorPanel.tsx Selector "Property" onChange	controls via component	66e2264d1fccb7bf	agent-controls.test.ts
 apps/web/src/components/editor/KeyframeEditorPanel.tsx canvas onMouseDown+onMouseMove+onMouseUp	control.drag,control.hover	cfbba65c615d0db3	agent-controls.test.ts
 apps/web/src/components/editor/KeyframeEditorPanel.tsx tr onClick	control.click	888b24c85cd7b0a4	agent-controls.test.ts
 apps/web/src/components/editor/KeyframeEditorPanel.tsx window.addEventListener mouseup	controls via component	c7b708a73ee14606	agent-controls.test.ts
@@ -204,7 +204,7 @@ apps/web/src/components/editor/ProjectCaptionControls.tsx select {label} onChang
 apps/web/src/components/editor/ProjectSwitcher.tsx Button "button" onClick	controls via component	fc7e1f9dc7737cce	agent-controls.test.ts
 apps/web/src/components/editor/ProjectSwitcher.tsx Button "submit"	controls via component	ca0a6f708bb9f01e	agent-controls.test.ts
 apps/web/src/components/editor/ProjectSwitcher.tsx Dialog onOpenChange	controls via component	ab90698ef6a6af43	agent-controls.test.ts
-apps/web/src/components/editor/ProjectSwitcher.tsx form onSubmit	control.key	c2fe98d8b4ce0c77	agent-controls.test.ts
+apps/web/src/components/editor/ProjectSwitcher.tsx form onSubmit	control.key	07d7737ee43a201c	agent-controls.test.ts
 apps/web/src/components/editor/ProjectSwitcher.tsx input "Project name" onChange+onFocus	control.change	7f439fdbe4130bcf	agent-controls.test.ts
 apps/web/src/components/editor/ProjectSwitcher.tsx input {zh() ? "背景色值" : "Background hex color"} onChange	control.change	11423417e0a0d99d	agent-controls.test.ts
 apps/web/src/components/editor/ProjectSwitcher.tsx input {zh() ? "选择背景颜色" : "Pick background color"} onChange	control.change	909b1a392d0fbaf9	agent-controls.test.ts
@@ -277,7 +277,7 @@ apps/web/src/components/editor/Timeline.tsx span onDoubleClick	control.doubleCli
 apps/web/src/components/editor/Timeline.tsx window.addEventListener dragover	controls via component	ba9c2167e697863e	agent-controls.test.ts
 apps/web/src/components/editor/Toolbar.tsx DropdownMenu onOpenChange	controls via component	951c4bd1e92ede80	agent-controls.test.ts
 apps/web/src/components/editor/Toolbar.tsx DropdownMenuItem "Custom export..." onClick	controls via component	f5df4f7ec23ef3c6	agent-controls.test.ts
-apps/web/src/components/editor/Toolbar.tsx DropdownMenuItem { <div className="flex items-center gap-2"> <Text type="label" we onClick	controls via component	c46940541be30114	agent-controls.test.ts
+apps/web/src/components/editor/Toolbar.tsx DropdownMenuItem { <div className="flex items-center gap-2"> <Text type="label" we onClick	controls via component	a786350b54c10648	agent-controls.test.ts
 apps/web/src/components/editor/Toolbar.tsx ExportDialog onClose+onExport	controls via component	b245f65b665ca963	agent-controls.test.ts
 apps/web/src/components/editor/Toolbar.tsx ToolcraftIconButton "Close action history" onClick	controls via component	87cbe35af4d87acd	agent-controls.test.ts
 apps/web/src/components/editor/Toolbar.tsx button "Cancel export" onClick	control.click	d6168bfb4e37674e	agent-controls.test.ts
@@ -304,15 +304,15 @@ apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx Button "Dupl
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx Button {selectedBlendMode}	controls via component	6d5419044987a4ae	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx ClickableCard {`+ ${preset.name}`} onClick	controls via component	e5d0f019a1b9ba4e	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx ClickableCard {`Use ${mode.name} blend mode`} onClick	controls via component	8e6309fe6875f992	agent-controls.test.ts
-apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx IconButton {`${effect.enabled === false ? "Enable" : "Disable"} ${preset?.na onClick	controls via component	c8fb67b1500916a9	agent-controls.test.ts
+apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx IconButton {`${inspectorLabel(effect.enabled === false ? "Enable" : "Disable onClick	controls via component	86a7e3b51a2a85bc	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx IconButton {`Remove ${preset?.name ?? effect.type} effect`} onClick	controls via component	0aac6d6345645aae	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx IconButton {layer.enabled ? "Hide layer" : "Show layer"} onClick	controls via component	e92c462f55955480	agent-controls.test.ts
-apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx Popover "Blend mode" onOpenChange	controls via component	8478263065a087fd	agent-controls.test.ts
+apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx Popover "Blend mode" onOpenChange	controls via component	c83eeb25def7e401	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx PropertySlider "Duration" onChange	controls via component	bd2f188a207f0945	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx PropertySlider "Opacity" onChange	controls via component	89714bf38992173f	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx PropertySlider "Start" onChange	controls via component	88e605886be42f8b	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx PropertySlider {control.label} onChange	controls via component	430f09964916ae56	agent-controls.test.ts
-apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx button {`${isExpanded ? "Collapse" : "Expand"} ${layer.name}`} onClick	control.click	9724af6f12d9d4e3	agent-controls.test.ts
+apps/web/src/components/editor/inspector/AdjustmentLayerSection.tsx button {zh() ? `${isExpanded ? "折叠" : "展开"}${layer.name}` : `${isExpande onClick	control.click	e71831e09e237acc	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AlignmentSection.tsx Button "Center on Canvas" onClick	controls via component	7bf87153c8a5f4bd	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AlignmentSection.tsx IconButton "Align Bottom" onClick	controls via component	c4c3d1ab35896e5a	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AlignmentSection.tsx IconButton "Align Left" onClick	controls via component	565bb754cc40642f	agent-controls.test.ts
@@ -344,7 +344,7 @@ apps/web/src/components/editor/inspector/AudioEffectsSection.tsx EffectSlider "T
 apps/web/src/components/editor/inspector/AudioEffectsSection.tsx EffectSlider "Time" onChange	controls via component	24012fdc1fdd17ef	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AudioEffectsSection.tsx EffectSlider "Wet Level" onChange	controls via component	14ea9f2facf14e2d	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AudioEffectsSection.tsx EffectSlider "Wet/Dry" onChange	controls via component	fb326276f1f8d810	agent-controls.test.ts
-apps/web/src/components/editor/inspector/AudioEffectsSection.tsx IconButton {`${isOpen ? "Collapse" : "Expand"} ${title}`} onClick	controls via component	6fd5ca5f0519d05f	agent-controls.test.ts
+apps/web/src/components/editor/inspector/AudioEffectsSection.tsx IconButton {zh() ? `${isOpen ? "折叠" : "展开"}${piEditorLabel(title)}` : `${isO onClick	controls via component	8475cee0037f23d6	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AudioEffectsSection.tsx IconButton {zh() ? `移除音频效果 ${label}` : `Remove audio effect ${label}`} onClick	controls via component	437f8c1893d97844	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AudioEffectsSection.tsx MockSlider onChange	controls via component	0bb5312547b98e97	agent-controls.test.ts
 apps/web/src/components/editor/inspector/AudioEffectsSection.tsx MockToggle onChange	controls via component	5a9ffffe86774ecd	agent-controls.test.ts
@@ -358,7 +358,7 @@ apps/web/src/components/editor/inspector/BlendingSection.tsx select "Blend mode"
 apps/web/src/components/editor/inspector/CaptionEditorPanel.tsx Button { selectedCount > 0 ? `Make ${selectedCount} selected single-line onClick	controls via component	c16273e76716dcf1	agent-controls.test.ts
 apps/web/src/components/editor/inspector/CaptionEditorPanel.tsx Selector "Maximum words per caption" onChange	controls via component	ecfb2ede768784a4	agent-controls.test.ts
 apps/web/src/components/editor/inspector/CaptionEditorPanel.tsx button "button" onClick	control.click	f3a269f2e9437998	agent-controls.test.ts
-apps/web/src/components/editor/inspector/CaptionEditorPanel.tsx button {`${selected ? "Deselect" : "Select"} caption ${index + 1}`} onClick	control.click	ab5633f3f37a25ae	agent-controls.test.ts
+apps/web/src/components/editor/inspector/CaptionEditorPanel.tsx button {`${piEditorLabel(selected ? "Deselect" : "Select")} caption ${in onClick	control.click	f25804c02bdd5978	agent-controls.test.ts
 apps/web/src/components/editor/inspector/CaptionEditorPanel.tsx textarea {`Caption ${index + 1} text`} onChange+onBlur	control.change	690a74fb157be849	agent-controls.test.ts
 apps/web/src/components/editor/inspector/ClipTransitionSection.tsx Button "Apply Entry/Exit Animations" onClick	controls via component	a0af723815eca5a7	agent-controls.test.ts
 apps/web/src/components/editor/inspector/ClipTransitionSection.tsx ClickableCard {`Set entry animation to ${preset.label}`} onClick	controls via component	5f7f905c5cb3f140	agent-controls.test.ts
@@ -451,12 +451,12 @@ apps/web/src/components/editor/inspector/HistoryPanel.tsx ToolcraftTextInputCont
 apps/web/src/components/editor/inspector/KeyframesSection.tsx Button { hasKeyframeAtPlayhead ? `Keyframe exists at ${playheadPosition. onClick	controls via component	bb5a8355a92169f9	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx Button {currentLabel}	controls via component	ab0aba511abd203d	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx Button {selectedLabel}	controls via component	6ab3123959e7b273	agent-controls.test.ts
-apps/web/src/components/editor/inspector/KeyframesSection.tsx ClickableCard {`Select ${t(prop.label)}`} onClick	controls via component	9bc733413a8f3559	agent-controls.test.ts
+apps/web/src/components/editor/inspector/KeyframesSection.tsx ClickableCard {`Select ${keyframePropertyLabel(prop.id, prop.label)}`} onClick	controls via component	5943ba262c770e8c	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx ClickableCard {`Use ${t(formatEasingLabel(easing))} easing`} onClick	controls via component	31ee81622c3412ef	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx EasingSelector onChange	controls via component	e5187a0394ec04af	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx IconButton "Delete keyframe" onClick	controls via component	d34ee636d11c292f	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx KeyframeItem onUpdate+onDelete+onEasingChange	controls via component	81a13e40f3e33ce5	agent-controls.test.ts
-apps/web/src/components/editor/inspector/KeyframesSection.tsx Popover "Animate property" onOpenChange	controls via component	42eaeaefa1425e7b	agent-controls.test.ts
+apps/web/src/components/editor/inspector/KeyframesSection.tsx Popover "Animate property" onOpenChange	controls via component	a8ddd6efbc871aa1	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx Popover {`Easing: ${currentLabel}`} onOpenChange	controls via component	6e684ad1e92006ce	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx PropertySelector onSelect	controls via component	cbec70b26262a4f4	agent-controls.test.ts
 apps/web/src/components/editor/inspector/KeyframesSection.tsx ToolcraftNumberInputControl "Keyframe value" onChange	controls via component	eef79e11e5b9c948	agent-controls.test.ts
@@ -487,7 +487,7 @@ apps/web/src/components/editor/inspector/MaskSection.tsx PropertySlider "Opacity
 apps/web/src/components/editor/inspector/MaskSection.tsx Selector "Pick a clip..." onChange	controls via component	ee1c546173aaf7f8	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MaskSection.tsx div "button" onClick+onKeyDown	control.click,control.key	dac64adcd2262739	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPathSection.tsx Button {isEditing ? "Exit Edit Mode" : "Edit Path on Canvas"} onClick	controls via component	21b31c4f259d09ce	agent-controls.test.ts
-apps/web/src/components/editor/inspector/MotionPathSection.tsx ClickableCard {`Set path type to ${type}`} onClick	controls via component	8dd7629b4bbcdbe3	agent-controls.test.ts
+apps/web/src/components/editor/inspector/MotionPathSection.tsx ClickableCard {`Set path type to ${inspectorLabel(type)}`} onClick	controls via component	1cf0d43836fcdd6c	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPathSection.tsx IconButton "Add point" onClick	controls via component	36ae5c7d6b33911c	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPathSection.tsx IconButton "Clear path" onClick	controls via component	3e053fad8a8e0f04	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPathSection.tsx IconButton {showPath ? "Hide path" : "Show path"} onClick	controls via component	fc66723f29cfff17	agent-controls.test.ts
@@ -496,7 +496,7 @@ apps/web/src/components/editor/inspector/MotionPathSection.tsx MockToggle onChan
 apps/web/src/components/editor/inspector/MotionPresetsPanel.tsx Button "Emphasis x" onClick	controls via component	f2050a29afd61155	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPresetsPanel.tsx Button "Entry x" onClick	controls via component	c4baa5e3cc9a3012	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPresetsPanel.tsx Button "Exit x" onClick	controls via component	e7e81d7b4c026dd9	agent-controls.test.ts
-apps/web/src/components/editor/inspector/MotionPresetsPanel.tsx Button {t(category.name)} onClick	controls via component	7fbd0c7454c33c0c	agent-controls.test.ts
+apps/web/src/components/editor/inspector/MotionPresetsPanel.tsx Button {inspectorLabel(category.name)} onClick	controls via component	edbcf4d0be2f9f5a	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPresetsPanel.tsx ClickableCard {`Apply ${name}`} onClick+onMouseEnter+onMouseLeave	controls via component	d0345b6699037778	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPresetsPanel.tsx PresetCard onApply	controls via component	8f70481e030751f2	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionPresetsPanel.tsx ToolcraftSliderControl "Duration" onChange	controls via component	1a791e8b6ffc9e86	agent-controls.test.ts
@@ -505,7 +505,7 @@ apps/web/src/components/editor/inspector/MotionTrackingSection.tsx Button "Apply
 apps/web/src/components/editor/inspector/MotionTrackingSection.tsx Button "Re-track with Different Settings" onClick	controls via component	92ad6952852b39ee	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionTrackingSection.tsx Button "Remove Tracking" onClick	controls via component	7cdcc81ce1f5da6d	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionTrackingSection.tsx Button "Start Tracking" onClick	controls via component	3fd12aa3c02bdaad	agent-controls.test.ts
-apps/web/src/components/editor/inspector/MotionTrackingSection.tsx Button {`${algo.name}: ${algo.description}`} onClick	controls via component	858bb62bfcf49aaa	agent-controls.test.ts
+apps/web/src/components/editor/inspector/MotionTrackingSection.tsx Button {`${inspectorLabel(algo.name)}: ${inspectorLabel(algo.description onClick	controls via component	6ed2ec2485cd7c6a	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionTrackingSection.tsx CheckboxInput "Rotation" onChange	controls via component	f9b2a923a887aaef	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionTrackingSection.tsx CheckboxInput "Scale" onChange	controls via component	f1452d54d66ed0e9	agent-controls.test.ts
 apps/web/src/components/editor/inspector/MotionTrackingSection.tsx IconButton "Cancel Tracking" onClick	controls via component	59006bc87a5035f1	agent-controls.test.ts
@@ -563,7 +563,7 @@ apps/web/src/components/editor/inspector/NoiseReductionSection.tsx Button "Hear 
 apps/web/src/components/editor/inspector/NoiseReductionSection.tsx Button "Hear Original" onClick	controls via component	ed7e68f75b086d32	agent-controls.test.ts
 apps/web/src/components/editor/inspector/NoiseReductionSection.tsx Button { learningState === "applying" ? "Applying..." : "Apply Recommend onClick	controls via component	19da4505e7921dd8	agent-controls.test.ts
 apps/web/src/components/editor/inspector/NoiseReductionSection.tsx Button {learnButtonState.label} onClick	controls via component	ead127ba818d1970	agent-controls.test.ts
-apps/web/src/components/editor/inspector/NoiseReductionSection.tsx ClickableCard {`${isOpen ? "Collapse" : "Expand"} noise reduction`} onClick	controls via component	c76ac4580a560876	agent-controls.test.ts
+apps/web/src/components/editor/inspector/NoiseReductionSection.tsx ClickableCard {`${t(isOpen ? "Collapse" : "Expand")} noise reduction`} onClick	controls via component	8addb13d3313f48f	agent-controls.test.ts
 apps/web/src/components/editor/inspector/NoiseReductionSection.tsx ClickableCard {`Use ${t(preset.label)} noise reduction`} onClick	controls via component	010940044b93d3c6	agent-controls.test.ts
 apps/web/src/components/editor/inspector/NoiseReductionSection.tsx MockToggle onChange	controls via component	9e85376e29e5bbdf	agent-controls.test.ts
 apps/web/src/components/editor/inspector/NoiseReductionSection.tsx PropertySlider "Attack" onChange	controls via component	1451644c24f29f6a	agent-controls.test.ts
@@ -589,10 +589,10 @@ apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx PropertySlid
 apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx PropertySlider "Speed" onChange	controls via component	351677cedf49543d	agent-controls.test.ts
 apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx PropertySlider "Turbulence" onChange	controls via component	23074a8ee630dd96	agent-controls.test.ts
 apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx Selector "Blend Mode" onChange	controls via component	24e28178f4a5092f	agent-controls.test.ts
-apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx Selector "Select effect preset..." onChange	controls via component	c5666caeb4421193	agent-controls.test.ts
+apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx Selector "Select effect preset..." onChange	controls via component	ee9d33c1934d47e4	agent-controls.test.ts
 apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx ToolcraftNumberInputControl "Duration" onChange	controls via component	30bcd3a4c1035bd3	agent-controls.test.ts
 apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx ToolcraftNumberInputControl "Start Time" onChange	controls via component	c9bad97454f1dac2	agent-controls.test.ts
-apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx button {`Preview ${preset.name}`} onClick+onMouseEnter+onMouseLeave	control.click,control.hover	10c2fbe532594a39	agent-controls.test.ts
+apps/web/src/components/editor/inspector/ParticleEffectsSection.tsx button {`Preview ${inspectorLabel(preset.name)}`} onClick+onMouseEnter+onMouseLeave	control.click,control.hover	ab97f3b771923b58	agent-controls.test.ts
 apps/web/src/components/editor/inspector/PiPSection.tsx Button "Reset to Default" onClick	controls via component	f67bc505080fd5e5	agent-controls.test.ts
 apps/web/src/components/editor/inspector/PiPSection.tsx Button {showAdvanced ? "Hide Advanced Controls" : "Show Advanced Control onClick	controls via component	b164657202dad68d	agent-controls.test.ts
 apps/web/src/components/editor/inspector/PiPSection.tsx ClickableCard {name} onClick	controls via component	76da604daca4dce1	agent-controls.test.ts
@@ -607,7 +607,7 @@ apps/web/src/components/editor/inspector/PiPSection.tsx PresetButton onClick	con
 apps/web/src/components/editor/inspector/PiPSection.tsx PresetButton onClick#2	controls via component	8714c887fb52b557	agent-controls.test.ts
 apps/web/src/components/editor/inspector/PiPSection.tsx PresetButton onClick#3	controls via component	8714c887fb52b557	agent-controls.test.ts
 apps/web/src/components/editor/inspector/PiPSection.tsx PropertySlider {label} onChange	controls via component	4df293449ebbc5ae	agent-controls.test.ts
-apps/web/src/components/editor/inspector/SVGSection.tsx ClickableCard {`Set SVG color mode to ${mode}`} onClick	controls via component	b3a6d5d1037d0f92	agent-controls.test.ts
+apps/web/src/components/editor/inspector/SVGSection.tsx ClickableCard {`Set SVG color mode to ${inspectorLabel(mode)}`} onClick	controls via component	4f73f4b8f4edc0f8	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SVGSection.tsx ColorField "Color" onChange	controls via component	890fab583c402f7d	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SVGSection.tsx ColorSelector {`Select ${label.toLowerCase()}`} onChange	controls via component	885cde801976ea5e	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SVGSection.tsx PropertySlider "Duration" onChange	controls via component	2ba5b3602db0ac65	agent-controls.test.ts
@@ -642,13 +642,13 @@ apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button "Add Freeze
 apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button "Pitch Correct" onClick	controls via component	bb265092ca72e7f7	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button "Reset Speed & Effects" onClick	controls via component	f11ae895df7dc27b	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button "Reverse" onClick	controls via component	e0419211bd7f831e	agent-controls.test.ts
-apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button {`Freeze Frames${freezeFrames.length > 0 ? ` (${freezeFrames.leng onClick	controls via component	b8c696fe7e5c8036	agent-controls.test.ts
-apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button {`Speed Ramping${keyframes.length > 0 ? ` (${keyframes.length} ke onClick	controls via component	7b56f859db0dcf68	agent-controls.test.ts
-apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button {preset.name} onClick	controls via component	a5107e39b2fae42c	agent-controls.test.ts
-apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button {preset.name} onClick#2	controls via component	b00f824bdc5ad2d1	agent-controls.test.ts
+apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button {`Freeze Frames${freezeFrames.length > 0 ? (zh() ? `（${freezeFram onClick	controls via component	470e5898b2a2aaef	agent-controls.test.ts
+apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button {`Speed Ramping${keyframes.length > 0 ? (zh() ? `（${keyframes.len onClick	controls via component	011c7cc0b5e7c4d0	agent-controls.test.ts
+apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button {inspectorLabel(preset.name)} onClick	controls via component	33ff57a10df0c741	agent-controls.test.ts
+apps/web/src/components/editor/inspector/SpeedRampSection.tsx Button {speedLabel(preset.speed)} onClick	controls via component	897cb7f479fcb16b	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SpeedRampSection.tsx IconButton "Remove freeze frame" onClick	controls via component	fb67d3da9fca6297	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SpeedRampSection.tsx IconButton "Remove speed keyframe" onClick	controls via component	66d23fa4215c39f9	agent-controls.test.ts
-apps/web/src/components/editor/inspector/SpeedRampSection.tsx PropertySlider "Playback Speed" onChange	controls via component	d11c86bdfee0d100	agent-controls.test.ts
+apps/web/src/components/editor/inspector/SpeedRampSection.tsx PropertySlider "Playback Speed" onChange	controls via component	e6fdb977119b509f	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SpeedRampSection.tsx SpeedCurveCanvas onAddKeyframe+onRemoveKeyframe+onMoveKeyframe	controls via component	2dce427ee2eaa531	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SpeedRampSection.tsx canvas onMouseDown+onMouseMove+onMouseUp+onMouseLeave	control.drag,control.hover	ccfb7877a719d2be	agent-controls.test.ts
 apps/web/src/components/editor/inspector/SpeedSection.tsx Button {isReversed ? "Reversed" : "Reverse Clip"} onClick	controls via component	846ecaee45ce6fb9	agent-controls.test.ts
@@ -658,10 +658,10 @@ apps/web/src/components/editor/inspector/SpeedSection.tsx Selector "Quality" onC
 apps/web/src/components/editor/inspector/SpeedSection.tsx ToolcraftTextInputControl "1.0" onChange+onBlur+onKeyDown	controls via component	4c5372a4c925294b	agent-controls.test.ts
 apps/web/src/components/editor/inspector/StickerPickerPanel.tsx Button "Emojis" onClick	controls via component	e4694b3ba887e1cb	agent-controls.test.ts
 apps/web/src/components/editor/inspector/StickerPickerPanel.tsx Button "Stickers" onClick	controls via component	2e1f6e0b2a973758	agent-controls.test.ts
-apps/web/src/components/editor/inspector/StickerPickerPanel.tsx Button {`${cat.emojis[0]?.emoji || "😀"} ${cat.name}`} onClick	controls via component	aa6516ed03936c94	agent-controls.test.ts
-apps/web/src/components/editor/inspector/StickerPickerPanel.tsx Button {`${cat.icon ? `${cat.icon} ` : ""}${cat.name}`} onClick	controls via component	39f62f90c2843fb6	agent-controls.test.ts
+apps/web/src/components/editor/inspector/StickerPickerPanel.tsx Button {`${cat.emojis[0]?.emoji || "😀"} ${assetLabel(cat.name)}`} onClick	controls via component	290a4ce6fa0688fa	agent-controls.test.ts
+apps/web/src/components/editor/inspector/StickerPickerPanel.tsx Button {`${cat.icon ? `${cat.icon} ` : ""}${assetLabel(cat.name)}`} onClick	controls via component	33d032734e601224	agent-controls.test.ts
 apps/web/src/components/editor/inspector/StickerPickerPanel.tsx Button {isImporting ? "Importing sticker…" : "Import & Add Sticker"} onClick	controls via component	30c5415a693bad55	agent-controls.test.ts
-apps/web/src/components/editor/inspector/StickerPickerPanel.tsx ClickableCard {`Add ${emoji.name}`} onClick	controls via component	76a509f359e9e050	agent-controls.test.ts
+apps/web/src/components/editor/inspector/StickerPickerPanel.tsx ClickableCard {`Add ${assetLabel(emoji.name)}`} onClick	controls via component	3799bfb79e969215	agent-controls.test.ts
 apps/web/src/components/editor/inspector/StickerPickerPanel.tsx ClickableCard {`Add ${sticker.name}`} onClick	controls via component	cf97615ec4242305	agent-controls.test.ts
 apps/web/src/components/editor/inspector/StickerPickerPanel.tsx EmojiButton onAdd	controls via component	a7179d04f069f9ce	agent-controls.test.ts
 apps/web/src/components/editor/inspector/StickerPickerPanel.tsx StickerCard onAdd	controls via component	17b157b0d0d8729d	agent-controls.test.ts
@@ -724,7 +724,7 @@ apps/web/src/components/editor/inspector/TextSection.tsx ToolcraftNumberInputCon
 apps/web/src/components/editor/inspector/TextSection.tsx ToolcraftTextAreaControl "Enter text..." onChange	controls via component	15b89104e3b61a8d	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx Button "Apply Transition" onClick	controls via component	7a9eaa804125e668	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx Button "Remove Transition" onClick	controls via component	1899548b10a75b9c	agent-controls.test.ts
-apps/web/src/components/editor/inspector/TransitionInspector.tsx ClickableCard {typeInfo.name} onClick+onMouseEnter+onMouseLeave	controls via component	fe98b9262b97b202	agent-controls.test.ts
+apps/web/src/components/editor/inspector/TransitionInspector.tsx ClickableCard {inspectorLabel(typeInfo.name)} onClick+onMouseEnter+onMouseLeave	controls via component	9a3c117b9a219b0a	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx DirectionSelector onChange	controls via component	c54f0fd4dd445735	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx DirectionSelector onChange#2	controls via component	0d138f4e4ae177aa	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx DirectionSelector onChange#3	controls via component	0d138f4e4ae177aa	agent-controls.test.ts
@@ -733,7 +733,7 @@ apps/web/src/components/editor/inspector/TransitionInspector.tsx DirectionSelect
 apps/web/src/components/editor/inspector/TransitionInspector.tsx DirectionSelector onChange#6	controls via component	afdf9b7db9eedec3	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx DirectionSelector onChange#7	controls via component	fedb6fb924fb053c	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx DirectionSelector onChange#8	controls via component	c097a96c88426467	agent-controls.test.ts
-apps/web/src/components/editor/inspector/TransitionInspector.tsx IconButton {dir.charAt(0).toUpperCase() + dir.slice(1)} onClick	controls via component	cfb36e8cf6cc9285	agent-controls.test.ts
+apps/web/src/components/editor/inspector/TransitionInspector.tsx IconButton {inspectorLabel(dir.charAt(0).toUpperCase() + dir.slice(1))} onClick	controls via component	5d00fbb78bd6e974	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx MockToggle onChange	controls via component	ca538d99f5c50331	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx PropertySlider {label} onChange	controls via component	3a62a74d04043913	agent-controls.test.ts
 apps/web/src/components/editor/inspector/TransitionInspector.tsx Toggle "Clockwise" onChange	controls via component	084253ac5e3a3497	agent-controls.test.ts
@@ -771,7 +771,7 @@ apps/web/src/components/editor/inspector/VideoEffectsSection.tsx Button "Paste a
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx Button "Paste effect stack" onClick	controls via component	f025b5152ecb4d33	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx Button {headerLabel} onClick	controls via component	da84d71a37078513	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx ColorSelector {`Select ${label.toLowerCase()}`} onChange	controls via component	8405c02bc31a0b52	agent-controls.test.ts
-apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectColorField {t(param.label)} onChange	controls via component	dad90c823c6e14ad	agent-controls.test.ts
+apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectColorField {shaderDef.origin === "generated" ? param.label : inspectorLabel( onChange	controls via component	09c66aa2b95aac33	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectItem onUpdate+onToggle+onRemove+onDuplicate+onMove+onDropEffect	controls via component	f6a40dd1441317b2	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectSlider "Amount" onChange	controls via component	b134c298805eca8c	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectSlider "Amount" onChange#2	controls via component	3be0c0a4c13f3b0b	agent-controls.test.ts
@@ -800,7 +800,7 @@ apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectSlider "V
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectSlider "Value" onChange#3	controls via component	1eaa8bb0a632a3d1	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectSlider "Value" onChange#4	controls via component	8737d6c56f267e1c	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectSlider "Value" onChange#5	controls via component	8737d6c56f267e1c	agent-controls.test.ts
-apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectSlider {t(param.label)} onChange	controls via component	2fb6d3add24be3c8	agent-controls.test.ts
+apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectSlider {shaderDef.origin === "generated" ? param.label : inspectorLabel( onChange	controls via component	d1d87e4e27da9cd7	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx EffectTypeSelector onSelect+onSelectShader	controls via component	cdc54a884d9d9511	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx IconButton "Duplicate effect" onClick	controls via component	e5c565fba68ea383	agent-controls.test.ts
 apps/web/src/components/editor/inspector/VideoEffectsSection.tsx IconButton "Remove effect" onClick	controls via component	9fe228a33443de16	agent-controls.test.ts
@@ -898,7 +898,7 @@ apps/web/src/components/editor/panels/EffectsTransitionsPanel.tsx div "Transitio
 apps/web/src/components/editor/panels/EffectsTransitionsPanel.tsx img	control.drag	63c60f8fdff17d19	agent-controls.test.ts
 apps/web/src/components/editor/panels/RecipesTab.tsx Button "Edit recipe controls" onClick	controls via component	546cbdfa99b45b17	agent-controls.test.ts
 apps/web/src/components/editor/panels/RecipesTab.tsx Button {applyingTemplateId === template.id ? "Applying" : "Apply"} onClick	controls via component	dceb5f4b9963cd2f	agent-controls.test.ts
-apps/web/src/components/editor/panels/RecipesTab.tsx EditingTemplateControls onChange	controls via component	3c0dea9d5473d1f3	agent-controls.test.ts
+apps/web/src/components/editor/panels/RecipesTab.tsx EditingTemplateControls onChange	controls via component	139a51ce0d95ad3c	agent-controls.test.ts
 apps/web/src/components/editor/panels/RecipesTab.tsx SelectableCard "ALL" onChange+onClick	controls via component	ceb82664d114c25e	agent-controls.test.ts
 apps/web/src/components/editor/panels/RecipesTab.tsx SelectableCard {category.name} onChange+onClick	controls via component	fe10851816415c50	agent-controls.test.ts
 apps/web/src/components/editor/panels/RecipesTab.tsx ToolcraftTextInputControl "Search recipes..." onChange	controls via component	1ae5149c4566845c	agent-controls.test.ts
@@ -951,7 +951,7 @@ apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#5	controls v
 apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#6	clip.rippleTrim	9d3add9d39369c60	agent-timeline-parity.test.tsx
 apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#7	controls via component	be4086021e3f80f3	agent-controls.test.ts
 apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#8	controls via component	95a16453f6276c15	agent-controls.test.ts
-apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#9	controls via component	dede1abe207cbb48	agent-controls.test.ts
+apps/web/src/components/editor/timeline/ClipContextMenu.tsx onClick#9	controls via component	e9cff225919445e0	agent-controls.test.ts
 apps/web/src/components/editor/timeline/GraphicsClipContextMenu.tsx onClick	controls via component	b488fed8e7cc82eb	agent-controls.test.ts
 apps/web/src/components/editor/timeline/GraphicsClipContextMenu.tsx onClick#2	controls via component	fe7c5f76fcd47d1d	agent-controls.test.ts
 apps/web/src/components/editor/timeline/GraphicsClipContextMenu.tsx onClick#3	controls via component	1bbbb3d61918e343	agent-controls.test.ts
@@ -981,7 +981,7 @@ apps/web/src/components/editor/timeline/ShapeClipComponent.tsx window.addEventLi
 apps/web/src/components/editor/timeline/ShapeClipComponent.tsx window.addEventListener mouseup#2	controls via component	e1e06fe07d8ea566	agent-controls.test.ts
 apps/web/src/components/editor/timeline/TextClipComponent.tsx div onMouseDown	control.drag	ff70d08d4716e549	agent-controls.test.ts
 apps/web/src/components/editor/timeline/TextClipComponent.tsx div onMouseDown#2	control.drag	13b5630830ec40e9	agent-controls.test.ts
-apps/web/src/components/editor/timeline/TextClipComponent.tsx div {`Select text clip ${textClip.text || "Text"}`} onClick+onMouseDown+onKeyDown	control.click,control.drag,control.key	c322ff657df5c912	agent-controls.test.ts
+apps/web/src/components/editor/timeline/TextClipComponent.tsx div {`Select text clip ${displayText}`} onClick+onMouseDown+onKeyDown	control.click,control.drag,control.key	391db20f754f80ee	agent-controls.test.ts
 apps/web/src/components/editor/timeline/TextClipComponent.tsx window.addEventListener mousemove	controls via component	d70208be759e3bcc	agent-controls.test.ts
 apps/web/src/components/editor/timeline/TextClipComponent.tsx window.addEventListener mousemove#2	controls via component	d70208be759e3bcc	agent-controls.test.ts
 apps/web/src/components/editor/timeline/TextClipComponent.tsx window.addEventListener mouseup	controls via component	e1e06fe07d8ea566	agent-controls.test.ts
@@ -1075,7 +1075,7 @@ apps/web/src/dsh/McpPanel.tsx button "mcp-save" onClick	mcp.add,mcp.edit + user	
 apps/web/src/dsh/McpPanel.tsx button "mcp-test" onClick	mcp.test	1b3c90ebecf18bfb	mcp-operations.test.tsx
 apps/web/src/dsh/McpPanel.tsx button {form ? "mcp-cancel" : "mcp-close"} onClick	mcp.cancel,mcp.close + user	f48e5a90b73c1e8b	mcp-operations.test.tsx
 apps/web/src/dsh/McpPanel.tsx dialog "mcp-dialog" onCancel	mcp.cancel,mcp.close + user	580809e75d83c5c4	mcp-operations.test.tsx
-apps/web/src/dsh/McpPanel.tsx form onInput+onSubmit	mcp.add,mcp.edit + user	66b060cae9fd76aa	mcp-operations.test.tsx
+apps/web/src/dsh/McpPanel.tsx form onInvalid+onInput+onSubmit	mcp.add,mcp.edit + user	4d708c77e1849de9	mcp-operations.test.tsx
 apps/web/src/dsh/McpPanel.tsx input "mcp-clear-secret" onChange	mcp.add,mcp.edit + user	9ec21877b1dd42cb	mcp-operations.test.tsx
 apps/web/src/dsh/McpPanel.tsx input "mcp-command"	mcp.add,mcp.edit + user	12f63ae84d58435a	mcp-operations.test.tsx
 apps/web/src/dsh/McpPanel.tsx input "mcp-credential"	mcp.add,mcp.edit + user	a069cd0c4a6337f7	mcp-operations.test.tsx
@@ -1135,7 +1135,7 @@ apps/web/src/stores/theme-store.ts mediaQuery.addEventListener change	controls v
 apps/web/src/stores/theme-store.ts onRehydrateStorage	controls via component	b2eaeaa9bfebb0c9	agent-controls.test.ts
 apps/web/src/utils/load-audio-buffer.ts onProgress	controls via component	d69a45455b6c8692	agent-controls.test.ts
 definition agent-controls.ts	editor	6ec3731a5fc41ed8	agent-controls.test.ts
-definition agent-editor.ts	editor	05b75783697faca3	agent-editor.test.ts
+definition agent-editor.ts	editor	b13529ba377d379c	agent-editor.test.ts
 definition agent-export.ts	editor	14009e0b0f5361d9	agent-jobs.test.tsx
 definition agent-files.ts	editor	abebca9b7612817a	agent-files.test.ts
 definition agent-jobs.ts	editor	b1f190d33891f2df	agent-jobs.test.tsx
@@ -1150,7 +1150,7 @@ definition ripple-trim.ts	editor	e732a897da9a6e86	edit-operations.test.ts
 definition speed-operations.ts	editor	0838834e29a32cbe	speed-operations.test.ts
 definition src/client/mcp.js	openreel_mcp	f8b94eee776305d2	mcp.test.mjs + accept-mcp.mjs
 definition src/client/plugin.js	openreel_mcp	48f65cc835bb5b29	mcp.test.mjs + accept-mcp.mjs
-definition src/client/tab.js	openreel_mcp	52d70656ad70bb95	mcp.test.mjs + accept-mcp.mjs
+definition src/client/tab.js	openreel_mcp	f82db960f1b1f5d8	mcp.test.mjs + accept-mcp.mjs
 definition src/edits/request.js	tool	c28efdff4349d777	host-runtime.mjs
 definition src/host/index.js	tool	819e8f7523c510db	host-runtime.mjs
 definition src/host/mcp-policy.js	openreel_mcp	1873fa20124b87a0	mcp.test.mjs + accept-mcp.mjs
@@ -1332,7 +1332,7 @@ packages/ui/src/components/color-picker.tsx Slider onValueChange	controls via co
 packages/ui/src/components/color-picker.tsx button "button" onClick	control.click	49f4ef6d9bfb93bd	agent-controls.test.ts
 packages/ui/src/components/color-picker.tsx button {label}	control.click	4222a4b3a1f129ff	agent-controls.test.ts
 packages/ui/src/components/color-picker.tsx input "color" onChange	control.change	dc4ae1e2affe79d2	agent-controls.test.ts
-packages/ui/src/components/color-picker.tsx input {allowTransparent ? "#000000 or transparent" : "#000000"} onChange	control.change	e54210cea4f70e63	agent-controls.test.ts
+packages/ui/src/components/color-picker.tsx input {allowTransparent ? "#000000 or transparent" : "#000000"} onChange	control.change	2d38dfe617979452	agent-controls.test.ts
 packages/ui/src/components/icon-button.tsx Button	controls via component	a629a92f7264abbc	agent-controls.test.ts
 packages/ui/src/components/input.tsx input {type}	control.change	ebdeaba5c72729c2	agent-controls.test.ts
 packages/ui/src/components/labeled-slider.tsx Slider onValueChange	controls via component	16429c54108ff513	agent-controls.test.ts

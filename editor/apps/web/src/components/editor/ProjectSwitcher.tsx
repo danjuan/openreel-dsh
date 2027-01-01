@@ -8,6 +8,7 @@ import {
 import { Palette, Pencil, RefreshCw } from "@/icons/lucide-compat";
 import { useProjectStore } from "../../stores/project-store";
 import { usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
+import { piEditorError } from "../../pi/editor-copy";
 import { validCanvasColor } from "../../services/draft-fields";
 import { DraftPropertyDialog } from "./dialogs/DraftPropertyDialog";
 
@@ -114,7 +115,7 @@ export function DraftMenu({ disabled, reload, saveLegacy }: DraftMenuProps) {
             if (name !== project.name) {
               const result = await renameProject(name);
               if (!result.success) {
-                setError(result.error?.message || "Failed to save");
+                setError(piEditorError(result.error?.message || "Failed to save", "无法保存草稿名称，请重试。"));
                 return;
               }
             }

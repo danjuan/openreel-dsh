@@ -94,6 +94,7 @@ const ToastItem = React.forwardRef<HTMLDivElement, ToastItemProps>(
   const theme = isDark ? "dark" : "light";
   const config = THEME_CONFIG[notification.type][theme];
   const duration = notification.duration || 4000;
+  const problem = notification.type === "error" || notification.type === "warning";
 
   useEffect(() => {
     if (duration <= 0) return;
@@ -155,7 +156,7 @@ const ToastItem = React.forwardRef<HTMLDivElement, ToastItemProps>(
             transition={{ delay: 0.05 }}
             className={`text-sm font-semibold ${isDark ? "text-zinc-100" : "text-zinc-900"}`}
           >
-            {notification.type === "error" ? piEditorError(notification.title, "操作失败") : piEditorLabel(notification.title)}
+            {problem ? piEditorError(notification.title, notification.type === "error" ? "操作失败" : "请检查当前操作") : piEditorLabel(notification.title)}
           </motion.p>
           {notification.message && (
             <motion.p
@@ -164,7 +165,7 @@ const ToastItem = React.forwardRef<HTMLDivElement, ToastItemProps>(
               transition={{ delay: 0.1 }}
               className={`text-xs mt-1 leading-relaxed ${isDark ? "text-zinc-400" : "text-zinc-600"}`}
             >
-              {notification.type === "error" ? piEditorError(notification.message, "请检查当前设置或重试。") : piEditorLabel(notification.message)}
+              {problem ? piEditorError(notification.message, "请检查当前设置或重试。") : piEditorLabel(notification.message)}
             </motion.p>
           )}
         </div>

@@ -23,7 +23,7 @@ import {
   type TimeEstimate,
 } from "@openreel/core";
 import { ExportDialog } from "./ExportDialog";
-import { exportLimitNote, exportSummary, quickExportPlans, type QuickVideoPreset } from "../../services/quick-export";
+import { exportLimitNote, exportSummary, exportTimeLabel, quickExportPlans, type QuickVideoPreset } from "../../services/quick-export";
 import { deriveSourceExportMatch } from "../../services/export-source-match";
 import { useExportRunner, extForFormat, exportFilename, writeBlobToWritable,
   registerExporter, type ExportOutcome } from "../../services/export-runner";
@@ -326,7 +326,7 @@ export const Toolbar: React.FC<{ draft: DraftControls }> = ({ draft }) => {
                           )}
                           {estimate && (
                             <Text type="supporting" color="secondary" display="block" className="text-[10px]">
-                              Est. {estimate.formatted}
+                              Est. {exportTimeLabel(estimate)}
                             </Text>
                           )}
                         </div>

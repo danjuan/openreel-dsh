@@ -9,7 +9,7 @@ import { Sun, Moon, SunMoon } from "@/icons/lucide-compat";
 import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
 import { useThemeStore } from "../../stores/theme-store";
-import { piEditorLabel } from "../../pi/editor-copy";
+import { piEditorLabel, usesChinesePiEditorCopy as zh } from "../../pi/editor-copy";
 import { startTour } from "./tour";
 
 const RailButton: React.FC<{
@@ -50,7 +50,9 @@ export const EditorActionRail: React.FC = () => {
     ) : (
       <SunMoon size={16} aria-hidden />
     );
-  const themeActionLabel = `Theme: ${themeLabel}. Switch to ${nextThemeLabel}`;
+  const themeActionLabel = zh()
+    ? `当前主题为${piEditorLabel(themeLabel)}，切换到${piEditorLabel(nextThemeLabel)}`
+    : `Theme: ${themeLabel}. Switch to ${nextThemeLabel}`;
   const tourLabel = piEditorLabel("Editor tour");
 
   return (

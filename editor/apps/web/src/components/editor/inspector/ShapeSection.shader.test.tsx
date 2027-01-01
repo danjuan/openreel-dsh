@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   cleanup,
@@ -29,6 +30,8 @@ afterAll(() => {
   HTMLElement.prototype.showPopover = originalShowPopover;
   HTMLElement.prototype.hidePopover = originalHidePopover;
 });
+
+setPiEditorLocale("en");
 
 describe("ShapeSection shader fill controls", () => {
   beforeEach(() => {

@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { describe, digest, inspectArchive } from './harness-package.mjs'
 
 const root = fileURLToPath(new URL('../',import.meta.url))
-const result = name => resolve(root,'output/acceptance',name)
+const result = name => resolve(root,process.env.OPENREEL_PACKAGE_RESULTS || 'output/acceptance',name)
 const read = path => JSON.parse(readFileSync(result(path),'utf8'))
 const proof=read('package-proof.json')
 assert.ok(proof.file,'Incomplete package run')

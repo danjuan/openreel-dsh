@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACTIONS } from "../src/edits/request.js";
 import { commands } from "./agent-coverage.mjs";
@@ -12,7 +12,7 @@ import { commands } from "./agent-coverage.mjs";
 // Replay the checks without executing tests: node scripts/accept-operations.mjs --verify
 const root = fileURLToPath(new URL("../", import.meta.url));
 const web = join(root, "editor/apps/web");
-const out = join(root, "output/acceptance/operations");
+const out = resolve(root, process.env.OPENREEL_PACKAGE_RESULTS || "output/acceptance", "operations");
 const raw = name => join(out, name);
 const read = path => readFileSync(path, "utf8");
 const save = (name, value) => writeFileSync(raw(name), value);
@@ -73,6 +73,9 @@ const sources = [
     .filter(name => /^(?:accept-)?mcp(?:[.-].*)?\.m?js$/.test(name)).map(name => join(root, dir, name))),
   ...["src/client/plugin.js", "src/client/tab.js", "test/harness-ui.mjs", "scripts/accept-package.mjs",
     "scripts/accept-parity.mjs", "scripts/build.mjs"].map(file => join(root, file)),
+  ...["pi/editor-copy.ts", "pi/editor-copy-runtime.ts", "pi/asset-copy.ts", "pi/asset-copy-zh-CN.json",
+    "pi/inspector-copy.ts", "pi/timeline-copy.ts", "dsh/operation-review.ts"].map(file => join(web, "src", file)),
+  ...["pi-editor-copy.ts", "pi-editor-zh-CN.json", "pi-editor-presets-zh-CN.json"].map(file => join(web, "vite-plugins", file)),
   ...["dsh/mcp.ts", "dsh/mcp.css", "dsh/McpPanel.tsx", "components/editor/Toolbar.tsx"].map(file => join(web, "src", file)),
   ...native.map(file => join(root, file)),
   ...["dsh/agent-jobs.ts", "dsh/automatic-captions.ts", "dsh/caption-error.ts", "dsh/main.tsx", "dsh/agent-export.ts", "dsh/session.ts", "dsh/operation-schema.ts", "test/agent-coverage.ts",
@@ -95,7 +98,7 @@ const sources = [
   ...["test/chat-workflow.mjs", "test/loopback-model.mjs", "test/accept-desktop.mjs", "test/accept-live.mjs",
     "test/accept-fixture.mjs", "test/harness-browser.mjs", "test/accept-ripple-resume.mjs", "test/accept-ripple-transitions.mjs",
     "test/accept-audio-sync.mjs", "test/accept-long.mjs", "test/accept-speech.mjs", "test/accept-timeline.mjs",
-    "test/accept-inspector.mjs", "test/accept-caption-replay.mjs", "test/caption-replay.json",
+    "test/accept-inspector.mjs", "test/accept-localization.mjs", "test/accept-caption-replay.mjs", "test/caption-replay.json",
     "test/caption-varied-fixture.mjs"].map(file => join(root, file)),
   ...["editor/packages/core/src/video/video-engine.ts","editor/packages/core/src/video/transition-engine.ts",
     "editor/apps/web/src/components/editor/preview/native-playback.ts", "editor/apps/web/src/components/editor/preview/transition-composition.ts",

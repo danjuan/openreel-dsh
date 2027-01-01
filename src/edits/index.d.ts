@@ -17,6 +17,7 @@ export type Review = {
 export function planEdit(project: Project, revision: number, command: unknown, options?: {
   id?: () => string;
   now?: () => number;
+  trackName?: (type: MediaItem["type"], count: number) => string;
   placementId?: (inputId: string, media: MediaItem) => string;
   splitRetimed?: (clip: Clip, time: number, rightId: string) => [Clip, Clip] | undefined;
 }): {

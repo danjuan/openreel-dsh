@@ -7,6 +7,7 @@ import { calculateSnap } from "./utils";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { useUIStore } from "../../../stores/ui-store";
+import { usePiEditorCopy } from "../../../pi/editor-copy";
 
 type GraphicClipUnion = ShapeClip | SVGClip | StickerClip;
 
@@ -226,7 +227,8 @@ export const ShapeClipComponent = React.memo(function ShapeClipComponent({
 
   const isShape = shapeClip.type === "shape";
   const isSticker = shapeClip.type === "sticker" || shapeClip.type === "emoji";
-  const shapeLabel =
+  const t = usePiEditorCopy();
+  const shapeLabel = t(
     isShape && "shapeType" in shapeClip
       ? shapeClip.shapeType.charAt(0).toUpperCase() +
         shapeClip.shapeType.slice(1)
@@ -234,7 +236,7 @@ export const ShapeClipComponent = React.memo(function ShapeClipComponent({
         ? shapeClip.type === "emoji"
           ? "Emoji"
           : "Sticker"
-        : "SVG";
+        : "SVG");
   const IconComponent = isShape ? Shapes : isSticker ? Smile : FileCode;
   const colorClass = isShape ? "green" : isSticker ? "pink" : "green";
 

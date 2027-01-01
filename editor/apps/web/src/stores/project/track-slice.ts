@@ -3,17 +3,11 @@ import type { StoreApi } from "zustand";
 import type { Action, Project, Track } from "@openreel/core";
 import { withUniversalTracksCapability } from "@openreel/core";
 import type { ProjectState } from "../project-store";
+import { usesChinesePiEditorCopy } from "../../pi/editor-copy-runtime";
+import { defaultMediaTrackName, nextStandardTrackName } from "../../pi/timeline-copy";
 
 type Get = StoreApi<ProjectState>["getState"];
 type Set = StoreApi<ProjectState>["setState"];
-
-const PI_TRACK_LABELS = {
-  video: "视频轨",
-  audio: "音轨",
-  image: "图片轨",
-  text: "文字轨",
-  graphics: "图形轨",
-};
 
 export type TrackSlice = Pick<
   ProjectState,
@@ -57,11 +51,10 @@ export function createTrackSlice(set: Set, get: Get): TrackSlice {
         trackId,
       };
       if (params.name === undefined) {
-        const count = project.timeline.tracks.filter((track) =>
-          params.mode === "standard" ? track.mode === "standard" : track.type === trackType,
-        ).length + 1;
-        const label = params.mode === "standard" ? "轨道" : PI_TRACK_LABELS[trackType];
-        params.name = `${label} ${count}`;
+        const tracks = project.timeline.tracks;
+        params.name = params.mode === "standard"
+          ? nextStandardTrackName(tracks)
+          : defaultMediaTrackName(trackType, tracks.filter(track => track.type === trackType).length + 1);
       }
       const action: Action = {
         type: "track/add",
@@ -101,7 +94,7 @@ export function createTrackSlice(set: Set, get: Get): TrackSlice {
         type: "track/duplicate",
         id: uuidv4(),
         timestamp: Date.now(),
-        params: { sourceTrackId: trackId, position: sourceIndex + 1 },
+        params: { sourceTrackId: trackId, position: sourceIndex + 1, copySuffix: usesChinesePiEditorCopy() ? "副本" : "Copy" },
       };
       const result = await actionExecutor.execute(action, projectCopy);
       if (result.success) {

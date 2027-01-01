@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import { piEditorLabel, usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
+import { keyframePropertyLabel } from "../../pi/timeline-copy";
 import type { Keyframe, Clip } from "@openreel/core";
 import { EASING_FUNCTIONS, type EasingName } from "@openreel/core";
 import { X, Copy, Clipboard, Trash2 } from "@/icons/lucide-compat";
@@ -6,6 +8,12 @@ import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftIconButton as IconButton } from "@openreel/ui";
 import { ToolcraftSelectControl as Selector } from "@openreel/ui";
 import { ToolcraftText as Text } from "@openreel/ui";
+
+function easingLabel(easing: string) {
+  if (!zh()) return easing;
+  const label = easing.replace(/([A-Z])/g, " $1").replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+  return piEditorLabel(label);
+}
 
 const PROPERTY_COLORS: Record<string, string> = {
   "position.x": "#22d3ee",
@@ -215,7 +223,7 @@ export const KeyframeEditorPanel: React.FC<KeyframeEditorPanelProps> = ({
     for (let i = 0; i <= 5; i++) {
       const time = timeRange.min + (i / 5) * (timeRange.max - timeRange.min);
       const x = timeToX(time);
-      ctx.fillText(time.toFixed(2) + "s", x, GRAPH_HEIGHT - 10);
+      ctx.fillText(time.toFixed(2) + (zh() ? "秒" : "s"), x, GRAPH_HEIGHT - 10);
     }
     ctx.textAlign = "right";
     for (let i = 0; i <= 5; i++) {
@@ -405,7 +413,7 @@ export const KeyframeEditorPanel: React.FC<KeyframeEditorPanelProps> = ({
           onChange={setActiveProperty}
           options={propertyGroups.map((group) => ({
             value: group.property,
-            label: group.property,
+            label: keyframePropertyLabel(group.property),
           }))}
           size="sm"
           width={180}
@@ -479,7 +487,8 @@ export const KeyframeEditorPanel: React.FC<KeyframeEditorPanelProps> = ({
           <div className="flex-1" />
 
           <Text type="supporting" color="secondary" className="text-xs">
-            {selectedKeyframeIds.length} keyframe{selectedKeyframeIds.length !== 1 ? "s" : ""} selected
+            {zh() ? `已选择 ${selectedKeyframeIds.length} 个关键帧`
+              : `${selectedKeyframeIds.length} keyframe${selectedKeyframeIds.length !== 1 ? "s" : ""} selected`}
           </Text>
         </div>
       </div>
@@ -506,7 +515,7 @@ export const KeyframeEditorPanel: React.FC<KeyframeEditorPanelProps> = ({
                   >
                     <td className="py-1 px-2">{kf.time.toFixed(3)}s</td>
                     <td className="py-1 px-2">{(kf.value as number).toFixed(3)}</td>
-                    <td className="py-1 px-2">{kf.easing}</td>
+                    <td className="py-1 px-2">{easingLabel(kf.easing)}</td>
                   </tr>
                 ))}
               </tbody>

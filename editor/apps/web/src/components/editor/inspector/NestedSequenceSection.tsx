@@ -1,3 +1,4 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 import React, { useState, useCallback, useMemo, useEffect } from "react";
 import {
   Layers,
@@ -110,6 +111,7 @@ export const NestedSequenceSection: React.FC<NestedSequenceSectionProps> = ({
     const compound = nestedSequenceEngine.createCompoundClip(
       fullClips,
       project.timeline.tracks,
+      zh() ? { name: `复合片段 ${allCompoundClips.length + 1}` } : {},
     );
     const firstClip = [...fullClips].sort(
       (left, right) => left.startTime - right.startTime,
@@ -174,6 +176,7 @@ export const NestedSequenceSection: React.FC<NestedSequenceSectionProps> = ({
     useUIStore.getState().select({ id: instance.id, type: "clip" });
   }, [
     nestedSequenceEngine,
+    allCompoundClips.length,
     selectedClips,
     selectedClipIds,
     project.timeline.tracks,

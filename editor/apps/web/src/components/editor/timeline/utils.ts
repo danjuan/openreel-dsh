@@ -1,5 +1,7 @@
 import { Film, Volume2, Image, Type, Shapes, Layers } from "@/icons/lucide-compat";
 import type { Track } from "@openreel/core";
+import { usesChinesePiEditorCopy } from "../../../pi/editor-copy-runtime";
+import { defaultMediaTrackName } from "../../../pi/timeline-copy";
 import type {
   SnapPoint,
   SnapResult,
@@ -207,19 +209,21 @@ export const formatTimecode = (
 };
 
 export const getTrackInfo = (track: Track, index: number): TrackInfo => {
+  const zh = usesChinesePiEditorCopy();
   if (track.mode === "standard") {
     return {
-      label: `T${index + 1}`,
+      label: zh ? `轨道 ${index + 1}` : `T${index + 1}`,
       icon: Layers,
       color: "bg-fg-muted",
       textColor: "text-fg-2",
       bgLight: "bg-fg-muted/10",
     };
   }
+  const label = zh ? defaultMediaTrackName(track.type, index + 1) : undefined;
   switch (track.type) {
     case "video":
       return {
-        label: `V${index + 1}`,
+        label: label ?? `V${index + 1}`,
         icon: Film,
         color: "bg-primary",
         textColor: "text-primary",
@@ -227,7 +231,7 @@ export const getTrackInfo = (track: Track, index: number): TrackInfo => {
       };
     case "audio":
       return {
-        label: `A${index + 1}`,
+        label: label ?? `A${index + 1}`,
         icon: Volume2,
         color: "bg-blue-500",
         textColor: "text-blue-400",
@@ -235,7 +239,7 @@ export const getTrackInfo = (track: Track, index: number): TrackInfo => {
       };
     case "image":
       return {
-        label: `I${index + 1}`,
+        label: label ?? `I${index + 1}`,
         icon: Image,
         color: "bg-primary",
         textColor: "text-primary",
@@ -243,7 +247,7 @@ export const getTrackInfo = (track: Track, index: number): TrackInfo => {
       };
     case "text":
       return {
-        label: `T${index + 1}`,
+        label: label ?? `T${index + 1}`,
         icon: Type,
         color: "bg-amber-500",
         textColor: "text-amber-400",
@@ -251,7 +255,7 @@ export const getTrackInfo = (track: Track, index: number): TrackInfo => {
       };
     case "graphics":
       return {
-        label: `G${index + 1}`,
+        label: label ?? `G${index + 1}`,
         icon: Shapes,
         color: "bg-green-500",
         textColor: "text-green-400",

@@ -11,7 +11,7 @@ import type {
 } from "../../../bridges/effects-bridge";
 import type { Clip, TransitionType } from "@openreel/core";
 import { getTransitionBridge } from "../../../bridges/transition-bridge";
-import { usePiEditorCopy, type PiEditorTranslator } from "../../../pi/editor-copy";
+import { piEditorError, usePiEditorCopy, type PiEditorTranslator } from "../../../pi/editor-copy";
 import { serializeEditorEffectDropPayload } from "../timeline/effect-drop";
 
 // ─── Effect & Transition catalogs ──────────────────────────────────
@@ -1712,7 +1712,7 @@ export const TransitionsPanel: React.FC = () => {
       if (!result.success || !result.transitionId) {
         toast.error(
           "Transition failed",
-          result.error ?? "Could not create this transition at the selected cut.",
+          piEditorError(result.error ?? "", t("Could not create this transition at the selected cut.")),
         );
         return;
       }

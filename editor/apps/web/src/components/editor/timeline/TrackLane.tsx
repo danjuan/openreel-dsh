@@ -22,6 +22,7 @@ import { calculateSnap } from "./utils";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { useProjectStore } from "../../../stores/project-store";
+import { usePiEditorCopy } from "../../../pi/editor-copy";
 
 type GraphicClipUnion = ShapeClip | SVGClip | StickerClip;
 
@@ -102,6 +103,7 @@ export const TrackLane = React.memo(function TrackLane({
   onSelectTransition,
   selectedTransitionId = null,
 }: TrackLaneProps) {
+  const t = usePiEditorCopy();
   const isExpanded = useTimelineStore(state => state.isTrackExpanded(track.id));
   const snapSettings = useUIStore(state => state.snapSettings);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -381,7 +383,7 @@ export const TrackLane = React.memo(function TrackLane({
         {isDragOver && (
           <div className="absolute inset-0 border-2 border-dashed border-primary/50 rounded pointer-events-none flex items-center justify-center">
             <span className="text-xs text-primary bg-background/80 px-2 py-1 rounded">
-              {dropHint}
+              {t(dropHint)}
             </span>
           </div>
         )}

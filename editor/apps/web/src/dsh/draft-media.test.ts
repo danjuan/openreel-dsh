@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createClip, createTrack, mediaReferences, motionEngine, NestedSequenceEngine } from "@openreel/core";
+import { setPiEditorLocale } from "../pi/editor-copy-runtime";
 import { createEmptyProject } from "../stores/project/project-helpers";
 import { assertDraftMedia, recoverDraftMedia } from "./draft-media";
 
@@ -23,7 +24,13 @@ describe("draft media integrity", () => {
     project.mediaLibrary.items[0] = { ...items[0], isPlaceholder: false, blob: new Blob(["source"]) };
     expect(() => assertDraftMedia(project)).not.toThrow();
     project.mediaLibrary.items.push(project.mediaLibrary.items[0]);
-    expect(() => assertDraftMedia(project)).toThrow(/duplicate/);
+    expect(() => assertDraftMedia(project)).toThrow("素材编号无效或重复。");
+    setPiEditorLocale("en");
+    try {
+      expect(() => assertDraftMedia(project)).toThrow(/duplicate/);
+    } finally {
+      setPiEditorLocale("zh-CN");
+    }
   });
 
   it("checks the saved source span and detached audio, exempting still images from the duration check", () => {
@@ -37,7 +44,13 @@ describe("draft media integrity", () => {
     project.mediaLibrary.items[0] = media;
     const clips = project.timeline.tracks[0].clips;
     clips[0] = { ...clips[0], audioTrackIndex: 1 };
-    expect(() => assertDraftMedia(project)).toThrow(/audio track/);
+    expect(() => assertDraftMedia(project)).toThrow("该素材缺少片段引用的音轨。");
+    setPiEditorLocale("en");
+    try {
+      expect(() => assertDraftMedia(project)).toThrow(/audio track/);
+    } finally {
+      setPiEditorLocale("zh-CN");
+    }
   });
 
   it("protects nested sequence sources exactly once and skips the synthetic timeline shell", () => {

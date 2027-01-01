@@ -38,7 +38,8 @@ export async function importFiles(files: readonly File[], current: () => boolean
   }
   ready.forEach((entry, index) => {
     if (entry.success) result.push(entry.item);
-    else toast.error(zh() ? "素材导入失败" : "Import failed", files[index].name);
+    else toast.error(zh() ? "素材导入失败" : "Import failed",
+      zh() ? `无法读取「${files[index].name}」，请检查文件格式和内容。` : files[index].name);
   });
   appendMedia(setState, getState, result, active);
   return result;

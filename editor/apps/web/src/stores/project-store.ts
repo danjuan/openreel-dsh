@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
+import { nextStandardTrackName } from "../pi/timeline-copy";
 import type {
   Project,
   ProjectSettings,
@@ -53,6 +54,7 @@ import {
   resolveEditingTemplate,
   withUniversalTracksCapability,
 } from "@openreel/core";
+import { assetLabel, localizeBuiltInRecipe } from "../pi/asset-copy";
 import { createMarkerSlice } from "./project/marker-slice";
 import { createSubtitleSlice } from "./project/subtitle-slice";
 import { createTrackSlice } from "./project/track-slice";
@@ -888,7 +890,7 @@ export const useProjectStore = create<ProjectState>()(
     ): Track => ({
       id: `track-${uuidv4()}`,
       type: trackType,
-      name: trackType === "text" ? "Recipe Text" : "Recipe Graphics",
+      name: assetLabel(trackType === "text" ? "Recipe Text" : "Recipe Graphics"),
       clips: [],
       transitions: [],
       locked: false,
@@ -1112,7 +1114,8 @@ export const useProjectStore = create<ProjectState>()(
       );
 
       const resolvedTemplate = resolveEditingTemplate(
-        template,
+        // Keep the canonical metadata name independent of the editing language.
+        { ...localizeBuiltInRecipe(template), name: template.name },
         {
           clip: {
             id: ownerClip.id,
@@ -2161,6 +2164,7 @@ export const useProjectStore = create<ProjectState>()(
                     trackId: placement.createdTrack.id,
                     position: placement.createdTrack.position,
                     mode: "standard",
+                    name: nextStandardTrackName(currentProject.timeline.tracks),
                   },
                 },
                 currentProject,
@@ -2774,10 +2778,12 @@ export const useProjectStore = create<ProjectState>()(
 
       getFullProject: (): Project => withCurrentOverlays(get().project),
 
-      getEditingTemplates: () => [...getBuiltInEditingTemplates()],
+      getEditingTemplates: () => getBuiltInEditingTemplates().map(localizeBuiltInRecipe),
 
-      getEditingTemplate: (templateId: string) =>
-        getBuiltInEditingTemplate(templateId),
+      getEditingTemplate: (templateId: string) => {
+        const template = getBuiltInEditingTemplate(templateId);
+        return template && localizeBuiltInRecipe(template);
+      },
 
       applyEditingTemplate: (
         templateId: string,

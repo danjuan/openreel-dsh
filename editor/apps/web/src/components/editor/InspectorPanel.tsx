@@ -287,7 +287,7 @@ export const InspectorPanel: React.FC = () => {
     try {
       await applyClipEffectWithPlaybackLock(
         selectedClip.id,
-        "Applying audio cleanup",
+        piEditorLabel("Applying audio cleanup"),
         async () => {
           await initializeAudioBridgeEffects();
           const bridge = getAudioBridgeEffects();
@@ -356,7 +356,7 @@ export const InspectorPanel: React.FC = () => {
     if (!selectedClip) return;
     await applyClipEffectWithPlaybackLock(
       selectedClip.id,
-      "Applying auto color",
+      piEditorLabel("Applying auto color"),
       async () => {
         const satEffect = await addVideoEffect(selectedClip.id, "saturation");
         const contEffect = await addVideoEffect(selectedClip.id, "contrast");

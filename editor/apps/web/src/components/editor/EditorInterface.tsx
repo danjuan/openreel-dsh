@@ -14,6 +14,7 @@ import { SpotlightTour } from "./tour";
 import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
 import { useEngineStore } from "../../stores/engine-store";
+import { piEditorLabel, piEditorError } from "../../pi/editor-copy";
 import { isWidePiEditor, useObservedWidth } from "../../pi/responsive-layout";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import {
@@ -68,7 +69,7 @@ const clamp = (value: number, min: number, max: number): number => {
 const useEngineInitialization = () => {
   const { initialize, initialized, initializing, initError } = useEngineStore();
   const [bridgesReady, setBridgesReady] = useState(false);
-  const [initStatus, setInitStatus] = useState("Starting...");
+  const [initStatus, setInitStatus] = useState(() => piEditorLabel("Starting..."));
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -146,9 +147,7 @@ const useEngineInitialization = () => {
           setLocalError(
             error instanceof Error ? error.message : "Unknown error",
           );
-          setInitStatus(
-            `Error: ${error instanceof Error ? error.message : "Unknown error"}`,
-          );
+          setInitStatus(piEditorLabel("Engine initialization failed"));
         }
       }
     };
@@ -374,7 +373,7 @@ export const EditorInterface: React.FC<{ draft: DraftControls }> = ({ draft }) =
           <Text type="supporting" color="primary" className="text-fg-2 text-sm">Initializing editor…</Text>
           <Text type="supporting" color="secondary" className="text-fg-muted text-xs mt-2">{initStatus}</Text>
           {initError && (
-            <Text type="supporting" className="text-status-error text-xs mt-2">{initError}</Text>
+            <Text type="supporting" className="text-status-error text-xs mt-2">{piEditorError(initError, "请重新打开剪辑面板后重试。")}</Text>
           )}
         </div>
       </div>

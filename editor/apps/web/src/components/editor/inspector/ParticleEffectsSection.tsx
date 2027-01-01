@@ -1,3 +1,5 @@
+import { usePiEditorLocale } from "../../../pi/editor-copy";
+import { inspectorLabel } from "../../../pi/inspector-copy";
 import React, { useState, useCallback } from "react";
 import {
   PARTICLE_PRESETS,
@@ -51,6 +53,7 @@ export const ParticleEffectsSection: React.FC<ParticleEffectsSectionProps> = ({
   onUpdateTiming,
   onPreviewEffect,
 }) => {
+  usePiEditorLocale();
   const [expandedEffects, setExpandedEffects] = useState<Set<string>>(new Set());
   const [selectedPreset, setSelectedPreset] = useState<string>("");
 
@@ -124,7 +127,7 @@ export const ParticleEffectsSection: React.FC<ParticleEffectsSectionProps> = ({
           placeholder="Select effect preset..."
           options={Object.entries(groupedPresets).flatMap(([type, presets]) =>
             presets.map((preset) => ({
-              label: `${type} / ${preset.name}`,
+              label: `${inspectorLabel(type)} / ${inspectorLabel(preset.name)}`,
               value: preset.id,
             })),
           )}
@@ -192,7 +195,7 @@ export const ParticleEffectsSection: React.FC<ParticleEffectsSectionProps> = ({
                       color="primary"
                       className="flex-1 text-xs font-medium capitalize"
                     >
-                      {effect.type}
+                      {inspectorLabel(effect.type)}
                     </Text>
 
                     {onPreviewEffect && (
@@ -460,7 +463,7 @@ const ParticlePresetCard: React.FC<{
   return (
     <button
       type="button"
-      aria-label={`Preview ${preset.name}`}
+      aria-label={`Preview ${inspectorLabel(preset.name)}`}
       aria-pressed={selected}
       onClick={onSelect}
       onMouseEnter={() => setHovered(true)}
@@ -489,10 +492,10 @@ const ParticlePresetCard: React.FC<{
         })}
       </span>
       <span className="block truncate text-[9px] font-semibold text-fg">
-        {preset.name}
+        {inspectorLabel(preset.name)}
       </span>
       <span className="block truncate text-[8px] capitalize text-fg-4">
-        {preset.type} · {preset.config.particleCount} particles
+        {inspectorLabel(preset.type)} · {preset.config.particleCount} particles
       </span>
     </button>
   );

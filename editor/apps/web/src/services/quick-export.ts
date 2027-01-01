@@ -1,6 +1,7 @@
 import {
   DEFAULT_VIDEO_SETTINGS,
   resolveWebCodecsExportLimits,
+  type TimeEstimate,
   type VideoExportSettings,
   type WebCodecsExportAdjustment,
 } from "@openreel/core";
@@ -31,7 +32,18 @@ export function quickExportPlans({ width, height, frameRate }: VideoSize, durati
 export type QuickVideoPreset = keyof ReturnType<typeof quickExportPlans>;
 
 export function exportSummary({ width, height, frameRate }: VideoSize) {
-  return `${width}×${height} · ${frameRate} fps`;
+  return `${width}×${height} · ${frameRate} ${zh() ? "帧/秒" : "fps"}`;
+}
+
+export function exportTimeLabel(estimate: Pick<TimeEstimate, "seconds" | "formatted">) {
+  if (!zh()) return estimate.formatted;
+  const total = Math.round(estimate.seconds);
+  if (total < 1) return "不到 1 秒";
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const seconds = total % 60;
+  return [hours && `${hours} 小时`, minutes && `${minutes} 分钟`, seconds && `${seconds} 秒`]
+    .filter(Boolean).join(" ");
 }
 
 export function exportLimitNote(plan: WebCodecsExportAdjustment) {

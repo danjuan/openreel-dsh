@@ -9,6 +9,8 @@ import { useTimelineStore } from "../stores/timeline-store";
 import { toast } from "../stores/notification-store";
 import { registerPiDraftActions } from "../pi/environment";
 import { setPiEditorLocale, usesChinesePiEditorCopy as zh } from "../pi/editor-copy-runtime";
+import { chatEditLabel, defaultMediaTrackName } from "../pi/timeline-copy";
+import { piEditorError } from "../pi/editor-copy";
 import { serializeDraft } from "./draft";
 import { importFiles, picker, releasePreparedMedia } from "./media";
 import { prepareInput } from "./media-input";
@@ -149,7 +151,7 @@ export async function createSession(scope: Session) {
       if (current() && !backupError) {
         backupError = true;
         toast.warning(zh() ? "本地恢复副本未更新，请手动保存。" : "Local recovery failed. Save your changes manually.",
-          error instanceof Error ? error.message : String(error));
+          draftError(error, "无法保存恢复副本，请检查本机存储空间。"));
       }
     }
   }
@@ -199,9 +201,16 @@ export async function createSession(scope: Session) {
     }
   }
 
+  function draftError(error: unknown, fallback: string) {
+    if (zh() && error instanceof DOMException) {
+      if (error.name === "QuotaExceededError") return "本机存储空间不足，请释放空间后重试。";
+      if (error.name === "NotAllowedError" || error.name === "SecurityError") return "无法访问本机存储，请检查访问权限。";
+    }
+    return piEditorError(error instanceof Error ? error.message : String(error), fallback);
+  }
+
   function report(error: unknown) {
-    toast.error(zh() ? "操作未完成" : "Operation failed",
-      error instanceof Error ? error.message : String(error));
+    toast.error(zh() ? "操作未完成" : "Operation failed", draftError(error, "请检查草稿状态和本机存储空间后重试。"));
   }
 
   async function resolveRecovery(restore: boolean) {
@@ -628,6 +637,7 @@ export async function createSession(scope: Session) {
           return read.result;
         }
         const plan = planEdit(previous, revision, command, {
+          trackName: defaultMediaTrackName,
           placementId(inputId, media) {
             const source = imported.get(inputId);
             if (!source || source.mediaId !== media.id || source.sourceRevision !== media.sourceRevision) {
@@ -657,7 +667,7 @@ export async function createSession(scope: Session) {
           if (!await confirmRemoval(plan.review, call)) throw new Error("The deletion was not confirmed.");
         }
         if (!current() || !(await call.isActive()) || !current()) throw new Error("The edit is no longer current.");
-        const label = (zh() ? "对话剪辑 · " : "Chat edit · ") + plan.result.action;
+        const label = chatEditLabel(plan.result.action);
         const batch = plan.captionEdit && { ...plan.captionEdit, before: previous, after: project };
         revision = await storage.commit(project, revision, current, 2, undefined,
           history => recordTrackEdit(history, previous.timeline.tracks, project.timeline.tracks, label, batch));

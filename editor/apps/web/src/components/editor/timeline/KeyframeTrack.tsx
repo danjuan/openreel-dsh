@@ -2,6 +2,7 @@ import React, { useMemo, useCallback } from "react";
 import type { Keyframe, Clip } from "@openreel/core";
 import { KeyframeMarker } from "./KeyframeMarker";
 import { EasingCurve } from "./EasingCurve";
+import { keyframePropertyLabel } from "../../../pi/timeline-copy";
 
 const PROPERTY_COLORS: Record<string, string> = {
   "position.x": "#22d3ee",
@@ -104,7 +105,7 @@ export const KeyframeTrack: React.FC<KeyframeTrackProps> = ({
               style={{ backgroundColor: group.color }}
             />
             <span className="text-[9px] text-text-muted truncate">
-              {group.label}
+              {keyframePropertyLabel(group.property, group.label)}
             </span>
           </div>
 

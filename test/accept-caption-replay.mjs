@@ -14,7 +14,7 @@ import { watchCaptionConfirmations } from './chat-workflow.mjs'
 
 const fixture = readFileSync(new URL('./caption-replay.json', import.meta.url))
 const { sourceClient, requests } = JSON.parse(fixture)
-const output = resolve('output/captions-fix/replay')
+const output = resolve(process.env.OPENREEL_PACKAGE_RESULTS || 'output/captions-fix','replay')
 process.env.OPENREEL_ACCEPT_DIR = output
 const directory = resolve(process.env.OPENREEL_PACKAGE || 'dist')
 const rate = 16000

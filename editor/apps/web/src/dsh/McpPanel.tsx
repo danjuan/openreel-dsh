@@ -90,7 +90,18 @@ function ServiceForm({ mcp, service }: Props & { service?: McpService }) {
     setError("");
     handled(mcp.configure(op, config));
   }
-  return <form ref={form} className="mcp-form" autoComplete="off" onInput={() => mcp.ownerInput()}
+  return <form ref={form} className="mcp-form" autoComplete="off"
+    onInvalid={event => {
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement) || !zh()) return;
+      if (field.name === "name") field.setCustomValidity("请填写服务名称。");
+      if (field.name === "command") field.setCustomValidity("请填写启动命令。");
+      if (field.name === "url") field.setCustomValidity("请填写有效的服务地址。");
+    }}
+    onInput={event => {
+      if (event.target instanceof HTMLInputElement) event.target.setCustomValidity("");
+      mcp.ownerInput();
+    }}
     onSubmit={e => { e.preventDefault(); if (e.nativeEvent.isTrusted) submit("save"); }}>
     <h3>{service ? label("编辑服务", "Edit service") : label("添加 MCP 服务", "Add MCP service")}</h3>
     <label>{label("服务名称", "Service name")}
@@ -98,7 +109,7 @@ function ServiceForm({ mcp, service }: Props & { service?: McpService }) {
     </label>
     <label>{label("连接方式", "Transport")}
       <select data-testid="mcp-transport" value={type} onChange={e => { setType(e.target.value as McpConfig["type"]); setError(""); }}>
-        <option value="streamable-http">Streamable HTTP</option>
+        <option value="streamable-http">{label("流式 HTTP", "Streamable HTTP")}</option>
         <option value="stdio">{label("本地进程", "Local process")} · stdio</option>
       </select>
     </label>

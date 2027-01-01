@@ -7,6 +7,7 @@ import { calculateSnap } from "./utils";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { useUIStore } from "../../../stores/ui-store";
+import { piEditorLabel } from "../../../pi/editor-copy-runtime";
 
 interface TextClipComponentProps {
   textClip: TextClip;
@@ -225,6 +226,7 @@ export const TextClipComponent = React.memo(function TextClipComponent({
   }, [isTrimming, textClip.id, pixelsPerSecond, onTrim, endTimingGesture]);
 
   const isInteracting = isDragging || isTrimming;
+  const displayText = textClip.text || piEditorLabel("Text");
   const contextMenuItems = useGraphicsClipContextMenuItems({
     clip: textClip,
     clipType: "text",
@@ -237,7 +239,7 @@ export const TextClipComponent = React.memo(function TextClipComponent({
           data-or-text-id={textClip.id}
           role="button"
           tabIndex={0}
-          aria-label={`Select text clip ${textClip.text || "Text"}`}
+          aria-label={`Select text clip ${displayText}`}
           aria-pressed={isSelected}
           onClick={handleClick}
           onMouseDown={handleMouseDown}
@@ -282,7 +284,7 @@ export const TextClipComponent = React.memo(function TextClipComponent({
           <div className="w-full h-full flex items-center gap-1 px-3">
             <Type size={12} className="text-fg-2 flex-shrink-0" />
             <span className="text-[10px] font-semibold text-fg truncate">
-              {textClip.text || "Text"}
+              {displayText}
             </span>
           </div>
           {isSelected && (

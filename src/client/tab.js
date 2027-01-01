@@ -51,7 +51,7 @@ export function createEditorTab(React, html, connection, locale, references) {
           const language = locale.getSnapshot().active
           binding.current = {
             editor, workspaceId: scope.workspaceId,
-            ready: editor.init({ ...scope, locale: /^zh(?:-|$)/i.test(language) ? 'zh-CN' : 'en' }),
+            ready: editor.init({ ...scope, locale: /^zh(?:[-_]|$)/i.test(language) ? 'zh-CN' : 'en' }),
           }
         }
         if (binding.current.workspaceId !== scope.workspaceId) {

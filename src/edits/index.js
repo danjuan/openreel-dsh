@@ -126,7 +126,7 @@ function sourceRange(media, request, clip) {
   return { inPoint, outPoint, duration: (outPoint - inPoint) / (clip?.speed ?? 1) };
 }
 
-function insert(project, request, id, sources, placementId) {
+function insert(project, request, id, sources, placementId, trackName) {
   const media = mediaFor(project, request.mediaId);
   const { tracks } = project.timeline;
   let track;
@@ -137,7 +137,7 @@ function insert(project, request, id, sources, placementId) {
     if (!track) {
       const count = tracks.filter(t => t.type === media.type).length + 1;
       track = {
-        id: id(), type: media.type, name: `${media.type} ${count}`,
+        id: id(), type: media.type, name: trackName?.(media.type, count) ?? `${media.type} ${count}`,
         locked: false, hidden: false, muted: false, solo: false, clips: [], transitions: [],
       };
       if (media.type === "image") tracks.unshift(track);
@@ -359,9 +359,9 @@ export function planRippleTrim(project, clipId, edge, seconds) {
   return next;
 }
 
-function edit(project, request, id, splitRetimed, placementId) {
+function edit(project, request, id, splitRetimed, placementId, trackName) {
   const { sources } = captionLinks(project);
-  if (request.action === "insert") return insert(project, request, id, sources, placementId);
+  if (request.action === "insert") return insert(project, request, id, sources, placementId, trackName);
   const { tracks } = project.timeline;
   const track = tracks.find(t => t.clips.some(c => c.id === request.clipId));
   if (!track) fail("CLIP_NOT_FOUND", "Read the draft and choose a current clip.");
@@ -421,7 +421,7 @@ function edit(project, request, id, splitRetimed, placementId) {
  * the caller must confirm this exact plan in the active editor and recheck
  * revision and cancellation before committing the candidate project.
  */
-export function planEdit(project, revision, request, { id = newId, now = Date.now, splitRetimed, placementId } = {}) {
+export function planEdit(project, revision, request, { id = newId, now = Date.now, splitRetimed, placementId, trackName } = {}) {
   validateRequest(request);
   if (request.action === "read") return { result: resultFor(project, revision, request.action) };
   if (request.expectedRevision !== revision) {
@@ -454,7 +454,7 @@ export function planEdit(project, revision, request, { id = newId, now = Date.no
   // preserving every untouched clip. The original stays valid until commit.
   const tracks = project.timeline.tracks.map(track => ({ ...track, clips: [...track.clips] }));
   const next = { ...project, timeline: { ...project.timeline, tracks } };
-  const change = edit(next, request, id, splitRetimed, placement);
+  const change = edit(next, request, id, splitRetimed, placement, trackName);
   const captionEdit = change.source && applyLinkedCaptions(next, change, id);
   for (const [index, track] of tracks.entries()) {
     const original = project.timeline.tracks.find(row => row.id === track.id);

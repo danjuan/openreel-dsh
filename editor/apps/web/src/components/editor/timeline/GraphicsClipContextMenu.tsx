@@ -10,6 +10,7 @@ import type { ShapeClip, SVGClip, StickerClip, TextClip } from "@openreel/core";
 import { useProjectStore } from "../../../stores/project-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { getTimelineTrackSelection } from "../../../utils/timeline-item-actions";
+import { clipMenuTitle } from "../../../pi/timeline-copy";
 
 type GraphicsClipType = ShapeClip | SVGClip | StickerClip | TextClip;
 
@@ -81,22 +82,9 @@ export function useGraphicsClipContextMenuItems({
     onClose?.();
   };
 
-  const getClipTypeLabel = () => {
-    switch (clipType) {
-      case "shape":
-        return "Shape";
-      case "svg":
-        return "SVG";
-      case "sticker":
-        return "Sticker";
-      case "emoji":
-        return "Emoji";
-      case "text":
-        return "Text";
-      default:
-        return "Graphics";
-    }
-  };
+  const typeLabel = clipMenuTitle({
+    shape: "Shape", svg: "SVG", sticker: "Sticker", emoji: "Emoji", text: "Text",
+  }[clipType]);
 
   const getClipTypeIcon = () => {
     switch (clipType) {
@@ -110,10 +98,10 @@ export function useGraphicsClipContextMenuItems({
   const items: ContextMenuOption[] = [
     {
       type: "section",
-      title: `${getClipTypeLabel()} Clip`,
+      title: typeLabel,
       items: [
         {
-          label: `${getClipTypeLabel()} Clip`,
+          label: typeLabel,
           icon: getClipTypeIcon(),
           isDisabled: true,
         },

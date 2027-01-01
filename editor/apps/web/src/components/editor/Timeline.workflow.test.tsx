@@ -7,6 +7,7 @@ import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
 import { useTimelineStore } from "../../stores/timeline-store";
 import { viewOperations } from "../../dsh/view-operations";
+import { setPiEditorLocale } from "../../pi/editor-copy-runtime";
 import { Timeline } from "./Timeline";
 
 const store = useProjectStore.getState;
@@ -15,6 +16,7 @@ const initialTimeline = useTimelineStore.getState();
 
 afterEach(() => {
   cleanup();
+  setPiEditorLocale("zh-CN");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   store().createNewProject();
@@ -83,7 +85,9 @@ it("moves the lanes and headers together and follows playback only when enabled"
   expect(lanes.scrollLeft).toBeGreaterThan(800);
 });
 
-it("renders text and graphics edits, undo and redo even within a single timestamp", async () => {
+it.each([["en", "Rectangle"], ["zh-CN", "矩形"]])(
+  "renders text and graphics edits, undo and redo even within a single timestamp in %s", async (locale, shape) => {
+  setPiEditorLocale(locale);
   vi.spyOn(Date, "now").mockReturnValue(42);
   const project = createEmptyProject();
   const text = createTrack("video", "Text");
@@ -96,11 +100,11 @@ it("renders text and graphics edits, undo and redo even within a single timestam
     store().createShapeClip(shapes.id, 2, "rectangle");
   });
   expect(screen.getByLabelText("Select text clip Caption A")).toBeInTheDocument();
-  expect(screen.getByLabelText("Select Rectangle clip")).toBeInTheDocument();
+  expect(screen.getByLabelText(`Select ${shape} clip`)).toBeInTheDocument();
   await act(async () => { await store().undo(); });
-  expect(screen.queryByLabelText("Select Rectangle clip")).toBeNull();
+  expect(screen.queryByLabelText(`Select ${shape} clip`)).toBeNull();
   await act(async () => { await store().redo(); });
-  expect(screen.getByLabelText("Select Rectangle clip")).toBeInTheDocument();
+  expect(screen.getByLabelText(`Select ${shape} clip`)).toBeInTheDocument();
 });
 
 it("commits one edge trim with its source range and linked cues, even after dragging back over a cue", async () => {

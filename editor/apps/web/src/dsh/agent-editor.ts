@@ -6,6 +6,8 @@ import { keyboardShortcuts } from "../services/keyboard-shortcuts";
 import { validCanvasColor } from "../services/draft-fields";
 import { getTabIdsForClipType } from "../components/editor/inspector/clip-tabs.config";
 import { getTimelineItemRanges } from "../utils/timeline-item-actions";
+import { reviewTitle, reviewMode } from "./operation-review";
+import { usesChinesePiEditorCopy as zh } from "../pi/editor-copy-runtime";
 import { createAgentJobs } from "./agent-jobs";
 import { captionControls } from "./caption-batches";
 import { createControls } from "./agent-controls";
@@ -243,15 +245,15 @@ export function createAgentEditor(editor: Editor) {
     const destructiveKey = name === "shortcut" && ["editing.cut","editing.delete","editing.rippleDelete"].includes(String(params.action));
     if ((op.mode === "review" && name !== "draft.legacy") || destructiveKey) {
       const targets = [params.clipId,params.trackId,params.transitionId,params.markerId,params.keyframeId,
-        params.freezeId,params.effectId,params.applicationId,params.action].filter(Boolean);
-      if (Array.isArray(params.ids)) targets.push(params.mode,...params.ids);
+        params.freezeId,params.effectId,params.applicationId,zh() && destructiveKey ? undefined : params.action].filter(Boolean);
+      if (Array.isArray(params.ids)) targets.push(reviewMode(params.mode),...params.ids);
       const otherFiles = Array.isArray(params.additional) ? params.additional : [];
       for (const file of [params, ...otherFiles]) {
         if (!file?.mediaId) continue;
         const refs = store().project.timeline.tracks.flatMap(t=>t.clips.filter(c=>c.mediaId===file.mediaId));
         targets.push(store().getMediaItem(file.mediaId)?.name, file.mediaId, file.inputId, ...refs.map(c=>c.id));
       }
-      if (!window.confirm(["OpenReel · "+name,...targets.filter(Boolean)].join("\n"))) throw new Error("User cancelled.");
+      if (!window.confirm([reviewTitle(name,params.action),...targets.filter(Boolean)].join("\n"))) throw new Error("User cancelled.");
     }
     if (!await call.isActive()) throw new Error("Request expired.");
     current();

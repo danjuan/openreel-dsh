@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import type { StoreApi } from "zustand";
 import type { Action } from "@openreel/core";
+import { usesChinesePiEditorCopy as zh } from "../../pi/editor-copy-runtime";
 import type { ProjectState } from "../project-store";
 
 type Get = StoreApi<ProjectState>["getState"];
@@ -13,7 +14,7 @@ export type MarkerSlice = Pick<
 
 export function createMarkerSlice(set: Set, get: Get): MarkerSlice {
   return {
-    addMarker: async (time, label = "Marker", color = "#3b82f6") => {
+    addMarker: async (time, label = zh() ? `标记 ${get().project.timeline.markers.length + 1}` : "Marker", color = "#3b82f6") => {
       const { project, actionExecutor } = get();
       const action: Action = {
         type: "marker/add",

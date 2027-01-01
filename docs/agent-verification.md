@@ -1,5 +1,50 @@
 # OpenReel 在 DeepSeek Harness 中的 Agent 验收
 
+## 0.2.2 中文界面发布包
+
+[0.2.2 安装包](../output/release-0.2.2/dsh-plugin-openreel-0.2.2.tgz)共 12 个文件，2,726,996 字节。SHA-256 为 `bbefe9e74ec7b707a2a9aa90d2d249d2c15da1c5d6abba31b1cf07bbeb4833de`。[逐文件比较](../output/release-0.2.2/comparison.json)确认相对下方 0.2.1 中文补全包，仅 `package.json` 的版本号有变化。
+
+- [完整检查](../output/release-0.2.2/check-final.log)通过。早先两次全量运行中，缩略图队列的定时器清理断言失败。单文件连续三轮和随后完整复跑均通过，未修改原断言，波动原因尚未确定。23 项 WebGL 用例在 [Chrome](../output/release-0.2.2/ore-webgl.log) 中单独通过。
+- [整包验收](../output/release-0.2.2/package-proof.json)和[操作对照](../output/release-0.2.2/parity.json)通过。165 个具名操作中，156 个对照控件或键盘，9 个对照处理函数。15 个顶层动作均执行，11 个有独立对照，其余 4 个仅核验协议和结果。[升级测试](../output/release-0.2.2/upgrade.log)使用原版 0.2.1 归档和合成素材验证旧稿、重开、编辑、导出与兼容另存。
+- [界面回归](../output/release-0.2.2/final/localization/results.json)通过 64 个中文状态及英文对照。[桌面测试](../output/release-0.2.2/final/desktop-live/results.json)使用隔离配置、脚本模型和真实内网字幕服务，合成视频生成 3 条字幕，零确认。[离线回放](../output/release-0.2.2/replay/results.json)分别验证手动和自动写入。下文真实模型和 8 组长音频数据属于 0.2.1 中文补全包。
+
+## 0.2.1 中文界面补全
+
+本次使用[隔离验收包](../output/zh-verification/verified/dsh-plugin-openreel-0.2.1.tgz)，共 12 个文件，2,726,995 字节。版本号未变，SHA-256 为 `34e8805b9e2a9e0ee657910e12c6dce073a6dc3c98716fe0553afb57ccba01d0`。下方旧记录对应另一份归档。
+
+[中文界面回归](../test/accept-localization.mjs)在独立 Chrome 配置中打开归档内的编辑器，外层宿主使用测试替身。用全新草稿和合成视频记录了 [64 个中文界面状态和 1 个英文对照](../output/zh-verification/verified/final/localization/results.json)，包括选中文字后展开的 11 个属性分区和选中视频后的 26 个属性分区。逐项对照渲染文本和无障碍名称，[148 个名称、92 段说明](../output/zh-verification/verified/final/localization/translations.tsv)均已显示中文。同一预设的入场与退场入口合并计数。
+
+| 界面 | 名称 | 说明 |
+| --- | ---: | ---: |
+| [文字样式](../output/zh-verification/verified/final/localization/title.png) | 8 | — |
+| [图形背景](../output/zh-verification/verified/final/localization/graphics.png) | 30 | — |
+| [剪辑方案](../output/zh-verification/verified/final/localization/recipes.png) | 43 | 43 |
+| [单片段转场](../output/zh-verification/verified/final/localization/video-transitions.png) | 24 | 24 |
+| [粒子效果](../output/zh-verification/verified/final/localization/video-particle-effects.png) | 12 | — |
+| [速度曲线](../output/zh-verification/verified/final/localization/video-speed-curves.png) | 6 | — |
+| [文字动画](../output/zh-verification/verified/final/localization/title-text-animation.png) | 25 | 25 |
+
+- 新建标题、标记、轨道和副本按当前语言命名。原草稿中的文字、用户命名和文件名保留原样。字体、品牌、标准格式、单位和快捷键保留通用写法。英文会话仍可通过 `Add Title` 新建 `New Title`。
+- [字幕缺少时间码](../output/zh-verification/verified/final/localization/subtitle-missing.png)和[时间码格式错误](../output/zh-verification/verified/final/localization/subtitle-error.png)均显示中文原因和行号，失败后逐项对比时间线。取消删除后核对素材与片段。存储不足、素材丢失和缺失音轨使用异常夹具验证。
+- [服务表单回归](../test/accept-mcp.mjs)核对服务名称、地址和本地启动命令的浏览器校验消息。未编辑的提案可由 Agent 取消，用户填入内容后 Agent 取消会被拒绝。12 个管理操作在独立 Harness 中分别使用真实控件和脚本模型执行。
+- [完整检查](../output/zh-verification/verified/check-final.log)通过，宿主 82 项、核心 1,140 项、网页端 1,033 项。常规环境跳过的 23 项 WebGL 测试已在 [Chrome](../output/zh-verification/verified/ore-webgl.log) 中单独执行通过。静态入口共 1,176 项，核对了变动的 41 行，操作参数快照没有变化。
+- [整包验收](../output/zh-verification/verified/package-proof.json)和[离线核验](../output/zh-verification/verified/parity.log)通过。38 组手动与 Agent 预览的像素一致。旧版 0.1.8 的工程可在新包中打开、编辑、导出，另存为兼容格式后旧版可打开。普通及异常首包素材的 MP4 和 WAV 导出均与原声的首尾波形对齐。
+- [165 个具名操作](../output/zh-verification/verified/parity.json)均已独立对照，156 个通过控件或键盘，9 个通过编辑器处理函数。15 个顶层动作全部执行，11 个有独立对照。`read`、`inputs`、`inspect`、`operate` 只有协议和结果核验。
+- 隔离 Harness 使用真实模型和内网字幕服务，单、双、三段分别保存 3、6、9 条字幕，均无发送或保存确认。多段一次撤销只移除本批字幕。桌面拖放采用脚本模型与真实内网字幕服务，保存 3 条字幕，自动流程无确认。四组均检查了凭据文件修改时间未变。
+- [离线字幕回放](../output/zh-verification/verified/replay/results.json)使用合成标记，手动审核与自动写入均保留预期的 32 条，另行核对重开、撤销和重做。识别准确率只统计真实服务返回结果。
+
+### 真实服务和自动语言识别
+
+[严格核验](../output/zh-verification/verified/parity-live.log)通过。用相同的归档额外核对了两组不指定语言的长音频。[8 组实测](../output/zh-verification/verified/caption-checks.json)每组 320 秒。所有样本均保留预期的句数和时间范围，没有漏句、重复或跨句。手动审核与指定中文的自动流程逐次使用相同的音频，保存的字幕区间一致。每组都验证了重开、撤销和重做。
+
+| 合成样本 | 执行方式 | 每组保存 | 每组识别字符差异 |
+| --- | --- | ---: | ---: |
+| 内容各异的 32 句 | 手动、自动 | 32 | 1 |
+| 固定间隔的 96 句 | 手动、自动、自动识别语言 | 96 | 0 |
+| 不规则间隔的 96 句 | 手动、自动、自动识别语言 | 96 | 0 |
+
+[中文核对报告](../output/zh-verification/verified/中文界面验收.html)可按中英文搜索并打开截图。复跑时使用下文的完整检查和打包验收命令。本次设定 `OPENREEL_PACKAGE_RESULTS="$PWD/output/zh-verification/verified"`，`OPENREEL_ACCEPT_DIR="$OPENREEL_PACKAGE_RESULTS/final"`，`OPENREEL_PACKAGE="$OPENREEL_PACKAGE_RESULTS/package"`。未改动日常安装或实际用户草稿。
+
 ## 0.2.1 · 剪辑专家专用 MCP 与长字幕尾音修复
 
 [0.2.1 归档](../output/agent-build/dsh-plugin-openreel-0.2.1-667c8e284839161e.tgz)共 12 个文件，2,709,741 字节。SHA-256 为 `667c8e284839161e639159d903215dd10e844c1bd3db43e4c9d5735d750ffc11`。测试使用临时配置和合成素材，未替换日常安装。
@@ -229,13 +274,14 @@ npm run check
 npm run accept:operations
 npm run accept:package -- "$ARCHIVE" "$PREVIOUS_PLUGIN"
 node test/accept-caption-replay.mjs "$ARCHIVE"
+node test/accept-localization.mjs
 npm run check:parity
 ```
 
 以下命令产生真实模型或内网请求。只在已授权环境下使用合成素材执行。最后一行只核对已有证据。
 
 ```sh
-export OPENREEL_ACCEPT_DIR="$PWD/output/acceptance/final"
+export OPENREEL_ACCEPT_DIR="${OPENREEL_PACKAGE_RESULTS:-$PWD/output/acceptance}/final"
 node test/accept-speech.mjs --live
 node test/accept-long.mjs --live --varied
 node test/accept-long.mjs --live --varied --automatic
@@ -252,7 +298,7 @@ node test/accept-desktop.mjs --live
 npm run check:parity -- --live
 ```
 
-多轮测试每轮用独立的 `OPENREEL_ACCEPT_DIR`。如需旧版对照，单独将 `OPENREEL_PACKAGE` 指向 0.1.5 的解包目录并运行 `node test/accept-long.mjs --live --baseline`。旧包断言恰好两次上传，保留相同的逐句核验和失败记录。严格检查拒绝旧包及带 `--baseline` 的结果。
+多轮测试每轮用独立的 `OPENREEL_ACCEPT_DIR`。如需保留旧记录，在运行该轮所有命令前设置 `OPENREEL_PACKAGE_RESULTS` 为本轮输出目录，同时设置 `OPENREEL_ACCEPT_DIR="$OPENREEL_PACKAGE_RESULTS/final"`。如需旧版对照，单独将 `OPENREEL_PACKAGE` 指向 0.1.5 的解包目录并运行 `node test/accept-long.mjs --live --baseline`。旧包断言恰好两次上传，保留相同的逐句核验和失败记录。严格检查拒绝旧包及带 `--baseline` 的结果。
 
 验收包、截图、视频和运行日志留在本机的 `output/`，未纳入 Git。逐项入口与参数、验收矩阵及本记录保存在 `docs/`。
 

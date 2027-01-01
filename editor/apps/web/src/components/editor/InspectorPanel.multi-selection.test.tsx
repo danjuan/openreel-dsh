@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import "../../test/install-local-storage-mock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -103,6 +104,8 @@ function textClip(id: string, x: number): TextClip {
     keyframes: [],
   };
 }
+
+setPiEditorLocale("en");
 
 describe("InspectorPanel multi-clip workflow", () => {
   beforeEach(() => {

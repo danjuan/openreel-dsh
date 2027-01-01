@@ -95,7 +95,7 @@ it("retains edits and revision on a failed save or cancelled reload, then resets
   editor = await createSession(scope);
   await store().renameProject("Manual");
   await editor.save();
-  expect(toast.error).toHaveBeenCalledWith("操作未完成", "Quota exceeded");
+  expect(toast.error).toHaveBeenCalledWith("操作未完成", "本机存储空间不足，请释放空间后重试。");
   expect(editor.getState()).toEqual({ busy: false, dirty: true, revision: 3 });
   vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
   useTimelineStore.setState({ playheadPosition: 2, isScrubbing: true, scrubPosition: 2, loopEnabled: true, scrollX: 50 });

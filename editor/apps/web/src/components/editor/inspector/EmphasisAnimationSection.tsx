@@ -1,3 +1,5 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
+import { inspectorLabel } from "../../../pi/inspector-copy";
 import React, { useCallback } from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftClickableCard as ClickableCard } from "@openreel/ui";
@@ -236,9 +238,9 @@ export const EmphasisAnimationSection: React.FC<
       </div>
 
       {EMPHASIS_ANIMATIONS.map((category) => (
-        <div key={category.category}>
+        <div key={inspectorLabel(category.category)}>
           <Text type="supporting" color="secondary" className="mb-2 block text-[10px] font-medium">
-            {category.category}
+            {inspectorLabel(category.category)}
           </Text>
           <div className="grid grid-cols-2 gap-1.5">
             {category.animations.map((anim) => (
@@ -506,15 +508,15 @@ export const EmphasisAnimationSection: React.FC<
 
                 <div className="grid grid-cols-3 gap-1 mt-2">
                   {[
-                    { x: 0, y: 0, label: "TL" },
-                    { x: 0.5, y: 0, label: "TC" },
-                    { x: 1, y: 0, label: "TR" },
-                    { x: 0, y: 0.5, label: "ML" },
-                    { x: 0.5, y: 0.5, label: "C" },
-                    { x: 1, y: 0.5, label: "MR" },
-                    { x: 0, y: 1, label: "BL" },
-                    { x: 0.5, y: 1, label: "BC" },
-                    { x: 1, y: 1, label: "BR" },
+                    { x: 0, y: 0, label: zh() ? "左上" : "TL" },
+                    { x: 0.5, y: 0, label: zh() ? "上中" : "TC" },
+                    { x: 1, y: 0, label: zh() ? "右上" : "TR" },
+                    { x: 0, y: 0.5, label: zh() ? "左中" : "ML" },
+                    { x: 0.5, y: 0.5, label: zh() ? "中心" : "C" },
+                    { x: 1, y: 0.5, label: zh() ? "右中" : "MR" },
+                    { x: 0, y: 1, label: zh() ? "左下" : "BL" },
+                    { x: 0.5, y: 1, label: zh() ? "下中" : "BC" },
+                    { x: 1, y: 1, label: zh() ? "右下" : "BR" },
                   ].map((preset) => (
                     <ClickableCard
                       key={preset.label}

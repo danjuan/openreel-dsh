@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Layers } from "@/icons/lucide-compat";
 import type { AdjustmentLayer } from "@openreel/core";
 import { useProjectStore } from "../../../stores/project-store";
+import { usesChinesePiEditorCopy } from "../../../pi/editor-copy-runtime";
 
 interface AdjustmentLayerTimelineItemProps {
   layer: AdjustmentLayer;
@@ -107,7 +108,7 @@ export const AdjustmentLayerTimelineItem: React.FC<AdjustmentLayerTimelineItemPr
         onMouseDown={(event) => startGesture(event, "left")}
       />
       <Layers size={10} className="ml-1 shrink-0" aria-hidden />
-      <span className="truncate px-1">FX · {layer.name}</span>
+      <span className="truncate px-1">{usesChinesePiEditorCopy() ? "调整图层" : "FX"} · {layer.name}</span>
       <button
         type="button"
         aria-label={`Trim end of ${layer.name}`}

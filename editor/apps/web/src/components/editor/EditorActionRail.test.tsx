@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useThemeStore } from "../../stores/theme-store";
 import { useUIStore } from "../../stores/ui-store";
+import { setPiEditorLocale } from "../../pi/editor-copy-runtime";
 import { piEditorLabel } from "../../pi/editor-copy";
 import { SpotlightTour, stopTour } from "./tour";
 import { EditorActionRail } from "./EditorActionRail";
@@ -14,6 +15,7 @@ describe("EditorActionRail", () => {
 
   afterEach(() => {
     cleanup();
+    setPiEditorLocale("zh-CN");
     stopTour();
     vi.useRealTimers();
   });
@@ -35,7 +37,16 @@ describe("EditorActionRail", () => {
     act(() => useUIStore.getState().closeModal());
   });
 
+  it("localizes the current and next theme in all three states", () => {
+    render(<EditorActionRail />);
+    for (const name of ["当前主题为浅色，切换到深色", "当前主题为深色，切换到跟随系统", "当前主题为跟随系统，切换到浅色"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+    }
+    expect(useThemeStore.getState().mode).toBe("light");
+  });
+
   it("exposes theme switching as a visible rail action", () => {
+    setPiEditorLocale("en");
     render(<EditorActionRail />);
 
     fireEvent.click(

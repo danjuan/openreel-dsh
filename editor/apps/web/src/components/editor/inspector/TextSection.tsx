@@ -1,3 +1,4 @@
+import { inspectorMessage } from "../../../pi/inspector-copy";
 import React, { useCallback, useMemo, useState } from "react";
 import { ToolcraftCard as Card } from "@openreel/ui";
 import { ToolcraftFileDropControl as FileInput } from "@openreel/ui";
@@ -269,7 +270,7 @@ export const TextSection: React.FC<TextSectionProps> = ({ clipId, clipIds }) => 
 
       const result = await registerCustomFont(file);
       if (!result.success) {
-        toast.error("Font upload failed", result.error ?? "Unknown error.");
+        toast.error("Font upload failed", inspectorMessage(result.error ?? "Unknown error.", "无法载入字体，请检查文件格式。"));
       } else {
         await handleStyleChange({ fontFamily: result.fontFamily });
         toast.success("Custom font uploaded", `${result.fontFamily} is ready to use.`);
@@ -575,14 +576,7 @@ const TextShaderControls: React.FC<{
     ],
     [],
   );
-  const shaderOptions = useMemo(
-    () =>
-      groupShaderDefsByCollection(
-        materialDefs,
-        [{ value: "", label: "None" }],
-      ),
-    [materialDefs],
-  );
+  const shaderOptions = groupShaderDefsByCollection(materialDefs, [{ value: "", label: "None" }]);
 
   const def = shader ? getMotionShaderDef(shader.shaderId) : undefined;
 

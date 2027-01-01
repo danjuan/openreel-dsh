@@ -1,3 +1,4 @@
+import { inspectorMessage } from "../../../pi/inspector-copy";
 import { parseCubeLUT, parse3dlLUT } from "./lut-file";
 import React, { useCallback, useRef, useState } from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
@@ -87,7 +88,7 @@ export const LUTLoader: React.FC<LUTLoaderProps> = ({
         const errorMessage =
           err instanceof Error ? err.message : "Failed to parse LUT file";
         setError(errorMessage);
-        onError?.(errorMessage);
+        onError?.(inspectorMessage(errorMessage, "无法读取颜色查找表，请检查文件格式和内容。"));
       } finally {
         setIsLoading(false);
         // Reset input so same file can be selected again
@@ -219,7 +220,7 @@ export const LUTLoader: React.FC<LUTLoaderProps> = ({
             className="text-red-500 flex-shrink-0 mt-0.5"
           />
           <Text type="supporting" className="text-[10px] text-red-400">
-            {error}
+            {inspectorMessage(error, "无法读取颜色查找表，请检查文件格式和内容。")}
           </Text>
         </Card>
       )}

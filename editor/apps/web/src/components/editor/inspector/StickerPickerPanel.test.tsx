@@ -2,12 +2,15 @@ import "../../../test/install-local-storage-mock";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stickerLibrary } from "@openreel/core";
+import { piEditorLocale, setPiEditorLocale } from "../../../pi/editor-copy-runtime";
 import { useEngineStore } from "../../../stores/engine-store";
 import { createEmptyProject } from "../../../stores/project/project-helpers";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { StickerPickerPanel } from "./StickerPickerPanel";
+
+const initialLocale = piEditorLocale();
 
 describe("StickerPickerPanel custom sticker workflow", () => {
   beforeEach(() => {
@@ -23,6 +26,7 @@ describe("StickerPickerPanel custom sticker workflow", () => {
 
   afterEach(() => {
     cleanup();
+    setPiEditorLocale(initialLocale);
     stickerLibrary.clearCustomStickers();
     useEngineStore.getState().getGraphicsEngine()?.clearCache();
     useUIStore.getState().clearSelection();
@@ -32,7 +36,11 @@ describe("StickerPickerPanel custom sticker workflow", () => {
     });
   });
 
-  it("imports, places, and selects a custom sticker at the playhead", async () => {
+  it.each([
+    ["en", "spark added at 00:03:15"],
+    ["zh-CN", "已在 00:03:15 添加「spark」"],
+  ])("imports, places, and selects a custom sticker at the playhead in %s", async (locale, message) => {
+    setPiEditorLocale(locale);
     render(<StickerPickerPanel />);
     const file = new File([new Uint8Array([137, 80, 78, 71])], "spark.png", {
       type: "image/png",
@@ -44,7 +52,7 @@ describe("StickerPickerPanel custom sticker workflow", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("spark added at 00:03:15")).toBeInTheDocument();
+      expect(screen.getByText(message)).toBeInTheDocument();
     });
     const state = useProjectStore.getState();
     const placementTrack = state.project.timeline.tracks.find(
@@ -69,7 +77,11 @@ describe("StickerPickerPanel custom sticker workflow", () => {
     expect(useProjectStore.getState().project.timeline.tracks).toHaveLength(0);
   });
 
-  it("rejects non-image files without changing the timeline", async () => {
+  it.each([
+    ["en", "Choose a PNG, JPEG, WebP, GIF, or SVG image."],
+    ["zh-CN", "请选择 PNG、JPEG、WebP、GIF 或 SVG 图像。"],
+  ])("rejects non-image files without changing the timeline in %s", async (locale, message) => {
+    setPiEditorLocale(locale);
     render(<StickerPickerPanel />);
     const file = new File(["not an image"], "notes.txt", {
       type: "text/plain",
@@ -82,7 +94,7 @@ describe("StickerPickerPanel custom sticker workflow", () => {
 
     expect(
       await screen.findByRole("alert"),
-    ).toHaveTextContent("Choose a PNG, JPEG, WebP, GIF, or SVG image.");
+    ).toHaveTextContent(message);
     expect(
       useProjectStore.getState().project.timeline.tracks,
     ).toHaveLength(0);

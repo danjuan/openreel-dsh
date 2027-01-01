@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   cleanup,
@@ -59,6 +60,8 @@ function makeTextClip(): TextClip {
     keyframes: [],
   };
 }
+
+setPiEditorLocale("en");
 
 describe("TextSection shader controls", () => {
   beforeEach(() => {

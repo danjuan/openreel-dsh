@@ -1,3 +1,5 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
+import { inspectorMessage } from "../../../pi/inspector-copy";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Volume2,
@@ -44,7 +46,7 @@ const findClipById = (project: Project, clipId: string): Clip | null => {
 };
 
 const getTrackLabel = (track: Track): string => {
-  return track.name || `Track ${track.id.slice(-4)}`;
+  return track.name || (zh() ? `轨道 ${track.id.slice(-4)}` : `Track ${track.id.slice(-4)}`);
 };
 
 interface DuckingSliderProps {
@@ -489,7 +491,7 @@ export const AudioDuckingSection: React.FC<AudioDuckingSectionProps> = ({
         >
           <AlertCircle size={12} className="text-red-400" aria-hidden />
           <Text type="supporting" className="text-[9px] text-red-400">
-            {errorMessage}
+            {inspectorMessage(errorMessage, "自动压低音量失败，请检查触发轨道和音频。")}
           </Text>
         </Card>
       )}

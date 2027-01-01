@@ -39,7 +39,7 @@ afterEach(() => {
 
 it("keeps one-click MP4 export when the project needs no browser adjustment", async () => {
   const button = renderPortrait(120);
-  expect(button).toHaveAttribute("title", "2160×3840 · 60 fps");
+  expect(button).toHaveAttribute("title", "2160×3840 · 60 帧/秒");
   fireEvent.click(button);
   await waitFor(() => expect(runner.runExport).toHaveBeenCalledWith(
     expect.objectContaining({ width: 2160, height: 3840, frameRate: 60, bitrate: 12000 }),
@@ -49,11 +49,11 @@ it("keeps one-click MP4 export when the project needs no browser adjustment", as
 
 it("shows final dimensions before opening a file and sends the selected portrait settings", async () => {
   const button = renderPortrait(121);
-  expect(button.title).toContain("1080×1920 · 30 fps");
+  expect(button.title).toContain("1080×1920 · 30 帧/秒");
   expect(button.title).toContain("120 秒");
   fireEvent.click(button);
   const item = await screen.findByRole("menuitem", { name: /1080p 60fps/ });
-  expect(item).toHaveTextContent("1080×1920 · 30 fps");
+  expect(item).toHaveTextContent("1080×1920 · 30 帧/秒");
   expect(item).toHaveTextContent("120 秒");
   expect(runner.beginExport).not.toHaveBeenCalled();
   expect(runner.showSavePicker).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import { piEditorLabel } from "../../../pi/editor-copy";
 import React, { useEffect, useMemo, useState } from "react";
 import { splitCaptionIntoSingleLineCues } from "@openreel/core";
 import {
@@ -199,7 +200,7 @@ export const CaptionEditorPanel: React.FC<CaptionEditorPanelProps> = ({
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      aria-label={`${selected ? "Deselect" : "Select"} caption ${index + 1}`}
+                      aria-label={`${piEditorLabel(selected ? "Deselect" : "Select")} caption ${index + 1}`}
                       aria-pressed={selected}
                       onClick={() => toggleCaption(caption.id)}
                       className={`grid h-4 w-4 place-items-center rounded border ${

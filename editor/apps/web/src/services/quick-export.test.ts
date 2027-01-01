@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_VIDEO_SETTINGS, resolveWebCodecsExportLimits } from "@openreel/core";
 import { setPiEditorLocale } from "../pi/editor-copy-runtime";
-import { exportLimitNote, exportSummary, quickExportPlans } from "./quick-export";
+import { exportLimitNote, exportSummary, exportTimeLabel, quickExportPlans } from "./quick-export";
 
 describe("quick export preflight", () => {
   afterEach(() => setPiEditorLocale("zh-CN"));
+  it("formats short, rounded and long export estimates without leaking English units", () => {
+    const label = (seconds: number) => exportTimeLabel({ seconds, formatted: "~8 seconds" });
+    expect(label(0.1)).toBe("不到 1 秒");
+    expect(label(8)).toBe("8 秒");
+    expect(label(59.8)).toBe("1 分钟");
+    expect(label(3661)).toBe("1 小时 1 分钟 1 秒");
+    setPiEditorLocale("en");
+    expect(label(8)).toBe("~8 seconds");
+  });
   it.each([
     [3840, 2160, 1920, 1080],
     [2160, 3840, 1080, 1920],
@@ -20,7 +29,7 @@ describe("quick export preflight", () => {
 
     const long = quickExportPlans(source, 121);
     for (const plan of Object.values(long)) {
-      expect(exportSummary(plan.settings)).toEqual(`${hdWidth}×${hdHeight} · 30 fps`);
+      expect(exportSummary(plan.settings)).toEqual(`${hdWidth}×${hdHeight} · 30 帧/秒`);
       expect(resolveWebCodecsExportLimits(plan.settings, 121).wasAdjusted).toBe(false);
     }
     expect(long.mp4).toMatchObject({ resolutionAdjusted: true, frameRateAdjusted: true });
@@ -29,6 +38,9 @@ describe("quick export preflight", () => {
     expect(exportLimitNote(long["1080p-60"])).toContain("120 秒");
     setPiEditorLocale("en");
     expect(exportLimitNote(long["1080p-60"])).toContain("120 s");
+    for (const plan of Object.values(long)) {
+      expect(exportSummary(plan.settings)).toEqual(`${hdWidth}×${hdHeight} · 30 fps`);
+    }
     expect(exportLimitNote(long["1080p-high"])).toBe("");
   });
 

@@ -2,7 +2,7 @@ import { clipLayers } from "./timeline/clip-layers";
 import { followPlayhead } from "./timeline/follow-playhead";
 import { useShallow } from "zustand/react/shallow";
 import { placeLocalFileDrop } from "./timeline/place-local-file-drop";
-import { piEditorLabel } from "../../pi/editor-copy";
+import { piEditorError, piEditorLabel, usePiEditorCopy } from "../../pi/editor-copy";
 import React, {
   useRef,
   useCallback,
@@ -791,7 +791,8 @@ export const Timeline: React.FC = () => {
       if (result.success && sourceClip) {
         moveLinkedCaptions(useProjectStore.getState(), sourceClip, newStartTime);
       } else if (!result.success && sourceClip && hasAudioLink(sourceClip)) {
-        toast.warning(piEditorLabel("Could not move linked clips"), "error" in result ? result.error?.message : undefined);
+        toast.warning(piEditorLabel("Could not move linked clips"), "error" in result && result.error
+          ? piEditorError(result.error.message, "请检查关联片段和目标轨道。") : undefined);
       }
     },
     [],
@@ -906,15 +907,16 @@ export const Timeline: React.FC = () => {
     () => clipLayers(tracks, pixelsPerSecond, scrollX, viewportWidth - headerWidth),
     [tracks, pixelsPerSecond, scrollX, viewportWidth, headerWidth],
   );
+  const t = usePiEditorCopy();
   const addTrackItems: DropdownMenuOption[] = useMemo(
     () => [
       {
-        label: "Track",
+        label: t("Track"),
         icon: <Layers size={16} className="text-foreground" aria-hidden />,
         onClick: () => addTrack("video", undefined, { mode: "standard" }),
       },
       {
-        label: "Dialogue",
+        label: t("Dialogue"),
         icon: <Music size={16} className="text-clip-audio" aria-hidden />,
         onClick: () =>
           addTrack("video", undefined, {
@@ -924,7 +926,7 @@ export const Timeline: React.FC = () => {
           }),
       },
       {
-        label: "Music",
+        label: t("Music"),
         icon: <Music size={16} className="text-clip-audio" aria-hidden />,
         onClick: () =>
           addTrack("video", undefined, {
@@ -934,7 +936,7 @@ export const Timeline: React.FC = () => {
           }),
       },
       {
-        label: "Captions",
+        label: t("Captions"),
         icon: <Type size={16} className="text-clip-text" aria-hidden />,
         onClick: () =>
           addTrack("video", undefined, {
@@ -944,7 +946,7 @@ export const Timeline: React.FC = () => {
           }),
       },
     ],
-    [addTrack],
+    [addTrack, t],
   );
 
   // Small, mockup-styled timeline tool button

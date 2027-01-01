@@ -1,3 +1,4 @@
+import { inspectorLabel } from "../../../pi/inspector-copy";
 import React from "react";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
@@ -133,7 +134,7 @@ export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
                 {(["linear", "bezier", "catmull-rom"] as const).map((type) => (
                   <ClickableCard
                     key={type}
-                    label={`Set path type to ${type}`}
+                    label={`Set path type to ${inspectorLabel(type)}`}
                     onClick={() => patch({ pathType: type })}
                     className={`py-1.5 rounded text-[9px] capitalize transition-colors ${
                       pathType === type
@@ -141,7 +142,7 @@ export const MotionPathSection: React.FC<MotionPathSectionProps> = ({
                         : "bg-bg-elev border border-border text-fg-2 hover:text-fg"
                     }`}
                   >
-                    {type === "catmull-rom" ? "Smooth" : type}
+                    {type === "catmull-rom" ? "Smooth" : inspectorLabel(type)}
                   </ClickableCard>
                 ))}
               </div>

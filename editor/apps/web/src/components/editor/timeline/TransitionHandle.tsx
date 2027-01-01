@@ -5,7 +5,7 @@ import type { ResolvedTransitionHandle } from "./transition-handles";
 import { useProjectStore } from "../../../stores/project-store";
 import { getTransitionBridge } from "../../../bridges/transition-bridge";
 import { toast } from "../../../stores/notification-store";
-import { usePiEditorCopy } from "../../../pi/editor-copy";
+import { piEditorError, usePiEditorCopy } from "../../../pi/editor-copy";
 
 const BADGE_SIZE = 18;
 const MENU_WIDTH = 200;
@@ -83,7 +83,7 @@ export const TransitionHandle: React.FC<TransitionHandleProps> = ({
       }
       toast.error(
         "Transition failed",
-        result.error || "Could not create transition",
+        piEditorError(result.error ?? "", t("Could not create transition")),
       );
     },
     [
@@ -95,6 +95,7 @@ export const TransitionHandle: React.FC<TransitionHandleProps> = ({
       updateClipTransition,
       bridge,
       transitionName,
+      t,
     ],
   );
 

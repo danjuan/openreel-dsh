@@ -1,3 +1,4 @@
+import { inspectorMessage, appliedNoiseMessage, noiseProgressMessage } from "../../../pi/inspector-copy";
 import React, { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Volume2, Wand2, AlertCircle, Check } from "@/icons/lucide-compat";
 import { ToolcraftButton as Button } from "@openreel/ui";
@@ -295,7 +296,7 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [recommendation, setRecommendation] =
     useState<NoiseRecommendation | null>(null);
-  const [appliedMessage, setAppliedMessage] = useState<string | null>(null);
+  const [appliedMessage, setAppliedMessage] = useState<{ presetId: NoiseReductionFocus; learned: boolean } | null>(null);
   const [analysisProgress, setAnalysisProgress] = useState<AnalysisProgressState | null>(null);
 
   const [isOpen, setIsOpen] = useState(true);
@@ -569,13 +570,13 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
         setActivePresetId(presetId);
         setConfig(nextConfig);
         const nextEffectId = applyNoiseReductionConfig(nextConfig);
-        let message = `${getNoiseReductionPreset(presetId).label} applied to this clip.`;
+        let learned = false;
 
         try {
           const { learnedProfile } = await analyzeNoiseForClip();
           if (!learnedProfile) {
             setAnalysisProgress(null);
-            setAppliedMessage(message);
+            setAppliedMessage({ presetId, learned });
             setLearningState("success");
             setTimeout(() => {
               setLearningState("idle");
@@ -588,13 +589,13 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
           };
           setConfig(profiledConfig);
           applyNoiseReductionConfig(profiledConfig, nextEffectId);
-          message = `${getNoiseReductionPreset(presetId).label} learned and applied to this clip.`;
+          learned = true;
         } catch {
-          message = `${getNoiseReductionPreset(presetId).label} applied to this clip.`;
+          // The preset was applied before optional noise analysis.
         }
 
         setAnalysisProgress(null);
-        setAppliedMessage(message);
+        setAppliedMessage({ presetId, learned });
         setLearningState("success");
         setTimeout(() => {
           setLearningState("idle");
@@ -678,9 +679,7 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
       setActivePresetId(recommendation.presetId);
       applyNoiseReductionConfig(recommendation.config);
       setRecommendation(null);
-      setAppliedMessage(
-        `${getNoiseReductionPreset(recommendation.presetId).label} applied to this clip.`,
-      );
+      setAppliedMessage({ presetId: recommendation.presetId, learned: false });
       setLearningState("success");
       setTimeout(() => {
         setLearningState("idle");
@@ -751,7 +750,7 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
     >
       <div className="flex items-center gap-2 p-2 bg-bg-2">
         <ClickableCard
-          label={`${isOpen ? "Collapse" : "Expand"} noise reduction`}
+          label={`${t(isOpen ? "Collapse" : "Expand")} noise reduction`}
           onClick={() => setIsOpen(!isOpen)}
           padding={0}
           variant="transparent"
@@ -851,14 +850,14 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
               </Text>
             </div>
             <Text type="supporting" color="secondary" className="mt-1 text-[9px]">
-              {activePreset.description}
+              {t(activePreset.description)}
             </Text>
             {appliedMessage && (
               <Text
                 type="supporting"
                 className="block mt-2 rounded-md border border-green-500/20 bg-green-500/10 px-2 py-1 text-[9px] text-green-400"
               >
-                {appliedMessage}
+                {appliedNoiseMessage(t(getNoiseReductionPreset(appliedMessage.presetId).label), appliedMessage.learned)}
               </Text>
             )}
           </Card>
@@ -885,7 +884,7 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
                 color="secondary"
                 className="text-[9px] leading-relaxed"
               >
-                Detected noise best matches {recommendationPreset.label.toLowerCase()}.
+                Detected noise best matches {t(recommendationPreset.label).toLowerCase()}.
                 {recommendation.hasLearnedProfile
                   ? ` Apply ${Math.round(recommendation.config.reduction * 100)}% cleanup at ${recommendation.config.threshold.toFixed(0)} dB to save this profile on the clip.`
                   : ` Apply ${Math.round(recommendation.config.reduction * 100)}% cleanup at ${recommendation.config.threshold.toFixed(0)} dB. A custom profile could not be isolated, so this recommendation uses the best preset match for the clip.`}
@@ -991,7 +990,7 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
           {analysisProgress && (learningState === "learning" || learningState === "applying") && (
             <Card variant="green" padding={2} className="border border-primary/20">
               <Text type="supporting" color="secondary" className="block text-[9px]">
-                {analysisProgress.message}
+                {noiseProgressMessage(analysisProgress.message)}
               </Text>
               <ProgressBar
                 label="Noise analysis progress"
@@ -1009,7 +1008,7 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
               type="supporting"
               className="block text-[9px] text-red-500 text-center"
             >
-              {errorMessage}
+              {inspectorMessage(errorMessage, "降噪失败，请检查音频后重试。")}
             </Text>
           )}
 
@@ -1021,7 +1020,7 @@ export const NoiseReductionSection: React.FC<NoiseReductionSectionProps> = ({
             >
               Learned noise profile is active on this clip.
               <br />
-              Auto-tuned with {activePreset.label.toLowerCase()} and reused for export cleanup.
+              Auto-tuned with {t(activePreset.label).toLowerCase()} and reused for export cleanup.
             </Text>
           )}
         </div>

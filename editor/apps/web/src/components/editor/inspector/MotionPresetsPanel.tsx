@@ -1,3 +1,5 @@
+import { usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
+import { inspectorLabel } from "../../../pi/inspector-copy";
 import React, {
   useState,
   useCallback,
@@ -503,7 +505,7 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
           return (
             <Button
               key={category.id}
-              label={t(category.name)}
+              label={inspectorLabel(category.name)}
               icon={<Icon size={12} />}
               variant={selectedCategory === category.id ? "primary" : "secondary"}
               size="sm"
@@ -535,8 +537,9 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
           onChange={handleDurationChange}
         />
         <Text type="supporting" color="secondary" className="text-[9px]">
-          Sets how long {selectedCategory} presets run. The last applied preset
-          updates after you stop dragging.
+          {zh()
+            ? `设置${inspectorLabel(selectedCategory)}预设的时长。松开滑块后会更新最近应用的预设。`
+            : `Sets how long ${selectedCategory} presets run. The last applied preset updates after you stop dragging.`}
         </Text>
       </Card>
 
@@ -564,7 +567,7 @@ export const MotionPresetsPanel: React.FC<MotionPresetsPanelProps> = ({
       </div>
 
       <Text type="supporting" color="secondary" className="text-center text-[9px]">
-        {presets.length} presets in {selectedCategory}
+        {zh() ? `${inspectorLabel(selectedCategory)}预设共 ${presets.length} 款` : `${presets.length} presets in ${selectedCategory}`}
       </Text>
     </div>
   );

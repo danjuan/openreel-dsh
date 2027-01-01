@@ -1,3 +1,4 @@
+import { inspectorLabel } from "../../../pi/inspector-copy";
 import React, { useCallback, useMemo } from "react";
 import { ToolcraftClickableCard as ClickableCard } from "@openreel/ui";
 import { ToolcraftSelectControl as Selector } from "@openreel/ui";
@@ -162,8 +163,8 @@ export const SVGSection: React.FC<SVGSectionProps> = ({ clipId }) => {
           <div className="flex gap-1">
             {(["none", "tint", "replace"] as const).map((mode) => (
               <ClickableCard
-                key={mode}
-                label={`Set SVG color mode to ${mode}`}
+                key={inspectorLabel(mode)}
+                label={`Set SVG color mode to ${inspectorLabel(mode)}`}
                 onClick={() => handleColorModeChange(mode)}
                 className={`px-2 py-1 text-[9px] rounded capitalize transition-colors ${
                   colorStyle.colorMode === mode
@@ -171,7 +172,7 @@ export const SVGSection: React.FC<SVGSectionProps> = ({ clipId }) => {
                     : "bg-bg-2 border border-border text-fg-2 hover:text-fg"
                 }`}
               >
-                {mode}
+                {inspectorLabel(mode)}
               </ClickableCard>
             ))}
           </div>

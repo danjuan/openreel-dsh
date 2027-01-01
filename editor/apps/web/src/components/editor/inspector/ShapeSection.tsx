@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo } from "react";
+import { inspectorLabel } from "../../../pi/inspector-copy";
+import React, { useCallback } from "react";
 import { ToolcraftSegmentedControl } from "@openreel/ui";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
@@ -151,7 +152,7 @@ const ShapeTypeDisplay: React.FC<{
       </div>
       <div className="flex flex-col gap-0.5">
         <Text type="supporting" color="primary" weight="medium" className="capitalize">
-          {shapeType}
+          {inspectorLabel(shapeType)}
         </Text>
         <Text type="supporting" color="secondary" className="text-[9px]">
           Shape clip
@@ -455,10 +456,7 @@ const ShapeShaderFillControls: React.FC<{
   shader: MotionShaderFill;
   onChange: (shader: MotionShaderFill) => void;
 }> = ({ shader, onChange }) => {
-  const shaderOptions = useMemo(
-    () => groupShaderDefsByCollection(getMotionShaderFillDefs()),
-    [],
-  );
+  const shaderOptions = groupShaderDefsByCollection(getMotionShaderFillDefs());
   const def = getMotionShaderDef(shader.shaderId);
 
   const handleShaderSelect = useCallback(

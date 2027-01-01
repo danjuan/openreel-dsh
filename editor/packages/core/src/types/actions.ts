@@ -137,6 +137,8 @@ export type TrackAction =
       type: "track/duplicate";
       params: {
         sourceTrackId: string;
+        /** Localized when the edit starts, preserved by redo. */
+        copySuffix?: string;
         position?: number;
         /** Pre-assigned ID enables deterministic history and collaboration. */
         trackId?: string;

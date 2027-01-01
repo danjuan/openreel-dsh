@@ -256,7 +256,7 @@ await runAcceptance('inspector', async ({ page, editor, execute, read, frame, re
   })
   await group('svg', async () => {
     const { clipId,controls } = await overlay('svg')
-    await compare('svg-color',click(controls,'将 SVG 颜色模式设为tint'),'svg.color',
+    await compare('svg-color',click(controls,'将 SVG 颜色模式设为着色'),'svg.color',
       {clipId,colorMode:'tint'},s=>s.svgClips[0].colorStyle?.colorMode,'tint')
     await operate('svg.color',{clipId,colorMode:'tint'})
     await compare('svg-opacity',slider(controls,'不透明度',0.6),'svg.color',

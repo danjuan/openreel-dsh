@@ -14,7 +14,10 @@ import { useClipContextMenuItems } from "./ClipContextMenu";
 import { RippleTrimDialog } from "./RippleTrimDialog";
 import { toast } from "../../../stores/notification-store";
 import { getTransitionBridge } from "../../../bridges/transition-bridge";
+import { piEditorError, piEditorLabel, usesChinesePiEditorCopy } from "../../../pi/editor-copy";
+import { keyframePropertyLabel } from "../../../pi/timeline-copy";
 import {
+  EDITOR_EFFECT_PREVIEWS,
   EFFECT_DRAG_MIME,
   TRANSITION_DRAG_MIME,
 } from "../panels/EffectsTransitionsPanel";
@@ -309,20 +312,23 @@ export const ClipComponent = React.memo(function ClipComponent({
         const transition = bridge.getTransition(result.transitionId);
         if (transition) {
           projectState.addClipTransition(transition);
+          const name = usesChinesePiEditorCopy() ? piEditorLabel(
+            bridge.getAvailableTransitionTypes().find(item => item.type === transitionType)?.name ?? "Transition",
+          ) : transitionType;
           toast.success(
             transition.edge === "in"
               ? "Intro transition applied"
               : transition.edge === "out"
                 ? "Outro transition applied"
                 : "Transition applied",
-            `${transitionType} • ${transition.duration.toFixed(1)}s`,
+            `${name} • ${transition.duration.toFixed(1)}s`,
           );
           return;
         }
       }
       toast.error(
         "Transition failed",
-        result.error || "Could not create transition",
+        piEditorError(result.error ?? "", piEditorLabel("Could not create transition")),
       );
     },
     [clip.id],
@@ -372,7 +378,12 @@ export const ClipComponent = React.memo(function ClipComponent({
           .getState()
           .addVideoEffect(clip.id, effectType, effectPayload?.effectParams);
         if (result) {
-          toast.success("Effect applied", `${effectType} added`);
+          const variants = EDITOR_EFFECT_PREVIEWS.filter(item => item.type === effectType);
+          const preset = variants.find(item => item.params && Object.entries(item.params)
+            .every(([key, value]) => effectPayload?.effectParams?.[key] === value))
+            ?? variants.find(item => !item.params);
+          const name = usesChinesePiEditorCopy() ? piEditorLabel(preset?.label ?? "Effect") : effectType;
+          toast.success("Effect applied", `${name} added`);
           // Auto-select the clip so the user sees the new effect in
           // the inspector.
           useUIStore.getState().select({ id: clip.id, type: "clip" });
@@ -776,7 +787,7 @@ export const ClipComponent = React.memo(function ClipComponent({
           <div className="absolute -inset-px rounded-lg border border-amber-300/80 shadow-[0_0_18px_rgba(251,191,36,0.55)] pointer-events-none animate-pulse" />
           <div className="absolute inset-0 bg-[linear-gradient(110deg,transparent_0%,rgba(255,255,255,0.08)_28%,rgba(251,191,36,0.28)_50%,rgba(255,255,255,0.08)_72%,transparent_100%)] pointer-events-none animate-pulse" />
           <div className="absolute top-1 right-1 rounded-full bg-black/70 px-2 py-0.5 text-[9px] font-medium uppercase tracking-[0.12em] text-amber-200 pointer-events-none">
-            {effectApplicationLabel ?? "Applying effect"}
+            {piEditorLabel(effectApplicationLabel ?? "Applying effect")}
           </div>
         </>
       )}
@@ -938,7 +949,7 @@ export const ClipComponent = React.memo(function ClipComponent({
                 key={kf.id}
                 className="absolute w-2 h-2 bg-yellow-400 rotate-45 border border-yellow-600"
                 style={{ left: `${posPercent}%`, marginLeft: "-4px" }}
-                title={`${kf.property} @ ${kf.time.toFixed(2)}s`}
+                title={`${keyframePropertyLabel(kf.property)} @ ${kf.time.toFixed(2)}s`}
               />
             );
           })}

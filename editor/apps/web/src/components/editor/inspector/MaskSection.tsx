@@ -411,17 +411,17 @@ export const MaskSection: React.FC<MaskSectionProps> = ({ clipId }) => {
       }
     }
     try {
-      for (const t of getAllTextClips()) {
+      for (const textClip of getAllTextClips()) {
         opts.push({
-          id: t.id,
-          label: `Text • "${t.text.slice(0, 20)}${t.text.length > 20 ? "…" : ""}"`,
+          id: textClip.id,
+          label: `${t("Text")} • "${textClip.text.slice(0, 20)}${textClip.text.length > 20 ? "…" : ""}"`,
         });
       }
     } catch {
       /* getAllTextClips may not be available for some clip contexts */
     }
     return opts;
-  }, [project, getAllTextClips]);
+  }, [project, getAllTextClips, t]);
 
   useEffect(() => {
     let cancelled = false;

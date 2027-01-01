@@ -1,3 +1,4 @@
+import { keyframePropertyLabel } from "../../../pi/timeline-copy";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   Key,
@@ -161,10 +162,9 @@ const PropertySelector: React.FC<{
 
   const categories = [...new Set(ANIMATABLE_PROPERTIES.map((p) => p.category))];
 
-  const selectedLabel = t(selectedProperty
-    ? ANIMATABLE_PROPERTIES.find((p) => p.id === selectedProperty)?.label ||
-      selectedProperty
-    : "Select Property");
+  const selectedLabel = selectedProperty
+    ? keyframePropertyLabel(selectedProperty, ANIMATABLE_PROPERTIES.find((p) => p.id === selectedProperty)?.label)
+    : t("Select Property");
 
   return (
     <Popover
@@ -190,7 +190,7 @@ const PropertySelector: React.FC<{
                 return (
                   <ClickableCard
                     key={prop.id}
-                    label={`Select ${t(prop.label)}`}
+                    label={`Select ${keyframePropertyLabel(prop.id, prop.label)}`}
                     onClick={() => {
                       onSelect(prop.id);
                       setIsOpen(false);
@@ -201,7 +201,7 @@ const PropertySelector: React.FC<{
                   >
                     <div className="flex items-center justify-between gap-2">
                       <Text type="supporting" color="primary">
-                        {t(prop.label)}
+                        {keyframePropertyLabel(prop.id, prop.label)}
                       </Text>
                       {hasKeyframes && (
                         <Diamond

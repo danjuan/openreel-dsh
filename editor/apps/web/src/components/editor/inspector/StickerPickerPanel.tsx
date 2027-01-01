@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useRef } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import { Check, Smile, Sticker, Search, Plus } from "@/icons/lucide-compat";
 import { ToolcraftButton as Button } from "@openreel/ui";
 import { ToolcraftCard as Card } from "@openreel/ui";
@@ -9,6 +9,8 @@ import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { insertTimelineOverlay } from "../../../stores/project/insert-timeline-overlay";
+import { assetLabel } from "../../../pi/asset-copy";
+import { piEditorLabel, usesChinesePiEditorCopy as zh } from "../../../pi/editor-copy-runtime";
 import {
   stickerLibrary,
   EMOJI_CATEGORIES,
@@ -25,7 +27,7 @@ interface EmojiButtonProps {
 
 const EmojiButton: React.FC<EmojiButtonProps> = ({ emoji, onAdd }) => (
   <ClickableCard
-    label={`Add ${emoji.name}`}
+    label={`Add ${assetLabel(emoji.name)}`}
     onClick={onAdd}
     width={40}
     height={40}
@@ -82,16 +84,11 @@ export const StickerPickerPanel: React.FC = () => {
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const emojiCategories = useMemo(() => {
-    return EMOJI_CATEGORIES;
-  }, []);
-
-  const currentEmojis = useMemo(() => {
-    if (searchQuery) {
-      return stickerLibrary.searchEmojis(searchQuery);
-    }
-    return stickerLibrary.getEmojisByCategory(selectedCategory);
-  }, [selectedCategory, searchQuery]);
+  const query = searchQuery.trim().toLowerCase();
+  const currentEmojis = query
+    ? stickerLibrary.getAllEmojis().filter(({ name }) =>
+        name.toLowerCase().includes(query) || assetLabel(name).toLowerCase().includes(query))
+    : stickerLibrary.getEmojisByCategory(selectedCategory);
 
   const allStickers = searchQuery
     ? stickerLibrary.searchStickers(searchQuery)
@@ -158,11 +155,11 @@ export const StickerPickerPanel: React.FC = () => {
       setImportMessage(null);
       setImportError(null);
       if (!file.type.startsWith("image/")) {
-        setImportError("Choose a PNG, JPEG, WebP, GIF, or SVG image.");
+        setImportError(piEditorLabel("Choose a PNG, JPEG, WebP, GIF, or SVG image."));
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
-        setImportError("Sticker files must be smaller than 15 MB.");
+        setImportError(piEditorLabel("Sticker files must be smaller than 15 MB."));
         return;
       }
 
@@ -170,22 +167,21 @@ export const StickerPickerPanel: React.FC = () => {
       try {
         const sticker = await stickerLibrary.importSticker(
           file,
-          file.name.replace(/\.[^/.]+$/, "") || "Custom sticker",
+          file.name.replace(/\.[^/.]+$/, "") || assetLabel("Custom sticker"),
         );
         setLibraryVersion((version) => version + 1);
         setActiveTab("stickers");
         setSearchQuery("");
         const created = await handleAddSticker(sticker);
         if (!created) {
-          setImportError("The sticker was imported but could not be added to the timeline.");
+          setImportError(piEditorLabel("The sticker was imported but could not be added to the timeline."));
           return;
         }
-        setImportMessage(
-          `${sticker.name} added at ${formatStickerTime(playheadPosition)}`,
-        );
+        const time = formatStickerTime(playheadPosition);
+        setImportMessage(zh() ? `已在 ${time} 添加「${sticker.name}」` : `${sticker.name} added at ${time}`);
       } catch (error) {
         console.error("Failed to import custom sticker", error);
-        setImportError("Could not read this image. Try exporting it as PNG or WebP.");
+        setImportError(piEditorLabel("Could not read this image. Try exporting it as PNG or WebP."));
       } finally {
         setIsImporting(false);
         if (fileInputRef.current) fileInputRef.current.value = "";
@@ -248,10 +244,10 @@ export const StickerPickerPanel: React.FC = () => {
 
       {activeTab === "emojis" && !searchQuery && (
         <div className="flex gap-1 overflow-x-auto pb-1">
-          {emojiCategories.map((cat) => (
+          {EMOJI_CATEGORIES.map((cat) => (
             <Button
               key={cat.id}
-              label={`${cat.emojis[0]?.emoji || "😀"} ${cat.name}`}
+              label={`${cat.emojis[0]?.emoji || "😀"} ${assetLabel(cat.name)}`}
               onClick={() => setSelectedCategory(cat.id)}
               variant={selectedCategory === cat.id ? "primary" : "secondary"}
               size="sm"
@@ -268,7 +264,7 @@ export const StickerPickerPanel: React.FC = () => {
             {stickerCategories.map((cat) => (
               <Button
                 key={cat.id}
-                label={`${cat.icon ? `${cat.icon} ` : ""}${cat.name}`}
+                label={`${cat.icon ? `${cat.icon} ` : ""}${assetLabel(cat.name)}`}
                 onClick={() => setSelectedCategory(cat.id)}
                 variant={selectedCategory === cat.id ? "primary" : "secondary"}
                 size="sm"

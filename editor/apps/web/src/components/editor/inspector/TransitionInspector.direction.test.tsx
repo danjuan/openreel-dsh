@@ -1,3 +1,4 @@
+import { setPiEditorLocale } from "@/pi/editor-copy-runtime";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip, Transition } from "@openreel/core";
@@ -24,6 +25,8 @@ const clip = (id: string, startTime: number): Clip => ({
   volume: 1,
   keyframes: [],
 });
+
+setPiEditorLocale("en");
 
 describe("TransitionInspector directional transitions", () => {
   beforeEach(() => {

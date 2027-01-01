@@ -9,6 +9,8 @@ import {
 import type { ProjectState } from "../project-store";
 import type { ProjectStoreHelpers } from "./store-helpers";
 import { moveLinkedAudio } from "./linked-audio";
+import { nextStandardTrackName } from "../../pi/timeline-copy";
+import { piEditorLabel } from "../../pi/editor-copy-runtime";
 
 type Get = StoreApi<ProjectState>["getState"];
 type Set = StoreApi<ProjectState>["setState"];
@@ -21,7 +23,7 @@ export type TimelineItemSlice = Pick<
 const failure = (
   code: "INVALID_PARAMS" | "TRACK_NOT_FOUND" | "TRACK_LOCKED" | "OVERLAP_DETECTED",
   message: string,
-): ActionResult => ({ success: false, error: { code, message } });
+): ActionResult => ({ success: false, error: { code, message: piEditorLabel(message) } });
 
 export function createTimelineItemSlice(
   set: Set,
@@ -107,6 +109,7 @@ export function createTimelineItemSlice(
             trackId: placement.createdTrack.id,
             position: placement.createdTrack.position,
             mode: "standard",
+            name: nextStandardTrackName(project.timeline.tracks),
           },
         });
       }
@@ -170,6 +173,7 @@ export function createTimelineItemSlice(
             trackId: placement.createdTrack.id,
             position: placement.createdTrack.position,
             mode: "standard",
+            name: nextStandardTrackName(project.timeline.tracks),
           },
         });
       }

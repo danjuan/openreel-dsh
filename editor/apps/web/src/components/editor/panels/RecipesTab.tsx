@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   CheckCircle2,
   Search,
@@ -19,15 +19,15 @@ import {
 import { useProjectStore } from "../../../stores/project-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { toast } from "../../../stores/notification-store";
+import { assetLabel } from "../../../pi/asset-copy";
+import { usePiEditorLocale } from "../../../pi/editor-copy";
 import {
   EditingTemplateControls,
-  getEditingTemplateDefaultControlValues,
+  mergeEditingTemplateControlValues,
 } from "./EditingTemplateControls";
 
-const formatCategoryLabel = (category: string): string =>
-  category.replace(/-/g, " ");
-
 export const RecipesTab: React.FC = () => {
+  const locale = usePiEditorLocale();
   const project = useProjectStore((state) => state.project);
   const getClip = useProjectStore((state) => state.getClip);
   const getMediaItem = useProjectStore((state) => state.getMediaItem);
@@ -81,37 +81,23 @@ export const RecipesTab: React.FC = () => {
   const appliedTemplates = selectedClip?.metadata?.appliedTemplates || [];
 
   // Keep category navigation stable while the user searches within a category.
-  const templates = useMemo(
-    () => getEditingTemplates().filter((template) =>
+  const { templates, categories } = useMemo(() => {
+    const templates = getEditingTemplates().filter((template) =>
       !selectedTargetType || !template.supportedTargets ||
       template.supportedTargets.includes(selectedTargetType),
-    ),
-    [getEditingTemplates, selectedTargetType],
-  );
-  const categories = EDITING_TEMPLATE_CATEGORIES.filter(({ id }) =>
-    templates.some((template) => template.category === id),
-  );
+    );
+    const categories = EDITING_TEMPLATE_CATEGORIES
+      .filter(({ id }) => templates.some((template) => template.category === id))
+      .map(({ id, name }) => ({
+        id,
+        name: assetLabel(name),
+        badge: locale === "zh-CN" ? assetLabel(name) : id.replace(/-/g, " "),
+      }));
+    return { templates, categories };
+  }, [getEditingTemplates, selectedTargetType, locale]);
   const selectedCategory = categories.some(({ id }) => id === categoryFilter)
     ? categoryFilter
     : "all";
-
-  useEffect(() => {
-    if (!expandedTemplateId) {
-      return;
-    }
-
-    const expandedTemplate = templates.find(
-      (template) => template.id === expandedTemplateId,
-    );
-    if (!expandedTemplate || controlValuesByTemplate[expandedTemplateId]) {
-      return;
-    }
-
-    setControlValuesByTemplate((current) => ({
-      ...current,
-      [expandedTemplateId]: getEditingTemplateDefaultControlValues(expandedTemplate),
-    }));
-  }, [controlValuesByTemplate, expandedTemplateId, templates]);
 
   const filteredTemplates = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -136,13 +122,6 @@ export const RecipesTab: React.FC = () => {
     setExpandedTemplateId((current) =>
       current === template.id ? null : template.id,
     );
-
-    if (!controlValuesByTemplate[template.id]) {
-      setControlValuesByTemplate((current) => ({
-        ...current,
-        [template.id]: getEditingTemplateDefaultControlValues(template),
-      }));
-    }
   };
 
   const handleControlChange = (
@@ -173,8 +152,7 @@ export const RecipesTab: React.FC = () => {
       const applicationId = applyEditingTemplate(
         template.id,
         selectedClip.id,
-        controlValuesByTemplate[template.id] ||
-          getEditingTemplateDefaultControlValues(template),
+        controlValuesByTemplate[template.id],
       );
 
       if (!applicationId) {
@@ -185,9 +163,10 @@ export const RecipesTab: React.FC = () => {
         return;
       }
 
+      const target = selectedMedia?.name || (locale === "zh-CN" ? "所选片段" : "the selected clip");
       toast.success(
         "Recipe applied",
-        `${template.name} was added to ${selectedMedia?.name || "the selected clip"}.`,
+        `${template.name} was added to ${target}.`,
       );
     } finally {
       setApplyingTemplateId(null);
@@ -225,7 +204,9 @@ export const RecipesTab: React.FC = () => {
               {selectedMedia?.name || 'Selected Clip'}
             </Text>
             <Text type="supporting" color="secondary" display="block" className="mt-0.5 text-[10px]">
-              {selectedClip.duration.toFixed(1)}s • {appliedTemplates.length} recipes applied
+              {locale === "zh-CN"
+                ? `${selectedClip.duration.toFixed(1)} 秒 · 已应用 ${appliedTemplates.length} 个剪辑方案`
+                : `${selectedClip.duration.toFixed(1)}s • ${appliedTemplates.length} recipes applied`}
             </Text>
           </div>
         </div>
@@ -295,9 +276,7 @@ export const RecipesTab: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 gap-3">
             {filteredTemplates.map((template) => {
-              const currentValues =
-                controlValuesByTemplate[template.id] ||
-                getEditingTemplateDefaultControlValues(template);
+              const category = categories.find(({ id }) => id === template.category);
               const appliedCount = appliedTemplates.filter(
                 (at) => at.templateId === template.id,
               ).length;
@@ -324,7 +303,7 @@ export const RecipesTab: React.FC = () => {
                             {appliedCount > 0 && (
                               <span className="shrink-0 flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary ring-1 ring-primary/20">
                                 <CheckCircle2 size={10} />
-                                {appliedCount}x
+                                {locale === "zh-CN" ? `${appliedCount} 次` : `${appliedCount}x`}
                               </span>
                             )}
                           </div>
@@ -335,7 +314,7 @@ export const RecipesTab: React.FC = () => {
                         
                         <div className="flex items-center justify-between mt-2.5">
                           <span className="text-[9px] uppercase tracking-wider text-text-muted font-medium">
-                            {formatCategoryLabel(template.category)}
+                            {category?.badge}
                           </span>
                           <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                             {template.controls && template.controls.length > 0 && (
@@ -371,7 +350,7 @@ export const RecipesTab: React.FC = () => {
                        <div className="space-y-3 pt-3">
                         <EditingTemplateControls
                           template={template}
-                          values={currentValues}
+                          values={mergeEditingTemplateControlValues(template, controlValuesByTemplate[template.id])}
                           onChange={(controlId, value) =>
                             handleControlChange(template.id, controlId, value)
                           }

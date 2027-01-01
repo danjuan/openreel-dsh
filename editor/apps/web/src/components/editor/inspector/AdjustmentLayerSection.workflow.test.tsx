@@ -79,6 +79,18 @@ describe("AdjustmentLayerSection workflow", () => {
     useProjectStore.setState({ hasOpenProject: false });
   });
 
+  it("localizes new layer names and only the generated copy suffix", async () => {
+    render(<AdjustmentLayerSection clipId="clip-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add Adjustment Layer" }));
+    const button = await screen.findByRole("button", { name: "Duplicate" });
+    const [first] = engine.getAllLayers();
+    expect(first.name).toBe("调整图层 1");
+    engine.updateLayer(first.id, { name: "Title (Copy)" });
+    fireEvent.click(button);
+    await waitFor(() => expect(useProjectStore.getState().project.adjustmentLayers?.map(layer => layer.name))
+      .toEqual(["Title (Copy)", "Title (Copy) 副本"]));
+  });
+
   it("persists creation and exposes visible, editable effect defaults", async () => {
     render(<AdjustmentLayerSection clipId="clip-1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Add Adjustment Layer" }));

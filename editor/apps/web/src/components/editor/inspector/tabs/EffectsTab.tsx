@@ -1,3 +1,7 @@
+import { EDITING_TEMPLATE_CATEGORIES } from "@openreel/core";
+import { usesChinesePiEditorCopy } from "../../../../pi/editor-copy-runtime";
+import { assetLabel } from "../../../../pi/asset-copy";
+import { videoEffectLabel } from "../../../../pi/inspector-copy";
 import { piEditorLabel } from "../../../../pi/editor-copy";
 import { useProjectStore } from "../../../../stores/project-store";
 import React from "react";
@@ -143,14 +147,16 @@ export const EffectsTab: React.FC<EffectsTabProps> = ({
                         color="primary"
                         className="truncate text-[11px] font-medium"
                       >
-                        {application.name}
+                        {template?.name ?? application.name}
                       </Text>
                       <Text
                         type="supporting"
                         color="secondary"
                         className="shrink-0 text-[9px] capitalize"
                       >
-                        {application.category?.replace(/-/g, " ") || "recipe"}
+                        {usesChinesePiEditorCopy()
+                          ? assetLabel(EDITING_TEMPLATE_CATEGORIES.find(item => item.id === application.category)?.name ?? "剪辑方案")
+                          : application.category?.replace(/-/g, " ") || "recipe"}
                       </Text>
                     </div>
                     <div className="flex shrink-0 gap-1">
@@ -258,7 +264,7 @@ export const EffectsTab: React.FC<EffectsTabProps> = ({
                       color="primary"
                       className="truncate text-[11px] font-medium capitalize"
                     >
-                      {effect.type.replace(/-/g, " ")}
+                      {videoEffectLabel(effect.type, effect.type.replace(/-/g, " "))}
                     </Text>
                   </div>
                   <Text
