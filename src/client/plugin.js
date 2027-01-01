@@ -1,3 +1,4 @@
+import { createExpertReferences } from './mcp.js'
 import { createEditorTab } from './tab.js'
 
 export const packageName = 'dsh-plugin-openreel'
@@ -38,7 +39,7 @@ function reveal(sidebar, sessionId) {
   return true
 }
 
-function expertSource(sidebar, t, icon) {
+function expertSource(sidebar, t, icon, references) {
   const source = 'openreel-expert'
   const mention = () => `@[${t('expert')}](dsh-plugin:${packageName})`
   return {
@@ -57,16 +58,13 @@ function expertSource(sidebar, t, icon) {
       if (action !== 'pick' || candidate.name !== kind) return
       if (!reveal(sidebar, session.sessionId)) return
       // The composer alone replaces the @ token. Nothing submits the draft.
-      const ref = mention()
-      return { insert: { source, ref, label: t('expert'), clipboardText: ref } }
+      const ref = references.pick(session.sessionId, mention())
+      return { insert: { source, ref, label: t('expert'), clipboardText: mention() } }
     },
     openReference(session) {
       return reveal(sidebar, session.sessionId)
     },
-    codec: {
-      clipboardText: ref => ref,
-      serialize: async ref => ref,
-    },
+    codec: references.codec,
   }
 }
 
@@ -88,11 +86,12 @@ export function createPlugin(React, html) {
         id: packageName, kind, title, keepMounted: true,
         guide: [{ id: kind, order: 25, title, description: () => t('detail'), icon: ClipIcon }],
       }), 'OpenReel tab')
-      const Tab = createEditorTab(React, html, ctx.get('connection'), ctx.locale)
+      const references = createExpertReferences()
+      const Tab = createEditorTab(React, html, ctx.get('connection'), ctx.locale, references)
       ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab', key: packageName, locale: kind,
       }, Tab)), 'OpenReel editor')
-      ctx.effect(() => ctx.inputTriggers.registerSource(expertSource(ctx.sidebarRight, t, ClipIcon)),
+      ctx.effect(() => ctx.inputTriggers.registerSource(expertSource(ctx.sidebarRight, t, ClipIcon, references)),
         'OpenReel expert reference')
     },
   }

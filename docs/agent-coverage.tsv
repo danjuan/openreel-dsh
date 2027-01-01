@@ -1113,9 +1113,9 @@ definition operation-schema.ts	editor	9ef356b17f1f021a	agent-editor.test.ts
 definition overlay-operations.ts	editor	0cc34d1d109562b5	overlay-operations.test.ts
 definition ripple-trim.ts	editor	e732a897da9a6e86	edit-operations.test.ts
 definition speed-operations.ts	editor	0838834e29a32cbe	speed-operations.test.ts
-definition src/edits/request.js	tool	6c4e6ef7b27b687d	host-runtime.mjs
-definition src/host/index.js	tool	1d95c5819c25af19	host-runtime.mjs
-definition src/host/skill.js	tool	0deb8af754732763	host-runtime.mjs
+definition src/edits/request.js	tool	c28efdff4349d777	host-runtime.mjs
+definition src/host/index.js	tool	819e8f7523c510db	host-runtime.mjs
+definition src/host/skill.js	tool	9d81825b3dafc60c	host-runtime.mjs
 definition view-operations.ts	editor	ce095e265915934a	view-operations.test.ts
 operate audio.add	edit { ...target, type:"eq|compressor|reverb|delay|noiseReduction", settings:"object" }	19d4ceb95ba8c498	edit-operations.test.ts
 operate audio.clearDucking	edit target	533164e09ead6b11	edit-operations.test.ts

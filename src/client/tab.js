@@ -1,7 +1,8 @@
+import { bindMcp } from './mcp.js'
 import { readScope, serveEditor } from './connection.js'
 import { createCaptionBridge } from './captions.js'
 
-export function createEditorTab(React, html, connection, locale) {
+export function createEditorTab(React, html, connection, locale, references) {
   const h = React.createElement
   const subscribe = notify => connection.state.subscribe(notify)
   const connected = () => connection.state.getSnapshot() === 'connected'
@@ -12,6 +13,20 @@ export function createEditorTab(React, html, connection, locale) {
     const [notice, setNotice] = React.useState('loading')
     const [attempt, retry] = React.useReducer(n => n + 1, 0)
     const binding = React.useRef(null)
+    const [panelId] = React.useState(() => crypto.randomUUID())
+    const view = React.useRef(null)
+    React.useLayoutEffect(() => {
+      const close = () => {
+        const scope = view.current
+        if (scope) void connection.rpc.call('/openreel', 'mcp', { ...scope, op: 'close', panelId },
+          AbortSignal.timeout(2500)).catch(() => {})
+      }
+      lifetime.addEventListener('abort', close, { once: true })
+      return () => {
+        lifetime.removeEventListener('abort', close)
+        close()
+      }
+    }, [lifetime, panelId])
 
     // The iframe lives for the tab's lifetime, not its selection. Switching
     // sessions or shrinking the right panel only suspends model operations.
@@ -28,6 +43,7 @@ export function createEditorTab(React, html, connection, locale) {
       }
       const controller = new AbortController()
       const signal = AbortSignal.any([lifetime, controller.signal])
+      let mcp
       async function attach() {
         const scope = await readScope(connection, sessionId, signal)
         signal.throwIfAborted()
@@ -52,18 +68,26 @@ export function createEditorTab(React, html, connection, locale) {
           return
         }
         signal.throwIfAborted()
+        view.current = scope
+        if (editor.setMcpBridge) {
+          mcp = bindMcp(connection, scope, panelId, lifetime, signal)
+          references.bind(sessionId, mcp)
+          editor.setMcpBridge(mcp)
+        }
         editor.setCaptionBridge?.(createCaptionBridge(connection, scope, signal))
         setNotice(null)
         await serveEditor(connection, scope, editor, signal)
       }
       void attach().catch(error => {
         if (signal.aborted) return
+        mcp?.close()
+        controller.abort()
         console.warn('OpenReel session binding failed', error?.code || error?.name)
         setNotice(error?.code === 'openreel/workspace-changed' ? 'moved'
           : error?.code === 'openreel/busy' ? 'busy' : 'offline')
       })
       return () => controller.abort()
-    }, [sessionId, visible, lifetime, editor, online, attempt])
+    }, [sessionId, visible, lifetime, editor, online, attempt, panelId])
 
     const onLoad = event => {
       const api = event.currentTarget.contentWindow?.openReelDsh

@@ -2,6 +2,7 @@ import { ACTIONS, validateRequest } from "../edits/request.js";
 import { createBroker, failure } from "./broker.js";
 import { createCaptions } from "./captions.js";
 import { createInputs } from "./inputs.js";
+import { createMcp } from "./mcp.js";
 import { installEditingSkill } from "./skill.js";
 
 export const name = "openreel";
@@ -10,7 +11,7 @@ export const inject = ["connection", "webServer", "workspaceRegistry", "tools"];
 const second = description => ({ type: "number", description });
 const id = description => ({ type: "string", description });
 
-function editorTool(broker, inputs) {
+function editorTool(broker, inputs, mcp) {
   return {
     name: "openreel",
     description: [
@@ -59,10 +60,13 @@ function editorTool(broker, inputs) {
     },
     async execute(args, exec) {
       const session = exec.agent?.session;
-      if (!validId(session?.id) || session.header?.origin === "subagent") {
+      if (!validId(session?.id) || ["subagent", "side"].includes(session.header?.origin)) {
         throw failure("session", "Use OpenReel from the main conversation with its editor open.");
       }
       validateRequest(args);
+      if (args.action === "operate" && args.operation.startsWith("mcp.") && !mcp.authorized(exec.agent)) {
+        throw failure("mcp-session", "Select and send @剪辑专家 in this editor first.");
+      }
       if (args.action === "inputs") return inputs.list(exec);
       const captions = args.action === "caption_start" || args.action === "auto_caption" ||
         (args.action === "job" && args.operation === "resume");
@@ -79,7 +83,7 @@ function validId(value) {
 function validateMessage(method, value) {
   if (!validId(value?.sessionId)) throw failure("invalid", "Missing OpenReel session.");
   if (method === "scope") return;
-  if (["captions", "input"].includes(method) && typeof value.workspaceId === "string") return;
+  if (["captions", "input", "mcp"].includes(method) && typeof value.workspaceId === "string") return;
   if (method !== "exchange" || typeof value.workspaceId !== "string" ||
       !validId(value.clientId) || !["pull", "close", "active", "resolve"].includes(value.op) ||
       (["active", "resolve"].includes(value.op) && !validId(value.requestId))) {
@@ -93,10 +97,12 @@ export function apply(ctx) {
   const broker = createBroker(sessionId => ctx.workspaceRegistry.resolveBySession(sessionId)?.id ?? "");
   const captions = createCaptions(broker.scope);
   const inputs = createInputs(ctx, broker.scope);
-  installEditingSkill(ctx);
-  ctx.effect(() => () => { inputs.stop(); captions.stop(); broker.dispose(); }, "OpenReel: pending editor calls");
+  const mcp = createMcp(ctx, broker.scope);
+  installEditingSkill(ctx, mcp);
+  ctx.effect(() => () => { mcp.dispose(); inputs.stop(); captions.stop(); broker.dispose(); }, "OpenReel: pending editor calls");
   ctx.on("workspace/session-stop", ({ sessionIds }) => {
     for (const id of sessionIds) {
+      mcp.stop(id);
       captions.stop(id);
       inputs.stop(id);
       broker.stop(id);
@@ -109,6 +115,7 @@ export function apply(ctx) {
       }
       signal.throwIfAborted();
       validateMessage(method, payload);
+      if (method === "mcp") return { ok: true, value: await mcp.handle(payload, signal, peer) };
       if (method === "input") return { ok: true, value: await inputs.read(payload, signal) };
       if (method === "captions") return { ok: true, value: await captions.handle(payload, signal) };
       const value = method === "scope" ? broker.scope(payload.sessionId) : await broker.exchange(payload, signal);
@@ -118,5 +125,5 @@ export function apply(ctx) {
       return { ok: false, error: { code: error.code, message: error.message, details: {} } };
     }
   });
-  ctx.tools.register(editorTool(broker, inputs));
+  ctx.tools.register(editorTool(broker, inputs, mcp));
 }

@@ -131,7 +131,9 @@ test('a retained React tab suspends dispatch without discarding in-progress edit
   const frame = document.querySelector('iframe')
   const review = Promise.withResolvers()
   let draft
+  const bridges = []
   frame.contentWindow.openReelDsh = {
+    setMcpBridge(bridge) { bridges.push(bridge) },
     async init(scope) {
       assert.deepEqual(scope, { sessionId: 'blank', workspaceId: 'space', locale: 'zh-CN' })
       draft = { revision: 1, length: 10 }
@@ -147,12 +149,14 @@ test('a retained React tab suspends dispatch without discarding in-progress edit
     dispose() { draft = undefined },
   }
   await React.act(() => { frame.dispatchEvent(new dom.window.Event('load')) })
+  assert.equal(bridges.length, 1)
   draft.length = 5
   assert.equal((await execute({ action: 'read' })).length, 5)
   const confirmation = execute({ action: 'delete', expectedRevision: 1, clipId: 'A' })
   const declined = assert.rejects(confirmation, { code: 'openreel/closed' })
   const reviewSignal = await review.promise
   await render(false)
+  assert.equal(bridges[0].signal.aborted, true)
   assert.equal(reviewSignal.aborted, true)
   await declined
   await render(true)
@@ -162,11 +166,14 @@ test('a retained React tab suspends dispatch without discarding in-progress edit
   state.workspaceId = 'unrelated'
   await render(true)
   assert.match(document.body.textContent, /工作区已切换/)
+  assert.equal(bridges.length, 2)
+  assert.equal(bridges[1].signal.aborted, true)
   assert.equal(draft.length, 5)
 
   // An actual iframe reload replaces the API. Storage failures cannot be
   // repaired by retrying the connection to an already rejected startup.
   frame.contentWindow.openReelDsh = {
+    setMcpBridge(bridge) { bridges.push(bridge) },
     async init() { throw new Error('Invalid saved draft') },
     execute() { assert.fail('A failed editor must not receive calls') },
     dispose() {},
@@ -174,6 +181,7 @@ test('a retained React tab suspends dispatch without discarding in-progress edit
   const warn = t.mock.method(console, 'warn', () => {})
   await React.act(() => { frame.dispatchEvent(new dom.window.Event('load')) })
   assert.equal(draft, undefined)
+  assert.equal(bridges.length, 2)
   assert.match(document.body.textContent, /工作台无法加载/)
   assert.ok(warn.mock.calls.length)
   assert.equal(document.querySelector('button'), null)

@@ -105,7 +105,18 @@ export function validateRequest(request) {
   }
   if (action === "export") return;
   if (action === "caption_start" && Object.hasOwn(request, "clipIds")) return;
-  if (action === "operate") return checkId("operation", request.operation);
+  if (action === "operate") {
+    checkId("operation", request.operation);
+    if (request.operation.startsWith("mcp.")) {
+      const args = request.params ?? {};
+      const allowed = ["serviceId","tool","permission","enabled"];
+      if (request.requireSelected !== undefined || Object.keys(args).some(key => !allowed.includes(key)) ||
+          (args.permission !== undefined && !["auto","ask","deny"].includes(args.permission)) ||
+          (args.enabled !== undefined && typeof args.enabled !== "boolean")) invalid("Use the advertised MCP operation parameters.");
+      for (const key of ["serviceId","tool"]) if (args[key] !== undefined) checkId(key,args[key]);
+    }
+    return;
+  }
   if (action === "import_media") return checkId("inputId", request.inputId);
   if (action === "insert") checkId("mediaId", request.mediaId);
   else checkId("clipId", request.clipId);
