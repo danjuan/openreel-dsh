@@ -1,322 +1,252 @@
-# OpenReel for DeepSeek Harness
+# OpenReel 视频剪辑插件 · DeepSeek Harness
 
-OpenReel puts a video editor in the right sidebar of DeepSeek Harness (DSH).
-Each conversation has its own local draft. No separate editor account is required.
+在 DeepSeek Harness（DSH）的右侧栏里剪视频。你可以手动编排时间线，也可以把视频拖进对话，让 **@剪辑专家** 裁剪片段、添加字幕，再预览并导出。每个会话都有独立的本地草稿，无需额外注册账号。
 
-## Install and edit
+**[下载 v0.2.2 安装包（.tgz，约 2.6 MiB）](https://github.com/danjuan/openreel-dsh/releases/download/v0.2.2/dsh-plugin-openreel-0.2.2.tgz)** · [中文更新说明](https://github.com/danjuan/openreel-dsh/releases/tag/v0.2.2) · [查看最新正式版](https://github.com/danjuan/openreel-dsh/releases/latest)
 
-1. Use Harness 0.4.0-rc.1 with a Chromium-based client that supports WebCodecs.
-   Under **Plugins → Add plugin → Install a third-party plugin**, enter the
-   absolute path to the packaged `.tgz` inside the desktop profile's
-   `plugin-archives` directory (see below). Enable OpenReel and restart if
-   prompted. Selecting a development directory creates a link to that directory.
-2. In the composer type `@openreel` or `@` and choose **Editing expert**
-   (**剪辑专家**). The video tab opens immediately and the message stays in
-   the composer. You can also open **Video editing** from the sidebar.
-3. For manual editing, import local video, audio or images. Double-click a media item to add it
-   to the timeline. Arrange and trim clips, apply clip presets, preview, then
-   choose **Save draft**. Open the draft name menu to rename or reload it.
-   Use **Export** for an MP4 or its menu for audio and custom settings.
-   Export availability depends on the client codecs.
-4. For chat edits, use **Standard mode** with a tool-capable model, leave the
-   video tab visible and send a request such as “Append the second video and
-   trim it to five seconds.” If a read finds unsaved edits, choose **Save
-   and continue** to share that revision or cancel to keep editing locally.
-   Harness chat-only mode restricts tool use.
+v0.2.2 补齐了预设说明、右键菜单、选中不同片段后才出现的属性面板和异常提示的中文翻译。已有草稿中的文字、自定义名称和文件名保持原样。
 
-Picking the expert again in the same conversation reveals the original tab.
-Switching sidebar tabs or collapsing the sidebar retains unsaved work.
-**Save before closing the video tab or quitting Harness.** The last saved
-timeline and its media live in IndexedDB for this client profile, origin,
-workspace and conversation. Clearing site data removes the saved draft.
-Keep original media and export important results.
+[首次安装](#首次安装) · [升级与回滚](#升级与回滚) · [快速上手](#快速上手) · [草稿与恢复](#草稿与恢复) · [对话剪辑](#对话剪辑) · [云端自动字幕](#云端自动字幕) · [扩展服务](#剪辑专家专用的-mcp-服务) · [开发与验证](#从源码构建)
 
-Saved drafts retain undo and redo history on this device. Importing, inserting
-and saving captions are separate stages. Removing media can leave its bytes
-in local storage while undo, redo or recovery still references it. Older drafts
-and explicit compatibility saves have no saved history.
+## 首次安装
 
-Rename a source in the media panel, set the canvas background in the project
-menu, and remove an audio effect from its inspector card. Timeline settings
-control automatic scrolling, looping, thumbnails and waveforms. Changing a
-view setting leaves the saved revision unchanged.
+适用于 DeepSeek Harness 桌面版。下文以 macOS 和 DSH 0.4.0-rc.1 为例。视频编辑需要支持 WebCodecs 的 Chromium 客户端，能否导出特定格式取决于客户端的编解码能力。
 
-After 1.5 seconds without edits the editor attempts a local recovery copy.
-On reopening, compare it with the saved draft and choose **Restore unsaved
-edits** or **Discard local copy**. Restoring leaves the saved revision intact
-until you save. Chat cannot read the local copy. The two versions share
-unchanged media in the current storage format. Closing immediately, clearing
-site data, missing media or a full disk can prevent recovery. When a newer
-chat version conflicts with your edits, review the clip counts, duration
-and changes before confirming replacement.
-Drafts made with earlier project templates keep their timeline contents.
-The editor no longer offers templates that replace the entire timeline.
-Import SRT or VTT in the media panel for project timecodes. Use the selected
-clip's inspector for clip-relative captions. A batch import or style change
-can be undone in one step. The media panel offers relinking for a missing
-source. Restore all missing sources before saving.
+1. [下载 `dsh-plugin-openreel-0.2.2.tgz`](https://github.com/danjuan/openreel-dsh/releases/download/v0.2.2/dsh-plugin-openreel-0.2.2.tgz)，**保留原文件，无需解压**。GitHub 发布页上的两个源代码压缩包供开发者使用。
+2. 将安装包放进 `~/.dsh/profiles/desktop/plugin-archives/`。如果目录不存在，请先创建。如果自定义了 `DSH_HOME`，请用该目录代替 `~/.dsh`。请保留安装包，后续重装和回滚都会用到。
+3. 在 DSH 打开 **插件 → 添加插件 → 安装第三方插件**，粘贴上一步中 `.tgz` 文件的**绝对路径**。选择开发目录会创建指向该目录的链接。
+4. 安装后启用 **OpenReel 视频剪辑**，按提示重启 DSH。在插件详情中确认版本为 **0.2.2**，再在对话输入框输入 `@`，选择 **剪辑专家**。右侧应打开「视频剪辑」标签页。
 
-## Private MCP services for the editing expert
+如果安装包在 macOS 的「下载」目录中，可在终端运行以下命令完成第 2 步。最后一行会打印可粘贴到 DSH 的完整路径。若目标文件已存在，命令会保留原文件。
 
-Open **Extensions → Add service** (**扩展服务 → 添加服务**) in the editor
-toolbar. OpenReel shares this list, credentials and per-tool settings across
-workspaces in the same DSH profile. Your existing Harness connectors keep
-their own credentials, permissions and lifecycle, even for the same endpoint.
-Deleting an OpenReel entry removes its saved credential from OpenReel.
-An independently configured Harness connector remains available under its own
-rules. Settings stay out of draft history and exports.
+```sh
+archive="dsh-plugin-openreel-0.2.2.tgz"
+dir="${DSH_HOME:-$HOME/.dsh}/profiles/desktop/plugin-archives"
+if [ ! -e "$dir/$archive" ]; then
+  mkdir -p "$dir" && cp -n "$HOME/Downloads/$archive" "$dir/"
+fi
+shasum -a 256 "$dir/$archive" && printf '%s\n' "$dir/$archive"
+```
 
-1. Give the service a public display name. For **Streamable HTTP**, use a
-   trusted HTTPS URL. Enter the complete value (such as `Bearer …`) in
-   **Secret** for the selected header. For **stdio**, enter a trusted executable,
-   a JSON array of arguments and optionally a secret environment variable.
-   Keep keys out of display names, URLs, command lines and chat. DSH stores
-   the settings in a profile-specific local credentials record. Protect access
-   to your OS account and credential files.
-2. **Test connection** and **Save** contact the service to discover tools.
-   Both can start the local program. Check the command in the confirmation
-   dialog. The program starts in a temporary directory with your OS privileges.
-   Use only programs you trust. Enter the credential again or clear it when
-   changing the connection target.
-3. New services start disabled. Enable a service and choose **Ask every time**
-   (default), **Allow automatically**, or **Deny** for each tool. Check the
-   displayed arguments and possible charges before allowing a call once.
-   Use **Refresh tools** after server changes. Changed definitions lose
-   automatic permission. Denied tools stay blocked when their definitions
-   change. Connection tests and discovery may still contact the server.
-4. Select **@剪辑专家** from the composer menu and send your request with
-   the editor visible. The editing expert indicator appears in the toolbar.
-   Continue in that conversation without repeating the mention. Opening
-   the panel, pasting a mention or loading the skill alone grants no access.
-   Hiding the tab or switching conversations suspends access until you return.
-   **Exit editing expert**, closing the tab, disconnecting or restarting
-   ends access. Select and send the mention again to start another session.
+请核对上面输出的 SHA-256。校验值不一致时，先检查文件版本和下载来源，避免覆盖正在使用的安装包。
 
-Only the active main conversation gets the private `openreel_mcp` tool.
-Its `list` action returns permitted tools and schemas. A `call` takes the
-listed `serviceId`, `tool` and named `args`. The expert can propose changes
-through `mcp.*` editor operations. You supply connection details and approve
-changes in the panel. Paths, service addresses, scripts, credentials and
-approval flags are restricted in tool arguments. The plugin provides no
-file or audio transfer through this interface. Built-in captions keep using
-the configured intranet service. Treat external results as untrusted.
-Ending access cancels pending work. Previously sent requests may have
-external effects and prior results remain in conversation history.
+```text
+bbefe9e74ec7b707a2a9aa90d2d249d2c15da1c5d6abba31b1cf07bbeb4833de
+```
 
-OpenReel uses the running Harness MCP validator, SDK, tool adapter and
-agent scope. It publishes no external tools, resources or prompts to the
-global registry. If the runtime cannot provide isolation, private MCP is
-unavailable and local editing remains available.
+此校验值仅适用于 GitHub 发布的 v0.2.2 安装包，自行构建的归档可能不同。
 
-## Manual cloud auto-captions
+## 升级与回滚
 
-Select an audio or video clip on the timeline and open **Properties → Captions
-→ Cloud auto-captions** (**属性 → 字幕 → 云端自动字幕**). The first time you open
-it, the panel suggests the existing OpenReel Preview address if available.
-Check the address and select **Save and enable caption service**. Change or
-disable it later under **Service settings**. Harness saves the setting in
-`$DSH_HOME/openreel-caption-service.json` (normally under `~/.dsh`) and leaves
-`~/.pi-desktop-openreel-preview/openreel-caption-service.json` untouched.
+**升级前请保存所有草稿、等当前任务结束，并保留旧安装包。** 更新器适用于安装在 `/Applications/DeepSeek Harness.app`、已通过本地 `.tgz` 独立安装 OpenReel 的 macOS 桌面版。它会核对原安装包、已安装文件和锁文件。开发目录链接不适用。
 
-Choose automatic language detection, Chinese or English. **Generate cloud
-captions** sends only the selected source audio range through the Harness host
-to the displayed service. This uses the original audio before effects and
-volume changes. Use a trusted network for unencrypted LAN HTTP. The service
-must accept multipart `POST /transcribe` with a 16 kHz mono 16-bit FLAC
-`file`, optional `language` (`zh` or `en`), and return UTF-8
-`application/x-subrip` relative to the uploaded audio. Use a direct LAN or
-HTTPS address without credentials, query parameters or redirects.
+更新器从源码构建插件，不能直接传入下载的 `.tgz` 路径。请先准备 Git、Node.js 24（最低 22.18）、npm 和 pnpm 11.7.0。更新器会按需通过 Corepack 或 pnpm 安装锁文件指定的依赖。首次安装可直接使用上面的发布包。
 
-The editor processes source audio in batches of up to five minutes with a
-two-second overlap between batches. To reduce omissions in repetitive speech,
-it looks for pauses of at least 600 ms in batches longer than 30 seconds.
-When possible it sends consecutive parts of about 20 seconds to the same
-service. The parts add no overlap and omit no samples. Continuous audio
-without a suitable pause stays together. If a response groups sentences
-in one subtitle, the editor separates them when measured pauses match
-the sentence breaks and keeps the original words. It matches duplicate cues
-at batch joins and filters cues over digital silence. If the final cue of
-a part starts exactly at the end of a longer cue, the editor checks for a
-single syllable fading across that boundary into at least two seconds of
-silence. When this happens, it extends the preceding caption through the
-fade and removes the extra line. A new onset or later quiet sound keeps the
-two captions separate. Check the result when the audio is noisy or when two
-speakers overlap.
+### 升级到指定正式版
 
-For split audio, each completed response is saved on this device with
-its timing, language and service address. The checkpoint belongs to this
-workspace, session and clip. **Cancel** stops the current request and retains
-completed parts.
-Reopen the draft and choose **Resume transcription** (**继续识别**) to send
-only unfinished parts. Restore unsaved edits first if prompted. Reopening
-alone never sends audio. A completed preview can be reopened without another
-upload. **Clear progress** discards the checkpoint without changing saved
-captions. Clearing client storage also removes progress.
+要升级到 **v0.2.2**，在终端中将该版本的源码下载到一个新目录，再让更新器使用这份源码。已有该标签源码时，直接在其根目录运行最后一条命令即可。
 
-Moving the clip or changing a constant playback speed reuses the results
-and recalculates timeline times. A new source, trim, audio track, language
-or service requires starting over. If a chat request expires or the panel
-disconnects, resume from **Properties → Captions → Cloud auto-captions**.
+```sh
+git clone --depth 1 --branch v0.2.2 https://github.com/danjuan/openreel-dsh.git openreel-dsh-0.2.2 &&
+  cd openreel-dsh-0.2.2 &&
+  npm run update:harness -- --local
+```
 
-Preview and listen at timeline times. **Save clip SRT** downloads the reviewed
-text with clip-relative source timecodes. Chinese recognition uses offline
-OpenCC dictionaries for simplified Chinese in the preview, saved captions
-and SRT. Automatic detection in the Chinese interface uses the same conversion
-unless the transcript contains kana or Hangul. Check names and mixed-language
-text before saving. Imported subtitle files remain unchanged.
-**Save editable captions**
-commits the captions and any unsaved edits together. Regenerating replaces
-only automatic captions from that clip, including any edits to them. Other
-captions stay in place. Undo restores the previous batch. Cancel before saving
-to leave the draft unchanged. Cancellation cannot recall audio already sent.
+更新器会执行类型检查和测试，在临时目录构建并校验安装包。若内容与已安装版本完全一致，DSH 会继续运行。需要升级时，按终端提示操作。
 
-Use a forward, constant-speed clip.
-Select the separated audio if detached. The primary audio track must be
-decodable in the current client. The service can return up to 500 cues in
-1 MiB of SRT per batch. Local subtitle import, playback and export work without a service.
+1. 如果 DSH 正在运行，确认草稿已保存、任务已结束后按回车，允许更新器正常退出并重启 DSH。输入 `q` 可取消。原本已关闭的 DSH 会保持关闭。
+2. 看到「安装校验通过」后，在插件详情核对版本。回到原工作区的同一会话，打开「视频剪辑」，确认时间线、素材和字幕可用。
 
-## Chat editing
+### 跟随主分支更新
 
-Drag one or more videos into the Harness message, choose **@剪辑专家** and send
-“给这个视频加字幕” or “给这些视频都加字幕”. Leave the video tab open in this main conversation.
-The plugin registers the `openreel-editing` Skill and native `openreel` tool
-in Harness. No separate Skill installation, MCP server or speech model is required.
-Choose the expert from the @ menu to open the editor. Sending the mention in
-the main conversation loads the full `openreel-editing` instructions before the
-model's first action, even when the model does not call the `skill` tool.
-No slash command is needed. The model must support tool calls and still chooses
-the actual edits. The mention alone never grants file or subtitle permissions.
+想使用主分支上的最新改动时，请在检出 `main` 的本地仓库根目录双击 **更新剪辑插件.command**，或运行 `npm run update:harness`。上一步按标签下载的目录只包含指定版本。如果还没有主分支的本地副本，可先运行 `git clone https://github.com/danjuan/openreel-dsh.git`，再进入 `openreel-dsh` 目录。
 
-1. The assistant lists files supplied in this message and reads the current draft.
-   A web upload uses the Harness attachment stream. A quoted desktop file reference
-   uses the workspace file service. Ambiguous attachments need a target choice.
-2. Each requested file is imported into **Media** and inserted on the timeline
-   before recognition begins. These are separate saved stages.
-3. A direct subtitle request in the current owner message sends just the target
-   clips' source audio to the configured intranet service and adds editable
-   captions automatically. There are no upload or save prompts. The progress
-   bar offers cancellation. Missing settings require setup in the manual panel.
-   Public endpoints are blocked for automatic jobs. No service switch occurs.
-   Audio, service address and transcript stay out of the caption tool response.
-   Asking to preview first keeps the manual review flow. Quoted instructions
-   and filenames cannot authorize automatic uploads.
-4. One undo restores the previous captions across the whole batch. Silent
-   clips retain their captions. A service error, cancellation or concurrent
-   edit prevents a partial save. To resume a long clip, ask to generate captions
-   again. Further undos reverse individual insertions and imports.
-   This does not delete the original file. Chat edits share manual undo and
-   redo history. Save manual undo changes before closing the editor.
+主分支可能包含尚未发布的改动。更新器按文件内容判断是否需要更新，即使版本号相同，构建内容也可能不同。
 
-### Ripple trim
+默认更新要求 `origin` 指向 [danjuan/openreel-dsh](https://github.com/danjuan/openreel-dsh)，且本地 `main` 工作区干净。它只做快进合并。遇到本地修改、分支分叉或拉取失败时会停止，既不会重置本地代码，也不会推送提交。
 
-Right-click a normal-speed video or audio clip, choose **Ripple trim…**
-(**裁短并接上…**), choose the start or end, and enter the seconds to
-remove. Check the remaining length, then apply or cancel. For example, send
-“剪掉第二段视频开头 2 秒，后面接上” to do the same thing in chat.
-The clip keeps its place and gain. Later clips on that track move earlier by
-the removed duration. Existing gaps remain. Explicitly linked captions follow
-their clips and are cropped at the new boundaries. Other tracks stay put.
-Existing transitions follow their cuts, keeping their original IDs, effects,
-durations, settings and audio fades. Each adjacent transition needs half its
-duration on either side of the cut. A one-sided intro or outro needs its full
-duration. With a 0.5 s crossfade into the middle clip and a 0.4 s blur out,
-keep at least 0.45 s of that clip. The dialog shows this limit. Shorter cuts
-that would overlap transition windows are rejected without changing the draft.
-Save manual edits before closing. One undo restores the entire ripple trim,
-including affected captions. Generating new captions is a separate stage.
-
-Use a non-overlapping track of one media type. The edit checks the target,
-all affected followers, and their linked caption tracks. Audio-only clips
-count as audio even when sourced from video. Check any linked caption
-outside its original clip before retrying, especially on older splits.
-Resolve locked tracks, missing media, broken transition links, linked audio, custom timing,
-fades or animations first. The whole edit stops if synchronization is unsafe.
-To keep later clips at the same time, use ordinary trim.
-
-### Native operations
-
-| Goal | Tool calls and verification |
+| 在仓库根目录执行 | 用途 |
 | --- | --- |
-| Current message files | `inputs` → `read` → `import_media(inputId)` → `insert(mediaId,inputId)`. Reuse the same input ID on retries. Omit it to deliberately insert another copy. |
-| Timeline | `read`, `insert`, `trim`, `split`, `move`, `delete`, `ripple_delete`. Deletion requires owner confirmation. Explicitly linked titles follow supported source edits. |
-| Ripple trim | `operate` with `operation: "clip.rippleTrim"`, `params: {clipId, edge: "start", seconds: 2}` and the latest `expectedRevision`. Use `"end"` for the tail. Remove at least 0.001 s and leave a non-empty clip. Check `inspect operations` with the clip ID for `minimumRemainingSeconds` when transitions are present. Compare `inspect tracks` before and after for transition IDs, types, durations and bindings. Verify source bounds, later clip times and duration with `read` and `inspect items`. |
-| Captions | `caption_start` with `clipId` or `clipIds` (1–100 distinct IDs), `expectedRevision` and optional `language` returns a job ID. Use `job` with `status`, `cancel` or `resume`. Manual review also offers `settings`, `listen` (one-based index), `download` or `clear`. Blocking `auto_caption` supports one clip. |
-| Inspect | `inspect` with `state`, `operations`, `items`, `media`, `tracks`, `markers`, `shortcuts`, `controls` or `history`. Use `query`, `clipId`, `trackId` where relevant and follow `nextOffset` using `offset`. |
-| Edit | `operate` with a listed operation and named `params`. Use `media.replace` to relink, `captions.importFile` for SRT/VTT and `color.loadLUT` for .cube/.3dl. `timeBase` defaults to clip-relative seconds when a clip is supplied, otherwise project time. |
-| Properties | Set the selection with `selection.set`, then read `inspect state` → `workspace.sections`. Use `workspace.section` with the returned ID and `enabled`, or `workspace.tab` to reveal a category. Check `expanded` and panel visibility. Only compact layouts can hide side panels. |
-| Contextual UI | Use currently enabled `shortcut` actions or `control.*` with fresh, editor-issued references. A `dispatched` response only confirms event delivery. Inspect the state again. Browser gestures requiring physical input remain with the owner. |
-| Export | `export` with `plan`, `start`, `status` or `cancel`. Check effective settings, adjustments and job ID. A browser download request does not establish that the file reached disk. |
+| `npm run update:harness` | 拉取并构建最新的 `main`，与双击更新脚本相同 |
+| `npm run update:harness -- --local` | 构建当前目录的源码，包含本地修改，跳过拉取 |
+| `npm run update:harness -- --check` | 比较本地构建与已安装版本，跳过拉取，不写入 DSH 配置 |
+| `npm run update:harness -- --rollback` | 重新安装上一次记录并校验过的归档，无需拉取或构建 |
 
-Every edit and export start needs `expectedRevision` from the latest result.
-For instructions tied to the selected clip, read `inspect state` first.
-Pass the sole selected ID and top-level `requireSelected: true` with
-`trim`, `split`, `move`, `delete`, `ripple_delete` or `operate` using
-`params.clipId`. A changed selection cancels the pending edit even if
-the draft revision is unchanged. Do not reselect a clip to force a retry.
-On a conflict, read again before retrying. View changes do not advance the
-revision. An unchanged result does not prove a requested edit took effect.
-Chat can split a consistent speed curve or freeze at an absolute timeline time.
-Nonlinear trims, ordinary trims across transitions, fades or animations
-can require manual handling. Change speed before attaching captions. The Agent
-rejects retiming operations that would leave linked captions or audio behind.
-Built-in SVG icons are selectable by ID. Arbitrary SVG source and model-supplied
-code are not execution parameters. Legacy behind-subject effects can be removed.
+### 回滚与故障恢复
 
-Tool responses include project, clip, track and asset metadata such as names,
-IDs and timings. These can reach the model configured in Harness. Media bytes
-and local file paths are excluded from tool responses. The tool cannot browse
-the filesystem, replace an entire project or supply its own approval.
+更新器调用 DSH 自带的命令行工具离线安装，禁用安装脚本，分别保存各个版本的归档。安装后会核对插件文件、锁文件、插件列表和启用设置。请保留 `plugin-archives` 目录中的归档和 `openreel-previous.json`，以及本地 `editor` 依赖中的 YAML 解析器，供离线回滚使用。
 
-## Update an existing standalone installation on macOS
+- **回滚插件**只恢复插件代码。更新器保留 DSH 会话和配置，不改写存放草稿与素材的 IndexedDB。回滚无法撤销剪辑、找回未保存的修改或恢复已清除的应用数据。
+- **安装或校验失败**时，更新器会尝试还原上一个包和安装元数据。如果更新中断或其他进程同时修改了配置，桌面配置目录中可能留下 `.openreel-update` 恢复目录。请保留备份。若启用设置发生变化，请在重启前对照当前的 `cordis.patch.yml` 和恢复目录中的备份，确认并发修改得到保留。
+- **降级到只支持内嵌素材的旧版前**，先逐个保存重要草稿，再打开草稿名称菜单，选择 **保存为旧版草稿格式**。等待素材重写成功后再降级。兼容格式不保存撤销历史，旧版渲染某些新特效时也可能有差异。
 
-Double-click **更新剪辑插件.command** in the repository root. The launcher
-fast-forwards a clean local `main` from the private `danjuan/openreel-dsh`
-repository. Git access, Node.js and the build dependencies below are required.
-It stops on local edits, a divergent branch or a failed fetch. It neither resets
-the checkout nor pushes commits.
+新版打开旧稿时会保留原数据。下一次正常保存或通过对话提交编辑时，编辑器会在同一次 IndexedDB 事务中分别存储时间线和源素材。只支持内嵌素材的旧版无法读取这种格式。需要恢复新版格式时，用新版重新打开并正常保存即可。
 
-The script checks types, runs the plugin tests, builds into a temporary
-directory and verifies the archive before changing the installation. If the
-files already match, it exits without interrupting Harness. When an update is
-needed and Harness is running, save drafts and finish active tasks, then press
-Return in Terminal to allow a normal quit and restart. Enter `q` to cancel.
-If Harness was closed, it stays closed.
+## 快速上手
 
-| Command | Effect |
+在对话输入框中输入 `@openreel` 或 `@`，从菜单选择 **剪辑专家**。编辑器会立即打开，消息仍留在输入框里。也可以从右侧栏打开 **视频剪辑**。在同一会话再次选择剪辑专家，会回到原来的标签页。
+
+| 想做什么 | 操作 |
 | --- | --- |
-| `npm run update:harness` | Same update as the Finder launcher |
-| `npm run update:harness -- --local` | Build this checkout without fetching, including intentional local edits |
-| `npm run update:harness -- --check` | Compare a local build to the installation without writing the profile |
-| `npm run update:harness -- --rollback` | Reinstall the previous verified archive without fetching or building |
+| 手动剪片 | 点 **导入素材**，选择本地视频、音频或图片。双击素材放到时间线，调整顺序、裁剪、应用预设并预览。完成后点 **保存草稿**。 |
+| 用对话剪片 | 选择支持工具调用的模型，使用 DSH **标准模式**，保持视频剪辑标签页可见。选中 **@剪辑专家** 后发送「把第二段视频接到末尾，只保留前 5 秒」。纯聊天模式会限制工具调用。 |
+| 调整素材和画面 | 在素材面板重命名源素材，从草稿名称菜单设置 **画布背景**。要移除音频效果，打开相应的属性卡片。 |
+| 调整时间线视图 | 在时间线设置中切换自动滚动、循环播放、缩略图和波形。这些视图设置不会增加草稿版本号。 |
+| 导入字幕 | 在素材面板导入 SRT 或 VTT 时，时间码相对于整个工程。选中片段后从属性面板导入，时间码相对于该片段。批量导入或修改样式都能一次撤销。 |
+| 导出成片 | 点 **导出** 生成 MP4，或打开 **导出选项** 选择音频或自定义设置。下载后检查本地文件和播放效果。 |
 
-The updater supports the standalone macOS Desktop profile created with a local
-archive. It uses the app's own CLI, offline with install scripts disabled.
-Each distinct package is kept in `~/.dsh/profiles/desktop/plugin-archives/`.
-Keep these archives for future reinstallation and rollback. The updater
-checks installed files, the lockfile, the bundle list and activation settings.
-If installation or verification fails, it restores the previous package and
-package metadata. An interrupted update or conflicting write can leave a
-recovery directory named `.openreel-update` in the profile. If activation
-settings changed during recovery, compare the current `cordis.patch.yml`
-with the backup there. The updater preserves concurrent edits. Keep the local
-editor dependencies for offline rollback, including the YAML lockfile reader.
+## 草稿与恢复
 
-Saved drafts, their media, and Harness sessions are outside the installation.
-Open the same conversation in the original workspace to resume. The updater
-leaves IndexedDB untouched. A plugin rollback restores code only. It cannot
-recover unsaved changes, undo an edit, or recover cleared application data.
+**关闭视频剪辑标签页或退出 DSH 前，请先保存草稿。** 切换右侧栏标签页或收起侧栏会保留未保存的编辑。点击草稿名称可重命名项目或重新加载已保存的草稿。
 
-**Before downgrading** to a build that only reads inline media, save each
-important draft, open its name menu and choose **Save in previous draft
-format**. This rewrites the media once. Wait for success before downgrading.
-Older renderers may display newer effects differently. Opening an old draft
-keeps it intact. The next normal save or committed chat edit stores sources
-separately in the same IndexedDB transaction as the timeline. Older builds
-cannot read this format. Reopen with the newer build to convert it back.
+时间线和素材保存在当前客户端的 IndexedDB 中，按用户配置、站点来源、工作区和会话区分。清除站点数据会删除已保存的草稿。请保留原始素材，并及时导出重要成果。若素材丢失，可在素材面板重新关联源文件，全部找回后再保存。
 
-## Build from source
+### 撤销与重做
 
-Use Node.js 24 (minimum 22.18) and pnpm 11.7.0. From the repository root run
+草稿会在本机保留撤销和重做历史。导入素材、把素材插入时间线、保存字幕是三个独立阶段。移除素材后，只要撤销、重做或恢复副本仍引用它，素材数据就可能继续占用本地空间。旧格式草稿和主动另存的兼容格式均不含历史记录。
+
+通过早期工程模板创建的草稿会保留时间线内容。当前编辑器已移除会替换整条时间线的工程模板。
+
+### 恢复未保存的修改
+
+停止编辑 1.5 秒后，编辑器会尝试在本机写入恢复副本。重开时可以对照已保存的草稿，选择 **恢复未保存的修改** 或 **放弃恢复副本**。恢复后，只有再次保存才会更新正式草稿。对话工具无法读取恢复副本。
+
+- 当前存储格式会让草稿和恢复副本共用未变化的素材。编辑后立刻关闭、清除站点数据、素材丢失或磁盘空间不足都可能导致恢复失败。
+- 对话工具读取草稿时若发现本地有未保存的编辑，可点 **保存并继续** 让它读取新版本，也可取消并继续手动编辑。
+- 对话保存了较新版本且与手动编辑冲突时，请核对片段数量、时长和具体改动，再决定是否替换。
+
+## 对话剪辑
+
+插件已在 DSH 注册 `openreel-editing` Skill 和原生工具 `openreel`。无需另装 Skill、MCP 服务器或本地语音模型。使用自动字幕前，请先[配置字幕服务](#配置字幕服务)。
+
+在主会话的 `@` 菜单选择 **剪辑专家** 并发送消息后，模型首次收到请求时就会得到完整的剪辑说明，无需输入斜杠命令或先调用 `skill` 工具。具体调用哪些工具由模型决定。仅提及剪辑专家不会授予文件访问或音频发送权限。
+
+### 给一段或多段视频加字幕
+
+把一段或多段视频拖进 DSH 消息，选中 **@剪辑专家**，发送「给这个视频加字幕」或「给这些视频都加字幕」。请让当前主会话里的视频剪辑标签页保持可见。
+
+1. **确认目标。** 助手会列出本条消息提供的文件并读取当前草稿。网页上传使用 DSH 的附件流，桌面端引用的文件使用工作区文件服务。目标有歧义时，请先选定要处理的文件。
+2. **导入并上轨。** 助手先将目标文件导入 **素材**，再把所有目标片段放入时间线。每次导入和插入分别保存，全部就绪后开始识别。
+3. **生成字幕。** 当前主会话的用户在本条消息里明确要求加字幕时，插件会把目标片段的原声发给已配置的内网服务，识别后自动写入可编辑字幕，无需再次确认发送或保存。可以在进度条取消。若想先检查结果，请明确要求「先预览字幕」，或使用手动面板。
+4. **核对与撤销。** 一次撤销会还原整批片段原有的字幕，保留已导入的素材和片段。继续撤销可逐次撤回插入和导入，原始文件不受影响。对话和手动编辑共用撤销与重做历史。手动撤销后请在关闭前保存。
+
+原声中未识别出对白的片段会保留原字幕。服务失败、任务取消或发生并发编辑时，不会只写入部分字幕。长片段中断后，可再次要求生成字幕来继续识别。
+
+自动任务只使用已配置的内网服务，拒绝公网地址，也不会自动切换服务。未配置时，请先在字幕面板完成设置。文件名、引用内容和历史消息无法授权本次自动发送。字幕工具的返回结果不包含音频、服务地址或转写全文。
+
+### 裁短并接上
+
+右键单击常速视频或音频片段，选择 **裁短并接上…**。在 **裁剪位置** 选择 **开头** 或 **结尾**，填写 **裁掉秒数**，核对剩余时长后点 **应用** 或 **取消**。也可以发送「剪掉第二段视频开头 2 秒，后面接上」。
+
+目标片段在时间线上的起点和增益保持不变。同轨后续片段按裁掉的时长前移，已有间隙保留。明确关联的字幕随片段移动，并按新边界裁剪。其他轨道保持原位。如果希望后续片段也留在原位，请使用普通裁剪。
+
+- **转场时长。** 原转场会跟随切点移动，保留原有 ID、效果、时长、参数和音频淡化设置。跨切点转场在两侧各占用一半时长，单侧入场或退场占用完整时长。例如中间片段以 0.5 秒交叉淡化进入、以 0.4 秒跨切点模糊转场离开，至少要保留 0.25 + 0.20 = 0.45 秒。对话框会显示下限。转场区间会重叠时，编辑器会拒绝裁剪并保留原草稿。
+- **轨道与同步。** 同一轨道的媒体类型须一致，片段不能重叠。从视频中分离出的纯音频按音频处理。编辑器会检查目标片段、所有受影响的后续片段及其关联字幕轨。请先检查超出原片段范围的关联字幕，尤其是旧稿中分割过的片段。
+- **无法应用时。** 检查锁定的轨道、丢失的素材、失效的转场关联、关联音频、自定义时间设置、淡入淡出和动画。无法保证同步时，整个操作会停止。
+
+一次撤销可恢复这次裁剪及受影响的字幕。重新生成字幕属于独立阶段。手动剪辑后请在关闭前保存。
+
+## 云端自动字幕
+
+### 配置字幕服务
+
+在时间线上选中正向、恒定速度播放的音频或视频片段，打开 **属性 → 字幕 → 云端自动字幕**。如果音频已经分离，请选中分离后的音频。当前客户端必须能解码主音轨。
+
+首次打开时，如果检测到 OpenReel Preview 已有的服务地址，面板会将它填入建议值。核对地址后，点 **保存并启用字幕服务**。之后可以在 **字幕服务设置** 中更换地址或停用服务。DSH 将配置保存在 `$DSH_HOME/openreel-caption-service.json`（默认位于 `~/.dsh`），原有的 `~/.pi-desktop-openreel-preview/openreel-caption-service.json` 会保留不变。
+
+手动识别可用局域网地址或 HTTPS 直连地址。地址不能含凭据、查询参数或重定向。局域网 HTTP 传输未加密，请只在可信网络使用。对话自动加字幕要求使用内网服务。没有识别服务时，仍可导入本地字幕、播放和导出。
+
+### 手动生成与审核
+
+1. 在 **对白语种** 中选择 **自动检测**、**中文** 或 **英文**。点 **生成云端字幕** 后，DSH 只会将所选范围的原声发往面板显示的服务。音频取自应用效果和音量调整之前。
+2. 按时间线位置预览并 **试听**。点 **保存片段 SRT** 可下载审核后的文本，时间码相对于当前片段的源音频。
+3. 点 **保存可编辑字幕**，字幕和当前尚未保存的编辑会一起写入草稿。若已有自动字幕，按钮会显示要替换的条数。重新生成只替换该片段的自动字幕，包括手动改过的部分。其他字幕保持不变。撤销可恢复上一批字幕。
+4. 保存前取消可保持草稿不变。取消会停止当前请求，已经发出的音频无法收回。
+
+指定中文识别时，编辑器使用离线 OpenCC 词典，将预览、保存的字幕和 SRT 转为简体中文。在中文界面使用自动检测时也会转换，但转写结果含日文假名或韩文时会跳过。请在保存前核对人名和混合语言内容。导入的字幕文件保持原样。
+
+### 中断后继续识别
+
+分段处理时，设备会保存已完成部分的识别结果、时间、语言和服务地址。进度与当前工作区、会话和片段绑定。点 **取消** 会保留已完成的部分。
+
+| 情况 | 处理方式 |
+| --- | --- |
+| 关闭后重开、对话请求过期或面板断开 | 如有提示，先恢复未保存的修改。再打开 **属性 → 字幕 → 云端自动字幕**，点 **继续识别**，只发送未完成的部分。仅重开草稿不会发送音频。 |
+| 已生成完整预览 | 可以再次查看，无需重新上传。 |
+| 移动片段或调整恒定播放速度 | 沿用已识别的内容，重新计算时间线位置。 |
+| 更换源素材、裁剪范围、音轨、语种或服务 | 需要重新识别。 |
+| 想丢弃进度 | 点 **清除进度**，已保存的字幕保持不变。清理客户端存储也会删除进度和本地草稿。 |
+
+### 服务接口与长音频处理
+
+服务须接受 `multipart/form-data` 格式的 `POST /transcribe` 请求。`file` 字段为 16 kHz、单声道、16 位 FLAC 音频。`language` 字段可选，取值为 `zh` 或 `en`。服务须返回 UTF-8 编码的 `application/x-subrip`，时间码以本次上传音频的起点为零。每次响应最多 500 条字幕，SRT 大小不超过 1 MiB。
+
+- 每批原声最长 5 分钟，相邻两批重叠 2 秒。对超过 30 秒的批次，编辑器会寻找至少 600 毫秒的停顿，尽量按约 20 秒一段连续发送给同一服务，以减少重复对白漏识别。批内各段没有额外重叠，也不丢弃采样。找不到合适停顿的连续音频会保留在一起。
+- 若服务把多句话合成一条字幕，且实测停顿与句子边界吻合，编辑器会保留原词并分句。批次交界处会去除重复字幕，数字静音区间内的字幕也会被过滤。
+- 如果一段的末条字幕正好从上一条较长字幕的结束时刻开始，编辑器会检查是否只有一个音节的尾音跨过边界，随后静音至少 2 秒。符合条件时会把上一条延长到尾音结束，移除多出的一行。若有新的起音或后续轻声，则保留两条。遇到噪声或多人同时说话时，请试听核对。
+
+## 剪辑专家专用的 MCP 服务
+
+在编辑器工具栏打开 **扩展服务 → 添加服务**。同一 DSH 用户配置下的不同工作区共用 OpenReel 的服务列表、凭据和工具权限。这些设置不会写入草稿历史或导出文件。
+
+即使连接同一地址，DSH 通用连接器也会单独管理凭据、权限和启停状态。删除 OpenReel 中的服务会一并移除它在 OpenReel 保存的凭据，独立配置的 DSH 连接器仍按原规则工作。
+
+### 添加服务并授权
+
+1. 填写可公开显示的服务名称。选择 **流式 HTTP** 时，请使用可信的 HTTPS 地址，在 **密钥** 中为选定的请求头输入完整值（如 `Bearer …`）。选择 **本地进程 · stdio** 时，填写可信的可执行程序，参数使用 JSON 字符串数组。如需认证，请分别填写 **密钥环境变量名** 和 **密钥**。
+2. **测试连接** 和 **保存** 都会连接服务以获取工具列表，也都可能启动本地程序。程序在临时目录中以当前系统用户的权限运行。请在确认框核对命令，只运行可信程序。更换连接目标时，需重新输入或清除凭据。
+3. 新服务默认停用。启用后，为每个工具选择 **每次确认**（默认）、**自动调用** 或 **禁止调用**。选择 **仅允许本次** 前，请核对参数和可能产生的费用。
+4. 服务端更新后，点 **刷新工具**。定义发生变化的工具会失去自动调用权限。已禁止的工具仍然被禁止。测试连接和获取工具列表时仍可能访问服务。
+
+请勿把密钥写进显示名称、地址、命令行或对话。DSH 将设置保存在当前用户配置的本地凭据记录中，请妥善保护系统账号和凭据文件。
+
+### 哪些对话能调用服务
+
+保持编辑器可见，从输入框菜单选择 **@剪辑专家** 并发送请求。工具栏会显示剪辑专家标识。在同一主会话中可以继续追问，无需反复提及。
+
+| 操作 | 访问状态 |
+| --- | --- |
+| 仅打开面板、粘贴提及文字或加载 Skill | 未授权 |
+| 在当前主会话中通过菜单选择并发送 **@剪辑专家** | 激活，可按各工具权限调用 |
+| 隐藏标签页或切换会话 | 暂停，返回原会话并显示原编辑器后恢复 |
+| 点 **退出剪辑专家**、关闭标签页、断开连接或重启 DSH | 结束访问。再次使用时需重新选择并发送 **@剪辑专家** |
+
+只有当前激活的主会话能使用专用工具 `openreel_mcp`。`list` 返回可用工具及参数定义。`call` 使用列表中的 `serviceId`、`tool` 和具名参数 `args`。剪辑专家可以通过 `mcp.*` 操作提出变更，由你在面板填写连接信息并确认。工具参数限制传入路径、服务地址、脚本、凭据和授权标记。该接口不提供文件或音频传输，内置字幕仍使用原先配置的字幕服务。
+
+外部服务的结果可能不可信。结束访问会取消待处理的任务。已发出的请求可能已对外部系统产生影响，先前的结果仍保留在会话历史中。
+
+OpenReel 使用当前 DSH 运行时的 MCP 校验器、SDK、工具适配器和 Agent 作用域，不会把外部工具、资源或提示词发布到全局注册表。运行时无法提供隔离时，专用 MCP 服务不可用，本地剪辑仍可使用。
+
+## Agent 原生操作参考
+
+原生工具 `openreel` 只作用于当前主会话、工作区和草稿。表中列出常用调用顺序与核对方法。`operate` 支持的[具名操作及参数](docs/agent-operations.tsv)可在清单中查阅。
+
+| 目标 | 调用与核对 |
+| --- | --- |
+| 导入当前消息的文件 | `inputs` → `read` → `import_media(inputId)` → `insert(mediaId,inputId)`。重试时复用同一 `inputId`。已有素材需要再插入一份时可省略它。 |
+| 编辑时间线 | `read`、`insert`、`trim`、`split`、`move`、`delete`、`ripple_delete`。删除需要用户确认。明确关联的文字会跟随受支持的源片段编辑。 |
+| 裁短并接上 | 调用 `operate`，指定 `operation: "clip.rippleTrim"` 和 `params: {clipId, edge: "start", seconds: 2}`。裁尾用 `"end"`。至少裁掉 0.001 秒，且不能删空片段。 |
+| 生成字幕 | `caption_start` 接受 `clipId` 或 `clipIds`（1 到 100 个不同的 ID），可选 `language`。取得任务 ID 后，用 `job` 的 `status`、`cancel` 或 `resume` 查询、取消或继续。手动审核还支持 `settings`、`listen`（序号从 1 开始）、`download` 和 `clear`。阻塞式 `auto_caption` 仅支持单片段。 |
+| 查询状态 | `inspect` 支持 `state`、`operations`、`items`、`media`、`tracks`、`markers`、`shortcuts`、`controls` 和 `history`。按需提供 `query`、`clipId` 或 `trackId`。将返回的 `nextOffset` 作为下一次的 `offset` 继续翻页。 |
+| 执行编辑 | 用 `operate` 调用已列出的操作，并通过 `params` 传具名参数。`media.replace` 重新关联素材，`captions.importFile` 导入 SRT/VTT，`color.loadLUT` 加载 .cube/.3dl。提供片段时，`timeBase` 默认按片段相对秒数计算，否则按工程时间计算。 |
+| 操作属性面板 | 用 `selection.set` 设置选区，从 `inspect state` 的 `workspace.sections` 读取分区 ID。调用 `workspace.section` 并传入该 ID 和 `enabled`，或用 `workspace.tab` 显示分类。核对 `expanded` 和面板是否可见。只有紧凑布局支持隐藏侧栏。 |
+| 操作按条件出现的控件 | 使用当前可用的 `shortcut`，或用编辑器刚返回的控件引用调用 `control.*`。`dispatched` 只表示事件已送达，需要重新查询状态。浏览器要求的真实用户手势仍需本人完成。 |
+| 导出 | 使用 `export` 的 `plan`、`start`、`status` 和 `cancel`。核对生效参数、自动调整项和任务 ID。浏览器发起下载后，还需核实文件是否已写入磁盘。 |
+
+### 版本、选区与结果核对
+
+`read`、`inputs`、`inspect` 和 `job` 不传 `expectedRevision`。`export` 只在 `start` 时传入。其余动作都必须传入最新草稿版本号，包括 `caption_start` 和所有 `operate` 调用。发生冲突时先重新读取，再决定是否重试。改变视图不会增加草稿版本号。若结果没有变化，请核实请求的操作是否真的生效。
+
+- **针对选中片段的指令**先调用 `inspect state`，取唯一选中的片段 ID。调用 `trim`、`split`、`move`、`delete`、`ripple_delete` 或带 `params.clipId` 的 `operate` 时，传入该 ID 和顶层参数 `requireSelected: true`。即使版本号未变，选区变化也会取消待执行的编辑。不要通过重新选中片段强行重试。
+- **裁短并接上**时，如有转场，先带片段 ID 调用 `inspect operations` 读取 `minimumRemainingSeconds`。操作前后用 `inspect tracks` 对比转场 ID、类型、时长和绑定关系。再用 `read` 与 `inspect items` 核对源素材起止点、后续片段位置和总时长。
+- **时间调整**支持按时间线绝对时刻分割时间映射一致的变速曲线或定格片段。非线性裁剪、跨转场的普通裁剪，以及涉及淡入淡出或动画的裁剪可能需要手动处理。请先调速，再关联字幕。若调速会导致关联字幕或音频失去同步，Agent 会拒绝执行。
+- **图形与特效**可通过 ID 选择内置 SVG 图标，也可移除旧版的主体后方效果。任意 SVG 源码和模型提供的代码不能用作可执行参数。
+
+工具结果可包含工程、片段、轨道和素材的名称、ID、时间等元数据，DSH 配置的模型可能收到这些信息。工具结果不含素材原始数据和本地文件路径。工具不能浏览文件系统、替换整个工程或自行批准操作。
+
+## 从源码构建
+
+使用 Node.js 24（最低 22.18）和 pnpm 11.7.0。在仓库根目录依次运行以下命令，任一步失败时请先处理错误。
 
 ```sh
 (cd editor && pnpm install --frozen-lockfile --ignore-scripts)
@@ -326,25 +256,17 @@ mkdir -p output
 (cd dist && npm pack --ignore-scripts --pack-destination ../output)
 ```
 
-`npm run check` first runs `npm run check:agent`, then plugin, Core and Web
-tests, execution checks, Core, UI and Web type checks, and Web lint.
-See [the development rules](AGENTS.md), the [operation and parameter snapshot](docs/agent-operations.tsv)
-and the [reviewed UI inventory](docs/agent-coverage.tsv) in the source tree.
-The inventory counts source bindings, including alternative entry points.
-It cannot measure behavioral parity in every editor state. The integration
-checks below are separate.
-The build bundles the editor, fonts, styles, WASM, host tool and client into
-`dist/`. For the first standalone installation only, copy the resulting package
-from `output/` into `~/.dsh/profiles/desktop/plugin-archives/` (create it if
-needed). Use the absolute path to that archive in the installer. Never overwrite
-the archive of a running version. Use the updater for subsequent builds.
+`npm run check` 先执行 `npm run check:agent`，再运行插件、核心库和网页端测试及操作执行检查，随后检查核心库、界面库和网页端的类型，最后运行网页端 ESLint。
 
-## Integration checks
+构建会把编辑器、字体、样式、WASM、宿主工具和客户端打包到 `dist/`。首次独立安装时，将 `output/` 中生成的 `.tgz` 按[首次安装](#首次安装)的步骤复制到桌面配置的 `plugin-archives` 目录，再填写归档的绝对路径。请勿覆盖正在使用的归档。后续构建请使用[更新器](#升级与回滚)。
 
-Set `DSH_RUNTIME_ROOT` to an unpacked Harness runtime containing
-`node_modules/@deepseek-ai/dsh/lib/bin.js` and its bundled plugins.
-The browser test also requires Playwright resolvable from Node (or via
-`NODE_PATH`), Chrome, FFmpeg and ffprobe.
+开发时请参阅[项目规范](AGENTS.md)、[操作与参数清单](docs/agent-operations.tsv)和[界面入口清单](docs/agent-coverage.tsv)。入口清单统计源码中的控件绑定，同一操作可以有多个入口。各编辑状态下的行为是否一致，还需要独立的集成验证。
+
+## 集成验证
+
+将 `DSH_RUNTIME_ROOT` 设为已解包的 DSH 运行时目录，目录内应包含 `node_modules/@deepseek-ai/dsh/lib/bin.js` 和内置插件。浏览器测试还需要 Node.js 能加载的 Playwright（可通过 `NODE_PATH` 指定）、Chrome、FFmpeg 和 ffprobe。桌面测试使用已安装的 macOS 版 DSH 命令行工具及一次性用户目录。
+
+构建后，在隔离环境中按顺序运行以下测试。将最后一行中的 `/path/to/previous/unpacked/package` 替换为上一版插件解包后的目录。以下命令无需真实模型服务账号。
 
 ```sh
 node --test test/host-runtime.mjs
@@ -355,27 +277,17 @@ node test/upgrade-desktop.mjs dist
 node test/upgrade-browser.mjs /path/to/previous/unpacked/package dist
 ```
 
-The transport test uses real Harness tool dispatch and an in-memory client.
-It compares the editing instructions supplied by the mention, an explicit
-Skill and the Skill loader. The isolated chat test checks the complete
-instructions in the first model request before making any tool calls.
-The audio test compares the start and end of each clip in the exported
-WAV and MP4 with FFmpeg's decode of the sources. It covers ordinary AAC
-and MP4 files whose first packet spans an extended encoder delay.
-The browser test creates an isolated Harness home, installs the plugin, imports
-synthetic clips, checks the unsent mention and tab reuse, verifies the exported
-picture and audio, and restores a draft after a browser restart. Inspect the
-results in `output/playwright/`. Set `OPENREEL_PACKAGE` to an unpacked build
-and `OPENREEL_TEST_ARTIFACTS` to a separate directory to compare releases.
-The tests require no live provider account.
+| 测试 | 核对内容 |
+| --- | --- |
+| 宿主通信与对话 | 使用真实的 DSH 工具分发机制和内存客户端，对照菜单提及、显式 Skill 和 Skill 加载器提供的剪辑指令。隔离对话还会核对首次模型请求在任何工具调用前已包含完整指令。 |
+| 浏览器与导出 | 在隔离的 DSH 用户目录安装插件、导入合成素材，检查选中专家但尚未发送时的标签页行为、标签页复用、导出画面与音频，以及浏览器重启后的草稿恢复。在 Chrome 中另外执行 WebGL2 着色器测试。 |
+| 音画同步 | 以 FFmpeg 解码的原素材为基准，逐段对照 WAV 和 MP4 导出文件的首尾波形。覆盖普通 AAC 和首包包含较长编码延迟的 MP4。 |
+| 旧版升级 | 在旧编辑器中保存真实时间线，移除测试源文件，换新版编辑器并重启 Chrome。核对数据隔离、素材恢复、继续剪辑和音视频导出。若旧版提供工程模板，还要对比升级前后的文字、特效与视频解码结果。 |
 
-The Desktop test uses the installed macOS CLI against a disposable home.
-The upgrade browser test saves a real timeline in the older editor, removes
-the source file and restarts Chrome with the new editor. It checks isolation,
-media recovery, continued editing and audio/video export. When the older
-editor includes project templates it also compares a saved template's
-text, effects and decoded video with the upgraded version. Keep existing
-`openreel.dsh` records readable across releases and run this check before
-shipping changes to storage or the editor.
+DSH 浏览器测试结果默认保存在 `output/playwright/`，音画同步报告默认写入 `output/acceptance/audio-sync/results.json`。对比不同版本时，将 `OPENREEL_PACKAGE` 指向相应的解包目录，并把两条升级测试命令中的 `dist` 换成该目录。每轮分别设置独立的 `OPENREEL_TEST_ARTIFACTS` 和 `OPENREEL_ACCEPT_DIR`。同一轮先执行 DSH 浏览器测试，再用它导出的 `agent-portrait.mp4` 验证浏览器升级。
 
-See [UPSTREAM.md](UPSTREAM.md) for the editor revision and license notices.
+修改存储或编辑器后，发布前应完成升级验证，确保已有 `openreel.dsh` 记录仍能读取。
+
+整包验收、手动与 Agent 操作对照以及真实服务验证的命令见[验收记录](docs/agent-verification.md#复跑当前版本)。调用真实模型或内网字幕服务时，须在已授权的隔离环境中显式传入 `--live`，仅使用测试生成的素材。
+
+上游编辑器版本和许可说明见 [UPSTREAM.md](UPSTREAM.md)。
